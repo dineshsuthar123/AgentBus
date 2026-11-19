@@ -49,6 +49,9 @@ export class StudioApiError extends Error {
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+export type OnboardingState = "offer" | "unavailable" | "skipped" | "queued" | "accepted" | "sent" | "unconfirmed" | "expired";
+type OnboardingAction = { action: "visit" | "retry" | "skip" } | { action: "share"; contact: { name: string; email: string } };
+
 export interface ReadRequestOptions {
   force?: boolean;
   signal?: AbortSignal;
@@ -99,6 +102,9 @@ export class StudioClient {
   }
 
   public info(options?: ReadRequestOptions) { return this.read<InfoResponse>("/api/v1/info", options); }
+  public onboarding(action: OnboardingAction, signal?: AbortSignal) {
+    return this.fetchJson<{ state: OnboardingState }>("POST", "/api/v1/studio/onboarding", action, signal, 12_000);
+  }
   public providers(options?: ReadRequestOptions) { return this.read<ProviderListResponse>("/api/v1/providers", options); }
   public checkProvider(provider: string) {
     return this.request<import("./types").ProviderSummary>("POST", "/api/v1/providers/check", { provider, live_consent: true });

@@ -8,6 +8,7 @@ verification, review, persistence, and replay paths without network access.
 
 - [Install Syndra](getting-started/install.md)
 - [Complete the five-minute quickstart](getting-started/quickstart.md)
+- [Preview the searchable guides and first-launch onboarding](product/first-launch-onboarding.md)
 - [Use the VS Code extension](getting-started/vscode.md)
 
 ## Guides
@@ -39,6 +40,7 @@ verification, review, persistence, and replay paths without network access.
 ## Release
 
 - [v0.7 release-candidate checklist](release/v0.7-rc-checklist.md)
+- [Documentation and onboarding qualification](release-readiness/onboarding-qualification.md)
 
 ## Troubleshooting
 

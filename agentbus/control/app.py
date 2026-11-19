@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
     from fastapi import FastAPI, Query, Request
@@ -22,6 +22,9 @@ except ImportError as exc:  # pragma: no cover - exercised by the CLI dependency
     ) from exc
 
 from agentbus import __version__
+
+if TYPE_CHECKING:
+    from agentbus.onboarding.local import LocalOnboarding
 from agentbus.config import AgentBusConfig
 from agentbus.control.authentication import (
     BearerAuthenticator,
@@ -154,6 +157,7 @@ def create_app(
     context: ControlAppContext,
     replay_supervisor: BackgroundReplaySupervisor | None = None,
     shutdown_supervisor: bool = True,
+    onboarding: LocalOnboarding | None = None,
 ):
     replay_supervisor = replay_supervisor or BackgroundReplaySupervisor(
         query_service
@@ -221,6 +225,11 @@ def create_app(
         return ConnectedRepairService(customer_repair_service(), query_service.config.workspace_path, query_service.store)
 
     app.include_router(connected_repair_router(connected_repair_service))
+
+    if onboarding:
+        from agentbus.control.onboarding import onboarding_router
+
+        app.include_router(onboarding_router(onboarding, browser_sessions.origin))
 
     @app.exception_handler(RepairError)
     async def repair_error_handler(_request: Request, exc: RepairError):
@@ -411,6 +420,7 @@ def create_app(
             started_at=context.started_at,
             state_database=context.state_database,
             capabilities=[
+                *(["first-launch-onboarding"] if onboarding else []),
                 "runs",
                 "durable-resume",
                 "cancellation",
