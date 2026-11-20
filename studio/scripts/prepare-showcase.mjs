@@ -13,6 +13,11 @@ for (const [packagePath, name] of [
 const guides = JSON.parse(await readFile(path.join(studio, "src/workshop/guides.json"), "utf8"));
 const shell = await readFile(path.join(output, "index.html"), "utf8");
 const escape = (value) => String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+await mkdir(path.join(output, "platform"), { recursive: true });
+await writeFile(path.join(output, "platform", "index.html"), shell
+  .replace(/<title>[^<]*<\/title>/, "<title>Enterprise preview | Syndra</title>")
+  .replace(/name="description" content="[^"]*"/, 'name="description" content="Explore agent action governance and verification in the Syndra Enterprise developer preview."')
+  .replace('<div id="root"></div>', '<div id="root"><main class="docs-fallback"><h1>Syndra Enterprise preview</h1><p>Apply policy before an agent acts and inspect the resulting evidence.</p><a href="../docs/enterprise-preview/">Read the preview guide</a></main></div>'));
 const pages = [{ slug: "", title: "Documentation", summary: "Install Syndra Studio, run a local calculator task, and inspect its evidence.", sections: [] }, ...guides];
 const localGuide = (slug, anchor = "") => `${slug ? `../${slug}/` : "../"}${anchor ? `#${anchor}` : ""}`;
 for (const page of pages) {

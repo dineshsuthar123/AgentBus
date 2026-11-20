@@ -16,11 +16,12 @@ interface GuideSection {
 }
 const guides: { slug: string; title: string; summary: string; sections: GuideSection[] }[] = data;
 
-export function SiteHeader({ docs = false }: { docs?: boolean }) {
+export function SiteHeader({ docs = false, platform = false }: { docs?: boolean; platform?: boolean }) {
   return <header className="site-mast">
     <a href={base} className="site-brand"><img src={`${base}syndra-mark.svg`} alt="" />Syndra</a>
     <nav aria-label="Main navigation">
-      <a href={docs ? `${base}#local-install` : "#local-install"}>Skip to setup</a>
+      <a href={docs || platform ? base + "#local-install" : "#local-install"}>Skip to setup</a>
+      <a href={base + "platform/"} aria-current={platform ? "page" : undefined}>Enterprise</a>
       <a href={docHref()} aria-current={docs ? "page" : undefined}><BookOpen size={15} />Docs</a>
     </nav>
   </header>;
@@ -32,6 +33,7 @@ export function SiteFooter() {
     <nav aria-label="Footer navigation">
       <a href={docHref()}>Docs</a>
       <a href={docHref("first-run")}>First run</a>
+      <a href={base + "platform/"}>Enterprise</a>
       <a href="https://github.com/dineshsuthar123/AgentBus">Source <ArrowUpRight size={14} /></a>
     </nav>
   </footer>;
@@ -79,8 +81,8 @@ export function Docs({ slug }: { slug?: string }) {
     <SiteHeader docs />
     <div className="docs-banner">
       <div><a className="docs-breadcrumb" href={docHref()}>Syndra Docs</a>
-        <h1>{guide?.title ?? "Use Syndra locally"}</h1>
-        <p>{guide?.summary ?? "Set up Studio, run a verified calculator task, and inspect the evidence it leaves behind."}</p>
+        <h1>{guide?.title ?? "Use Syndra"}</h1>
+        <p>{guide?.summary ?? "Set up local Studio, inspect a verified run, or explore the enterprise developer preview."}</p>
       </div>
       <img src={recorder} width={440} height={260} alt="" />
     </div>

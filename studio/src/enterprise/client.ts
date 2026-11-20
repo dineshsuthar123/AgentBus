@@ -1,0 +1,171 @@
+export interface Principal {
+  tenant_id: string;
+  id: string;
+  role: string;
+  agent_id: string | null;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  project: string;
+  environment: string;
+  framework?: string | null;
+  provider?: string | null;
+  owner_id?: string | null;
+  capabilities: string[];
+  version?: string | null;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const policyEffects = ["ALLOW", "DENY", "REQUIRE_APPROVAL", "REQUIRE_ADDITIONAL_VERIFICATION", "DEFER"] as const;
+export interface Rule {
+  name: string;
+  effect: typeof policyEffects[number];
+  operation: string;
+  resource_prefix?: string;
+  project?: string;
+  environment?: string;
+  agent_id?: string;
+  approval_stages?: { role: string; count: number }[];
+}
+export interface Policy {
+  version: number;
+  rules: Rule[];
+  published_at: string;
+  author_id: string;
+}
+
+export interface Action {
+  id: string;
+  agent_id: string;
+  operation: string;
+  resource: string;
+  fingerprint: string;
+  policy_version: number;
+  decision: string;
+  state: string;
+  verification_state?: string | null;
+  created_at: string;
+  arguments?: Record<string, unknown>;
+  approvals?: Record<string, unknown>[];
+}
+
+export interface AuditEvent {
+  sequence: number;
+  actor_id: string;
+  kind: string;
+  target_id: string;
+  details: Record<string, unknown>;
+  created_at: string;
+  digest: string;
+  previous_digest: string;
+}
+
+export interface Job {
+  id: string;
+  kind: string;
+  status: string;
+  priority: number;
+  attempt: number;
+  fence: number;
+  available_at: string;
+  created_at: string;
+  updated_at: string;
+  lease_expires_at: string | null;
+  cancel_requested: boolean;
+  requested_by?: string;
+  result: unknown;
+  error_code: string | null;
+  attempts?: Record<string, unknown>[];
+}
+
+export interface RuntimeCapabilities {
+  hosted_execution_available: boolean;
+  supported_workflows: string[];
+}
+
+export interface Client {
+  get<T>(path: string, signal?: AbortSignal): Promise<T>;
+  list<T>(path: string, signal?: AbortSignal): Promise<T[]>;
+  mutate<T>(path: string, method: "POST" | "PATCH" | "PUT", payload: unknown): Promise<T>;
+}
+
+export class RequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+function formatError(body: unknown, status: number) {
+  const detail = body && typeof body === "object" && "detail" in body ? body.detail : null;
+  if (typeof detail === "string" && detail.length <= 300) return detail;
+  if (Array.isArray(detail)) {
+    return detail.slice(0, 4).map((entry: { loc?: unknown[]; msg?: string }) => {
+      const field = Array.isArray(entry?.loc) ? entry.loc.slice(1).join(".") : "";
+      return (field ? field + " — " : "") + String(entry?.msg ?? "Invalid field").slice(0, 180);
+    }).join("; ");
+  }
+  return "Enterprise API returned HTTP " + status + ".";
+}
+
+export function createClient(token: string, onUnauthenticated?: () => void): Client {
+  async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
+    if (!/^\/v1\/[A-Za-z0-9/_-]+$/.test(path)) throw new Error("Invalid enterprise API path.");
+    const headers = new Headers({ Accept: "application/json", Authorization: "Bearer " + token });
+    const body = payload === undefined ? undefined : JSON.stringify(payload);
+    if (body !== undefined) headers.set("Content-Type", "application/json");
+    const response = await fetch(path, {
+      method, headers, body, signal, cache: "no-store", credentials: "omit",
+      redirect: "error", referrerPolicy: "no-referrer",
+    });
+    if (response.status === 401 && !signal?.aborted) onUnauthenticated?.();
+    const data: unknown = response.headers.get("content-type")?.includes("application/json") ? await response.json() : null;
+    if (!response.ok) throw new RequestError(formatError(data, response.status), response.status);
+    if (response.status === 204) return undefined as T;
+    if (data === null) throw new Error("Enterprise API did not return JSON.");
+    return data as T;
+  }
+  return {
+    get: (path, signal) => request(path, "GET", undefined, signal),
+    async list<T>(path: string, signal?: AbortSignal) {
+      const data = await request<{ items: T[] }>(path, "GET", undefined, signal);
+      if (!Array.isArray(data.items)) throw new Error("Enterprise API did not return a record list.");
+      return data.items;
+    },
+    mutate: (path, method, payload) => request(path, method, payload),
+  };
+}
+
+export function describeError(error: unknown) {
+  return error instanceof TypeError
+    ? "The enterprise API is unreachable. Check the service connection and retry."
+    : error instanceof Error ? error.message : "The request failed.";
+}
+
+export function requestPath(resource: string, id: string, suffix = "") {
+  if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) throw new Error("Invalid record identifier.");
+  return "/v1/" + resource + "/" + id + suffix;
+}
+
+export function asObject(value: string, label: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(value);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(label + " must be a JSON object.");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export function titleCase(value: string) {
+  return value.replace(/[_-]+/g, " ").toLowerCase().replace(/^./, (char) => char.toUpperCase());
+}
+
+export function dateLabel(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(date);
+}

@@ -21,7 +21,7 @@ for (const license of ["LICENSE-bricolage.txt", "LICENSE-ibm-plex-sans.txt", "LI
   if (!(await readFile(path.join(dist, license), "utf8")).includes("OPEN FONT LICENSE")) throw new Error("Public font license is missing");
 }
 if (!html.includes("connect-src 'none'") || !html.includes(`${base}assets/`)) throw new Error("Public CSP or project-relative base is incorrect");
-const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2" };
+const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2", ".webp": "image/webp" };
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, "http://localhost");
@@ -43,7 +43,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
   context.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/")) apiRequests.push(url.pathname);
     if (["http:", "https:"].includes(url.protocol) && url.origin !== origin) external.push(url.origin);
   });
   context.on("response", (response) => { if (response.status() >= 400) missing.push(new URL(response.url()).pathname); });
@@ -122,6 +122,16 @@ try {
   await page.getByRole("heading", { name: "Welcome email is queued" }).waitFor();
   if (new URL(page.url()).hash !== "#welcome") throw new Error("Search did not link to the matched section");
   await check("onboarding-docs-search-result");
+  await page.goto(origin + base + "platform/");
+  await page.getByRole("heading", { name: "Agent actions, accounted for." }).waitFor();
+  await page.getByRole("button", { name: "Outcome", exact: true }).press("Enter");
+  await page.getByText("Record 41 is active").waitFor();
+  await check("public-enterprise-walkthrough");
+  await page.setViewportSize({ width: 360, height: 780 });
+  await check("public-enterprise-mobile");
+  await page.getByRole("link", { name: "Run the developer preview" }).click();
+  await page.getByRole("heading", { name: "Enterprise developer preview", exact: true }).waitFor();
+  await check("public-enterprise-guide");
   if (states.some((state) => state.violations.length) || errors.length || apiRequests.length || external.length || missing.length) throw new Error("Public showcase acceptance failed");
   await writeFile(path.join(evidence, "result.json"), JSON.stringify({ status: "passed", states, javascript_errors: errors.length, api_requests: apiRequests.length, external_requests: external.length, missing_assets: missing.length, live_provider_calls: 0 }, null, 2));
   console.log(`Public-only showcase passed ${states.length} accessibility states, no API or external requests.`);

@@ -1,0 +1,81 @@
+﻿import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EnterpriseStudio } from "./EnterpriseStudio";
+
+const principal = { tenant_id: "disposable-org", id: "reader", role: "owner", agent_id: null };
+const action = {
+  id: "action-1", agent_id: "agent-7", operation: "mcp:inventory:update", resource: "inventory/41",
+  fingerprint: "8d0ee88c6c46029e", policy_version: 2, decision: "REQUIRE_APPROVAL",
+  state: "PENDING_APPROVAL", verification_state: null, created_at: "2026-01-01T00:00:00Z",
+  arguments: { expected_revision: 4 }, approvals: [],
+};
+
+function reply(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+async function signIn(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText("Access token"), "dev-token");
+  await user.click(screen.getByRole("button", { name: "Connect", exact: true }));
+}
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.location.hash = "";
+  delete document.documentElement.dataset.theme;
+});
+
+describe("enterprise session", () => {
+  it("uses the isolated API, shows server-owned empty states, and clears the session on revocation", async () => {
+    let revoked = false;
+    const fetcher = vi.fn(async (path: string) => {
+      if (revoked) return reply({ detail: "Rejected" }, 401);
+      if (path === "/v1/me") return reply(principal);
+      return reply({ items: [] });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const user = userEvent.setup();
+    render(<EnterpriseStudio />);
+    await signIn(user);
+    expect(await screen.findByRole("heading", { name: "Command center" })).toBeInTheDocument();
+    expect(await screen.findByText("No actions have been recorded.")).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledWith("/v1/me", expect.objectContaining({
+      headers: expect.any(Headers), credentials: "omit", redirect: "error", cache: "no-store",
+    }));
+    const headers = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(headers[1].headers).get("Authorization")).toBe("Bearer dev-token");
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(fetcher.mock.calls.every(([path]) => path.startsWith("/v1/"))).toBe(true);
+    revoked = true;
+    await user.click(screen.getByRole("link", { name: "Agent registry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired or was revoked/);
+    expect(screen.getByLabelText("Access token")).toHaveValue("");
+  });
+
+  it("renders exact approval inputs and shows authoritative conflicts", async () => {
+    const fetcher = vi.fn(async (path: string, options: RequestInit) => {
+      if (path === "/v1/me") return reply(principal);
+      if (path === "/v1/actions") return reply({ items: [action] });
+      if (path === "/v1/actions/action-1") return reply(action);
+      if (path === "/v1/actions/action-1/approvals") {
+        expect(JSON.parse(String(options.body))).toEqual({ decision: "approve", reason: "Reviewed revision 4" });
+        return reply({ detail: "This action is stale." }, 409);
+      }
+      return reply({ items: [] });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    window.location.hash = "approvals";
+    const user = userEvent.setup();
+    render(<EnterpriseStudio />);
+    await signIn(user);
+    await user.click(await screen.findByRole("button", { name: action.operation }));
+    const review = within(screen.getByRole("heading", { name: "Action evidence" }).parentElement!);
+    expect(await review.findByText(action.fingerprint)).toBeInTheDocument();
+    expect(review.getByLabelText("Arguments")).toHaveTextContent("expected_revision");
+    await user.type(review.getByLabelText("Decision reason"), "Reviewed revision 4");
+    await user.click(review.getByLabelText(/I reviewed the exact operation/));
+    await user.click(review.getByRole("button", { name: "Approve", exact: true }));
+    expect(await review.findByRole("alert")).toHaveTextContent("This action is stale.");
+    expect(screen.queryByText("Approval recorded.")).not.toBeInTheDocument();
+  });
+});
