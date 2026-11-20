@@ -1,0 +1,11 @@
+*
+!agentbus/
+!agentbus/**
+!syndra/
+!syndra/**
+!pyproject.toml
+!README.md
+!LICENSE
+!MANIFEST.in
+**/__pycache__/
+**/*.pyc

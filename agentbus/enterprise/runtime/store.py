@@ -1,0 +1,341 @@
+from __future__ import annotations
+
+import json
+import secrets
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from psycopg.types.json import Jsonb
+
+from ..audit import append_event, lock_organization
+from ..auth import Principal, validate_current
+from ..db import Database
+from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
+
+JOB_COLUMNS = """
+    id, kind, status, priority, attempt, fence, available_at, created_at,
+    updated_at, lease_expires_at, cancel_requested, result, error_code
+"""
+
+
+class RuntimeErrorResponse(Exception):
+    def __init__(self, status: int, code: str) -> None:
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Claim:
+    tenant_id: str
+    job_id: str
+    worker_id: str
+    fence: int
+    kind: str
+    payload: dict[str, Any]
+
+
+class RuntimeStore:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    @staticmethod
+    def _settings(conn, tenant_id: str) -> dict[str, Any]:
+        return conn.execute(
+            "SELECT paused, max_queued, max_running FROM runtime_settings WHERE tenant_id = %s",
+            (tenant_id,),
+        ).fetchone() or {"paused": False, "max_queued": 100, "max_running": 2}
+
+    def settings(self, tenant_id: str) -> dict[str, Any]:
+        with self.db.transaction(tenant_id) as conn:
+            return self._settings(conn, tenant_id)
+
+    def configure(self, actor: Principal, settings: RuntimeSettings) -> dict[str, Any]:
+        tenant_id = actor.tenant_id
+        with self.db.transaction(tenant_id) as conn:
+            lock_organization(conn, tenant_id)
+            validate_current(conn, actor)
+            row = conn.execute(
+                """
+                INSERT INTO runtime_settings (tenant_id, paused, max_queued, max_running)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (tenant_id) DO UPDATE SET paused = EXCLUDED.paused,
+                    max_queued = EXCLUDED.max_queued, max_running = EXCLUDED.max_running
+                RETURNING paused, max_queued, max_running
+                """,
+                (tenant_id, settings.paused, settings.max_queued, settings.max_running),
+            ).fetchone()
+            append_event(conn, tenant_id, actor.id, "runtime.settings.updated", tenant_id, row)
+            return row
+
+    def submit(self, actor: Principal, job: JobSubmission) -> dict[str, Any]:
+        tenant_id = actor.tenant_id
+        values = job.model_dump(exclude={"idempotency_key"}, mode="json")
+        input_hash = digest(values)
+        with self.db.transaction(tenant_id) as conn:
+            lock_organization(conn, tenant_id)
+            validate_current(conn, actor)
+            settings = self._settings(conn, tenant_id)
+            existing = conn.execute(
+                f"""
+                SELECT {JOB_COLUMNS}, input_hash FROM runtime_jobs
+                WHERE tenant_id = %s AND requester_id = %s AND idempotency_key = %s
+                """,
+                (tenant_id, actor.id, job.idempotency_key),
+            ).fetchone()
+            if existing:
+                if existing.pop("input_hash") != input_hash:
+                    raise RuntimeErrorResponse(409, "JOB_IDEMPOTENCY_CONFLICT")
+                return existing
+            if settings["paused"]:
+                raise RuntimeErrorResponse(409, "RUNTIME_PAUSED")
+            queued = conn.execute(
+                "SELECT count(*) AS total FROM runtime_jobs WHERE tenant_id = %s AND status = 'queued'",
+                (tenant_id,),
+            ).fetchone()["total"]
+            if queued >= settings["max_queued"]:
+                raise RuntimeErrorResponse(429, "RUNTIME_QUEUE_FULL")
+            row = conn.execute(
+                f"""
+                INSERT INTO runtime_jobs (
+                    tenant_id, id, requester_id, kind, payload, input_hash,
+                    idempotency_key, priority, max_attempts
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING {JOB_COLUMNS}
+                """,
+                (
+                    tenant_id, uuid.uuid4().hex, actor.id, job.kind,
+                    canonical_bytes(values["payload"]).decode("utf-8"), input_hash,
+                    job.idempotency_key, job.priority, job.max_attempts,
+                ),
+            ).fetchone()
+            append_event(
+                conn, tenant_id, actor.id, "runtime.job.queued", row["id"], {"kind": job.kind}
+            )
+            return row
+
+    def list_jobs(
+        self, tenant_id: str, requester_id: str | None, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        with self.db.transaction(tenant_id) as conn:
+            return conn.execute(
+                f"""
+                SELECT {JOB_COLUMNS} FROM runtime_jobs
+                WHERE tenant_id = %s AND (%s::text IS NULL OR requester_id = %s)
+                ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s
+                """,
+                (tenant_id, requester_id, requester_id, limit, offset),
+            ).fetchall()
+
+    @staticmethod
+    def _find_job(conn, tenant_id: str, job_id: str, requester_id: str | None, *, lock=False):
+        # The lock clause is chosen by server code and never supplied by the caller.
+        lock_clause = "FOR UPDATE" if lock else ""
+        row = conn.execute(
+            f"""
+            SELECT {JOB_COLUMNS}, requester_id, effect_started FROM runtime_jobs
+            WHERE tenant_id = %s AND id = %s AND (%s::text IS NULL OR requester_id = %s)
+            {lock_clause}
+            """,
+            (tenant_id, job_id, requester_id, requester_id),
+        ).fetchone()
+        if row is None:
+            raise RuntimeErrorResponse(404, "JOB_NOT_FOUND")
+        return row
+
+    def get(self, tenant_id: str, job_id: str, requester_id: str | None) -> dict[str, Any]:
+        with self.db.transaction(tenant_id) as conn:
+            row = self._find_job(conn, tenant_id, job_id, requester_id)
+            row["attempts"] = conn.execute(
+                """
+                SELECT attempt, fence, worker_id, status, effect_started, error_code, finished_at
+                FROM runtime_attempts WHERE tenant_id = %s AND job_id = %s ORDER BY attempt
+                """,
+                (tenant_id, job_id),
+            ).fetchall()
+            return row
+
+    def cancel(
+        self, actor: Principal, job_id: str, requester_id: str | None
+    ) -> dict[str, Any]:
+        tenant_id = actor.tenant_id
+        with self.db.transaction(tenant_id) as conn:
+            lock_organization(conn, tenant_id)
+            validate_current(conn, actor)
+            row = self._find_job(conn, tenant_id, job_id, requester_id, lock=True)
+            if row["cancel_requested"] or row["status"] == "cancelled":
+                return row
+            if row["status"] not in {"queued", "running"}:
+                raise RuntimeErrorResponse(409, "JOB_ALREADY_TERMINAL")
+            status = "cancelled" if row["status"] == "queued" else "running"
+            append_event(
+                conn, tenant_id, actor.id, f"runtime.job.{'cancelled' if status == 'cancelled' else 'cancel_requested'}",
+                job_id, {},
+            )
+            return conn.execute(
+                f"""
+                UPDATE runtime_jobs SET cancel_requested = true, status = %s, updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND id = %s RETURNING {JOB_COLUMNS}
+                """,
+                (status, tenant_id, job_id),
+            ).fetchone()
+
+    def claim(self, tenant_id: str, worker_id: str, lease_seconds: int) -> Claim | None:
+        if not 1 <= lease_seconds <= 300:
+            raise ValueError("lease duration must be between 1 and 300 seconds")
+        with self.db.transaction(tenant_id) as conn:
+            organization = lock_organization(conn, tenant_id)
+            if organization is None:
+                return None
+            settings = self._settings(conn, tenant_id)
+            expired = conn.execute(
+                """
+                SELECT * FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'
+                AND lease_expires_at <= clock_timestamp()
+                ORDER BY lease_expires_at LIMIT 32 FOR UPDATE SKIP LOCKED
+                """,
+                (tenant_id,),
+            ).fetchall()
+            for row in expired:
+                self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
+            if settings["paused"] or not organization["enabled"]:
+                return None
+            running = conn.execute(
+                "SELECT count(*) AS total FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'",
+                (tenant_id,),
+            ).fetchone()["total"]
+            if running >= settings["max_running"]:
+                return None
+            row = conn.execute(
+                """
+                WITH next_job AS (
+                    SELECT tenant_id, id FROM runtime_jobs
+                    WHERE tenant_id = %s AND status = 'queued' AND available_at <= clock_timestamp()
+                    ORDER BY priority DESC, available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+                )
+                UPDATE runtime_jobs j SET status = 'running', attempt = attempt + 1, fence = fence + 1,
+                    worker_id = %s, lease_expires_at = clock_timestamp() + make_interval(secs => %s),
+                    heartbeat_at = clock_timestamp(), updated_at = clock_timestamp()
+                FROM next_job n WHERE j.tenant_id = n.tenant_id AND j.id = n.id
+                RETURNING j.id, j.kind, j.payload, j.attempt, j.fence
+                """,
+                (tenant_id, worker_id, lease_seconds),
+            ).fetchone()
+            if row is None:
+                return None
+            append_event(
+                conn, tenant_id, worker_id, "runtime.job.claimed", row["id"],
+                {"attempt": row["attempt"], "fence": row["fence"]},
+            )
+            return Claim(tenant_id, row["id"], worker_id, row["fence"], row["kind"], json.loads(row["payload"]))
+
+    @staticmethod
+    def _owned_job(conn, claim: Claim):
+        return conn.execute(
+            """
+            SELECT * FROM runtime_jobs WHERE tenant_id = %s AND id = %s AND status = 'running'
+            AND worker_id = %s AND fence = %s FOR UPDATE
+            """,
+            (claim.tenant_id, claim.job_id, claim.worker_id, claim.fence),
+        ).fetchone()
+
+    def heartbeat(self, claim: Claim, lease_seconds: int) -> bool:
+        if not 1 <= lease_seconds <= 300:
+            raise ValueError("lease duration must be between 1 and 300 seconds")
+        with self.db.transaction(claim.tenant_id) as conn:
+            row = self._owned_job(conn, claim)
+            if row is None or row["cancel_requested"]:
+                return False
+            updated = conn.execute(
+                """
+                UPDATE runtime_jobs SET heartbeat_at = clock_timestamp(),
+                    lease_expires_at = clock_timestamp() + make_interval(secs => %s)
+                WHERE tenant_id = %s AND id = %s AND lease_expires_at > clock_timestamp()
+                """,
+                (lease_seconds, claim.tenant_id, claim.job_id),
+            ).rowcount
+            return bool(updated)
+
+    def mark_effect_started(self, claim: Claim) -> bool:
+        """Record the dispatch boundary before a trusted handler touches an external system."""
+        with self.db.transaction(claim.tenant_id) as conn:
+            organization = lock_organization(conn, claim.tenant_id)
+            if organization is None or not organization["enabled"]:
+                return False
+            row = self._owned_job(conn, claim)
+            if row is None or row["cancel_requested"] or row["effect_started"]:
+                return False
+            updated = conn.execute(
+                """
+                UPDATE runtime_jobs SET effect_started = true, updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND id = %s AND lease_expires_at > clock_timestamp()
+                """,
+                (claim.tenant_id, claim.job_id),
+            ).rowcount
+            if updated:
+                append_event(
+                    conn, claim.tenant_id, claim.worker_id, "runtime.job.effect_started", claim.job_id,
+                    {"attempt": row["attempt"], "fence": claim.fence},
+                )
+            return bool(updated)
+
+    def finish(
+        self, claim: Claim, result: dict[str, Any] | None = None, *,
+        error_code: str | None = None, retryable: bool = False, observed: bool = False
+    ) -> bool:
+        with self.db.transaction(claim.tenant_id) as conn:
+            lock_organization(conn, claim.tenant_id)
+            row = self._owned_job(conn, claim)
+            if row is None or not conn.execute(
+                "SELECT %s > clock_timestamp() AS valid", (row["lease_expires_at"],)
+            ).fetchone()["valid"]:
+                return False
+            self._settle(
+                conn, row, "failed" if error_code else "succeeded", error_code,
+                result=result, retryable=retryable, observed=observed,
+            )
+            return True
+
+    @staticmethod
+    def _settle(
+        conn, row, status: str, error_code: str | None, *,
+        result: dict[str, Any] | None = None, retryable: bool = False, observed: bool = False
+    ) -> None:
+        delay = 0.0
+        if row["effect_started"] and not observed:
+            status = "uncertain"
+            error_code = error_code or "EFFECT_UNCONFIRMED"
+        elif row["cancel_requested"] and not row["effect_started"]:
+            status, error_code, result = "cancelled", None, None
+        elif retryable and not row["effect_started"] and row["attempt"] < row["max_attempts"]:
+            status = "queued"
+            delay = float(2 ** (row["attempt"] - 1)) + secrets.randbelow(1000) / 1000
+        attempt_status = "retry" if status == "queued" else status
+        conn.execute(
+            """
+            INSERT INTO runtime_attempts (
+                tenant_id, job_id, attempt, fence, worker_id, status, effect_started, error_code
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                row["tenant_id"], row["id"], row["attempt"], row["fence"],
+                row["worker_id"], attempt_status, row["effect_started"], error_code,
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE runtime_jobs SET status = %s, worker_id = NULL, lease_expires_at = NULL,
+                updated_at = clock_timestamp(), available_at = clock_timestamp() + make_interval(secs => %s),
+                result = %s, error_code = %s
+            WHERE tenant_id = %s AND id = %s
+            """,
+            (
+                status, delay, Jsonb(result) if result is not None and status != "queued" else None,
+                error_code, row["tenant_id"], row["id"],
+            ),
+        )
+        append_event(
+            conn, row["tenant_id"], row["worker_id"], f"runtime.job.{attempt_status}", row["id"],
+            {"attempt": row["attempt"], "fence": row["fence"], "error_code": error_code},
+        )

@@ -1,0 +1,137 @@
+name: syndra-enterprise-preview
+
+x-service: &service
+  image: syndra-enterprise-service:local
+  build:
+    context: ../..
+    dockerfile: deploy/compose/service.Dockerfile
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 128
+  tmpfs:
+    - /tmp:size=16m,mode=1777,nosuid,nodev,noexec
+
+services:
+  db:
+    image: postgres:17.9-bookworm
+    environment:
+      POSTGRES_USER: syndra_preview_admin
+      POSTGRES_PASSWORD: ${SYNDRA_DB_ADMIN_PASSWORD:?Run python deploy/compose/dev.py configure first}
+      POSTGRES_DB: syndra
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      SYNDRA_DB_SERVICE_PASSWORD: ${SYNDRA_DB_SERVICE_PASSWORD:?Run python deploy/compose/dev.py configure first}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/01-service-role.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U syndra_preview_admin -d syndra"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [data]
+    mem_limit: 768m
+    pids_limit: 128
+
+  migrate:
+    <<: *service
+    command: ["agentbus.enterprise", "migrate"]
+    environment:
+      SYNDRA_ENTERPRISE_ADMIN_DSN: postgresql://syndra_preview_admin:${SYNDRA_DB_ADMIN_PASSWORD}@db:5432/syndra
+      SYNDRA_ENTERPRISE_PREVIEW: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+
+  api:
+    <<: *service
+    environment:
+      SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/syndra
+      SYNDRA_ENTERPRISE_PREVIEW: "1"
+      SYNDRA_ENTERPRISE_OIDC_ISSUER: ${SYNDRA_ENTERPRISE_OIDC_ISSUER:-}
+      SYNDRA_ENTERPRISE_OIDC_AUDIENCE: ${SYNDRA_ENTERPRISE_OIDC_AUDIENCE:-}
+      SYNDRA_ENTERPRISE_OIDC_JWKS_URL: ${SYNDRA_ENTERPRISE_OIDC_JWKS_URL:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3).read()"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+    networks: [data, proxy, integrations]
+    stop_grace_period: 25s
+
+  worker:
+    <<: *service
+    command: ["agentbus.enterprise.runtime.worker"]
+    environment:
+      SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/syndra
+      SYNDRA_ENTERPRISE_WORKER_TENANTS: ${SYNDRA_ENTERPRISE_WORKER_TENANTS:-preview-alpha,preview-beta}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data]
+    stop_grace_period: 25s
+
+  studio:
+    image: syndra-enterprise-studio:local
+    build:
+      context: ../..
+      dockerfile: deploy/compose/studio.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SYNDRA_STUDIO_PORT:-17880}:8081"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777,nosuid,nodev,noexec
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    networks: [front, proxy]
+
+  identity:
+    image: quay.io/keycloak/keycloak:26.8.2
+    profiles: [identity]
+    command: ["start-dev", "--hostname=http://localhost:${SYNDRA_IDENTITY_PORT:-17890}", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: syndra-preview-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SYNDRA_IDENTITY_PASSWORD:?Run python deploy/compose/dev.py configure first}
+    ports:
+      - "127.0.0.1:${SYNDRA_IDENTITY_PORT:-17890}:8080"
+    volumes:
+      - ./keycloak-realm.json:/opt/keycloak/data/import/syndra-preview-realm.json:ro
+    mem_limit: 1g
+    pids_limit: 128
+    networks: [front, integrations]
+
+  telemetry:
+    image: otel/opentelemetry-collector:0.133.0
+    profiles: [telemetry]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-config.yaml:/etc/otelcol/config.yaml:ro
+    mem_limit: 128m
+    pids_limit: 64
+    networks: [integrations]
+
+networks:
+  front: {}
+  data:
+    internal: true
+  proxy:
+    internal: true
+  integrations:
+    internal: true
+
+volumes:
+  postgres:

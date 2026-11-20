@@ -1,0 +1,36 @@
+{{- if .Values.migration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "syndra.name" . }}-migration-{{ .Release.Revision }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 900
+  template:
+    metadata:
+      labels:
+        {{- include "syndra.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "syndra.name" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "syndra.podSecurity" . | nindent 8 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: migration
+          image: {{ required "api.image must specify an enterprise service image" .Values.api.image | quote }}
+          args: ["agentbus.enterprise", "migrate"]
+          securityContext:
+            {{- include "syndra.containerSecurity" . | nindent 12 }}
+          env:
+            - name: SYNDRA_ENTERPRISE_ADMIN_DSN
+              {{- include "syndra.secret" (dict "name" .Values.migration.existingSecret "key" .Values.migration.dsnKey) | nindent 14 }}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: 256Mi}
+{{- end }}

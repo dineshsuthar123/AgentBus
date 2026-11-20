@@ -1,0 +1,137 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-default-deny
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-dns
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.network.dnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.network.dnsPodLabels | nindent 14 }}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-database
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [api, worker, migration]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ required "network.databaseCIDR must specify the owned PostgreSQL destination" .Values.network.databaseCIDR | quote }}
+      ports:
+        - {port: {{ .Values.network.databasePort }}, protocol: TCP}
+{{- if .Values.network.identityCIDR }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-identity
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.network.identityCIDR | quote }}
+      ports:
+        - {port: {{ .Values.network.identityPort }}, protocol: TCP}
+{{- end }}
+{{- if .Values.studio.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-studio-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: studio
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "syndra.commonLabels" . | nindent 14 }}
+              app.kubernetes.io/component: api
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-api-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "syndra.commonLabels" . | nindent 14 }}
+              app.kubernetes.io/component: studio
+      ports:
+        - {port: 8080, protocol: TCP}
+{{- end }}
+{{- if .Values.network.ingressNamespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-selected-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: {{ if .Values.studio.enabled }}studio{{ else }}api{{ end }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.network.ingressNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (required "network.ingressPodLabels must identify the trusted ingress pods" .Values.network.ingressPodLabels) | nindent 14 }}
+      ports:
+        - {port: {{ if .Values.studio.enabled }}8081{{ else }}8080{{ end }}, protocol: TCP}
+{{- end }}

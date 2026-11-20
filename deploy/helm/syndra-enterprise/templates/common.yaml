@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "syndra.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "syndra.commonLabels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "syndra.name" . }}-config
+  namespace: {{ .Release.Namespace }}
+data:
+  SYNDRA_ENTERPRISE_OIDC_ISSUER: {{ .Values.oidc.issuer | quote }}
+  SYNDRA_ENTERPRISE_OIDC_AUDIENCE: {{ .Values.oidc.audience | quote }}
+  SYNDRA_ENTERPRISE_OIDC_JWKS_URL: {{ .Values.oidc.jwksUrl | quote }}
