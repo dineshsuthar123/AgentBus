@@ -1,7 +1,7 @@
 import json
 import subprocess
 
-from agentbus import cli
+from agentbus import cli, doctor
 from agentbus.config import AgentBusConfig
 from agentbus.doctor import CheckStatus, render_doctor, run_doctor
 
@@ -109,3 +109,19 @@ def test_doctor_cli_provider_selection_remains_offline(tmp_path, capsys):
     assert payload["network_used"] is False
     selected = next(item for item in payload["checks"] if item["name"] == "provider:selected")
     assert selected["status"] == "OK"
+
+
+def test_doctor_reports_incomplete_sensitive_inventory_on_git_timeout(tmp_path, monkeypatch):
+    config = _config(tmp_path)
+    command = doctor._command
+
+    def fail_inventory(arguments, *, cwd=None):
+        if arguments[:2] == ["git", "ls-files"] and "--ignored" in arguments:
+            raise subprocess.TimeoutExpired(arguments, 15)
+        return command(arguments, cwd=cwd)
+
+    monkeypatch.setattr(doctor, "_command", fail_inventory)
+    report = run_doctor(config, registry_path=tmp_path / "daemons.json")
+    check = next(item for item in report.checks if item.name == "secret-safety")
+    assert check.status == CheckStatus.ERROR
+    assert "could not complete" in check.summary

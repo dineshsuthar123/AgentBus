@@ -701,36 +701,38 @@ def _secret_safety_check(
             CheckStatus.WARN,
             "Tracked-file secret safety could not be checked without a valid repository boundary.",
         )
-    tracked = _git_paths(workspace, ["ls-files", "-z"])
-    status_paths = _git_paths(workspace, ["status", "--porcelain=v1", "-z"])
     sensitive_names = {".env", ".env.local", "credentials.json", "secrets.json"}
-    tracked_sensitive = sorted(path for path in tracked if Path(path).name.lower() in sensitive_names)
-    untracked_sensitive = sorted(
-        path[3:] for path in status_paths if path.startswith("?? ") and Path(path[3:]).name.lower() in sensitive_names
-    )
-    ignored = _git_paths(
-        workspace,
-        ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
-    )
-    untracked_sensitive.extend(
-        path for path in ignored if Path(path).name.lower() in sensitive_names
-    )
-    untracked_sensitive = sorted(set(untracked_sensitive))
-    if tracked_sensitive:
+    try:
+        tracked = _git_paths(workspace, ["ls-files", "-z"])
+        tracked_sensitive = sorted(path for path in tracked if Path(path).name.lower() in sensitive_names)
+        if tracked_sensitive:
+            return DoctorCheck(
+                "secret-safety",
+                CheckStatus.FAIL,
+                f"Found {len(tracked_sensitive)} tracked sensitive-looking file(s).",
+                "Remove credentials from source control and rotate exposed values.",
+                details={"files": tracked_sensitive},
+            )
+        status_paths = _git_paths(workspace, ["status", "--porcelain=v1", "-z"])
+        ignored = _git_paths(workspace, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"])
+    except (OSError, subprocess.SubprocessError):
         return DoctorCheck(
             "secret-safety",
             CheckStatus.FAIL,
-            f"Found {len(tracked_sensitive)} tracked sensitive-looking file(s).",
-            "Remove credentials from source control and rotate exposed values.",
-            details={"files": tracked_sensitive},
+            "Git could not complete the sensitive filename inventory.",
+            "Check the repository and rerun the diagnostic in a clean checkout.",
         )
+    untracked_sensitive = {path for path in ignored if Path(path).name.lower() in sensitive_names}
+    untracked_sensitive.update(
+        path[3:] for path in status_paths if path.startswith("?? ") and Path(path[3:]).name.lower() in sensitive_names
+    )
     if untracked_sensitive:
         return DoctorCheck(
             "secret-safety",
             CheckStatus.WARN,
             f"Found {len(untracked_sensitive)} untracked sensitive-looking file(s); values were not read.",
             "Keep these files ignored and verify they contain no release artifacts.",
-            details={"files": untracked_sensitive},
+            details={"files": sorted(untracked_sensitive)},
         )
     return DoctorCheck(
         "secret-safety",
@@ -802,8 +804,7 @@ def _command(arguments: list[str], *, cwd: Path | None = None) -> subprocess.Com
 
 def _git_paths(workspace: Path, arguments: list[str]) -> list[str]:
     result = _command(["git", *arguments], cwd=workspace)
-    if result.returncode != 0:
-        return []
+    result.check_returncode()
     return [item.replace("\\", "/") for item in result.stdout.split("\0") if item]
 
 
