@@ -29,7 +29,7 @@ http {
         add_header Cache-Control no-store always;
         try_files $uri $uri/ /enterprise/index.html;
     }
-    location ~ ^/(v1/|mcp(?:/|$)|[.]well-known/oauth-protected-resource/v1/mcp/|docs$|openapi[.]json$) {
+    location ~ ^/(v1/|scim/v2/|mcp(?:/|$)|[.]well-known/oauth-protected-resource/v1/mcp/|docs$|openapi[.]json$) {
       proxy_pass http://{{ include "syndra.name" . }}-api:8080;
       proxy_http_version 1.1;
       proxy_set_header Connection "";

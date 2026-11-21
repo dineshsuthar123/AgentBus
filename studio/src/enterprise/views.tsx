@@ -1,18 +1,26 @@
 import { useMemo, useState } from "react";
 import { Activity, CheckCheck, Cpu, OctagonAlert } from "lucide-react";
-import { dateLabel, titleCase, type Action, type Agent, type AuditEvent, type Client } from "./client";
+import { dateLabel, titleCase, type Action, type AuditEvent, type Client } from "./client";
 import { Collection, Empty, Feedback, JsonBlock, SearchRecords, Status } from "./shared";
-import { searchIncludes, useMutation, useRecords } from "./hooks";
+import { searchIncludes, useDetail, useMutation, useRecords } from "./hooks";
+
+interface Summary {
+  window_hours: number;
+  agents: { total: number; enabled: number };
+  actions: { decision: string; state: string; verification_state: string | null; count: number }[];
+  open_alerts: number;
+}
 
 export function Overview({ client, openAction }: { client: Client; openAction: (id: string) => void }) {
   const actions = useRecords<Action>(client, "/v1/actions");
-  const agents = useRecords<Agent>(client, "/v1/agents");
+  const summary = useDetail<Summary>(client, "/v1/observability/summary", actions.updated?.getTime());
+  const records = summary?.data?.actions;
   const audit = useRecords<AuditEvent>(client, "/v1/audit");
   const metrics = [
-    { label: "Enabled agents", value: agents.data?.filter((agent) => agent.enabled).length, icon: Cpu },
-    { label: "Recorded actions", value: actions.data?.length, icon: Activity },
-    { label: "Pending approvals", value: actions.data?.filter((action) => action.state === "PENDING_APPROVAL").length, icon: OctagonAlert },
-    { label: "Verified successes", value: actions.data?.filter((action) => action.verification_state === "VERIFIED_SUCCESS").length, icon: CheckCheck },
+    { label: "Enabled agents", value: summary?.data?.agents?.enabled, icon: Cpu },
+    { label: "Recorded actions", value: records?.reduce((total, item) => total + item.count, 0), icon: Activity },
+    { label: "Pending approvals", value: records?.filter((item) => item.state === "PENDING_APPROVAL").reduce((total, item) => total + item.count, 0), icon: OctagonAlert },
+    { label: "Verified successes", value: records?.filter((item) => item.verification_state === "VERIFIED_SUCCESS").reduce((total, item) => total + item.count, 0), icon: CheckCheck },
   ];
   const timeline = useMemo(() => {
     const counts = new Map<string, number>();
@@ -26,9 +34,9 @@ export function Overview({ client, openAction }: { client: Client; openAction: (
   }, [audit.data]);
   const maximum = Math.max(1, ...timeline.map(([, count]) => count));
   return <div className="ent-view">
-    <div className="ent-overview-title"><h2>Operations snapshot</h2><span>Counts from fetched records</span></div>
+    <div className="ent-overview-title"><h2>Operations snapshot</h2><span>Action activity over the past 24 hours</span></div>
     <div className="ent-metrics">{metrics.map(({ label, value, icon: Icon }) => <article key={label}><div><span>{label}</span><Icon size={19} aria-hidden="true" /></div><strong>{value ?? "—"}</strong></article>)}</div>
-    {agents.error && <Feedback error={"Agent registry: " + agents.error} />}
+    {summary?.error && <Feedback error={summary.error} />}
     <div className="ent-two-up">
       <section className="ent-panel ent-traffic">
         <h2>Audit event volume</h2>
@@ -60,24 +68,29 @@ export function AuditView({ client, role }: { client: Client; role: string }) {
   const events = records.data?.filter((event) => searchIncludes(search, [String(event.sequence), event.actor_id, event.kind, event.target_id, event.digest])) ?? [];
   const current = records.data?.find((event) => event.sequence === selected);
   const exportRequest = useMutation();
-  function exportEvidence() {
+  function exportEvidence(kind: "audit" | "compliance") {
     void exportRequest.run(async () => {
-      const bundle = await client.get<{ integrity_valid: boolean; events: unknown[] }>("/v1/audit/export");
+      const bundle = await client.get<{ integrity_valid?: boolean; package?: { audit_cursor: { integrity_valid: boolean } } }>(
+        kind === "audit" ? "/v1/audit/export" : "/v1/compliance/evidence",
+      );
       const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "syndra-audit-evidence.json";
+      link.download = `syndra-${kind}-evidence.json`;
       document.body.append(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (!bundle.integrity_valid) throw new Error("Evidence downloaded. The server reported an integrity check failure.");
-    }, "Audit evidence package downloaded.");
+      if (!(bundle.integrity_valid ?? bundle.package?.audit_cursor.integrity_valid)) throw new Error("Evidence downloaded. The server reported an integrity check failure.");
+    }, "Evidence package downloaded.");
   }
   return <div className="ent-view">
     <div className="ent-controls">
       <SearchRecords label="Filter audit events" value={search} onChange={setSearch} />
-      {["owner", "security_admin", "auditor"].includes(role) && <button type="button" disabled={exportRequest.pending} onClick={exportEvidence}>Export audit evidence</button>}
+      {["owner", "security_admin", "auditor"].includes(role) && <>
+        <button type="button" disabled={exportRequest.pending} onClick={() => exportEvidence("audit")}>Export audit evidence</button>
+        <button type="button" disabled={exportRequest.pending} onClick={() => exportEvidence("compliance")}>Export compliance evidence</button>
+      </>}
     </div>
     <Feedback {...exportRequest} />
     <div className="ent-inspector">

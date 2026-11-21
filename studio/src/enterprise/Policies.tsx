@@ -34,6 +34,7 @@ export function PoliciesView({ client, role }: { client: Client; role: string })
       if (!Array.isArray(rules)) throw new Error("Rule source must be a JSON array.");
       const rule: Rule = {
         name: field(data, "name"), effect: field(data, "effect") as Rule["effect"], operation: field(data, "operation"),
+        resource: field(data, "exact_resource") || undefined,
         resource_prefix: field(data, "resource_prefix") || undefined,
         project: field(data, "project") || undefined, environment: field(data, "environment") || undefined,
         agent_id: field(data, "agent_id") || undefined,
@@ -66,10 +67,17 @@ export function PoliciesView({ client, role }: { client: Client; role: string })
     const data = new FormData(event.currentTarget);
     setResult(undefined);
     void simulation.run(async () => {
-      setResult(await client.mutate("/v1/actions/evaluate", "POST", {
+      const action = {
         agent_id: field(data, "agent_id"), operation: field(data, "operation"), resource: field(data, "resource"),
         arguments: asObject(field(data, "arguments"), "Arguments"), idempotency_key: crypto.randomUUID(),
-      }));
+      };
+      if (data.has("compare_draft")) {
+        const rules: unknown = JSON.parse(source);
+        if (!Array.isArray(rules)) throw new Error("Draft rule source must be a JSON array.");
+        setResult(await client.mutate("/v1/policies/simulate", "POST", { policy: { rules }, action }));
+      } else {
+        setResult(await client.mutate("/v1/actions/evaluate", "POST", action));
+      }
     });
   }
 
@@ -99,6 +107,7 @@ export function PoliciesView({ client, role }: { client: Client; role: string })
           <label>Rule name<input name="name" required maxLength={128} /></label>
           <label>Operation<input name="operation" required maxLength={200} /></label>
           <label>Effect<select name="effect">{policyEffects.map((effect) => <option key={effect}>{effect}</option>)}</select></label>
+          <label>Exact resource<input name="exact_resource" maxLength={500} /></label>
           <label>Resource prefix<input name="resource_prefix" maxLength={512} /></label>
           <div className="ent-fields"><label>Project<input name="project" /></label><label>Environment<input name="environment" /></label></div>
           <label>Agent ID<input name="agent_id" /></label>
@@ -113,12 +122,13 @@ export function PoliciesView({ client, role }: { client: Client; role: string })
         <Feedback {...publish} />
       </section>}
       <section className="ent-panel">
-        <h2>Simulate the active policy</h2>
+        <h2>Simulate a policy decision</h2>
         <form className="ent-form" onSubmit={simulate}>
           <label>Agent ID<input name="agent_id" required maxLength={128} /></label>
           <label>Operation<input name="operation" required maxLength={200} /></label>
           <label>Resource<input name="resource" required maxLength={512} /></label>
           <label>Arguments JSON<textarea className="ent-code-input" name="arguments" rows={4} defaultValue="{}" maxLength={65536} required spellCheck={false} /></label>
+          {canPublish && <label className="ent-checkbox"><input name="compare_draft" type="checkbox" /> Compare the draft with the active policy</label>}
           <button type="submit" disabled={simulation.pending}><FlaskConical size={17} />{simulation.pending ? "Evaluating…" : "Evaluate"}</button>
         </form>
         <Feedback {...simulation} />

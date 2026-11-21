@@ -1,6 +1,11 @@
 *
 !studio/
 !studio/**
+!extensions/
+!extensions/vscode/
+!extensions/vscode/src/
+!extensions/vscode/src/generated/
+!extensions/vscode/src/generated/protocol.ts
 !deploy/
 !deploy/compose/
 !deploy/compose/nginx.conf

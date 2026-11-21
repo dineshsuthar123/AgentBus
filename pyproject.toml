@@ -42,6 +42,15 @@ dev = [
   "setuptools>=69",
   "wheel>=0.43",
 ]
+enterprise = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "httpx>=0.28,<1",
+  "psycopg[binary,pool]>=3.2,<4",
+  "PyJWT[crypto]>=2.10,<3",
+  "opentelemetry-sdk>=1.36,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.36,<2",
+]
 entra = ["azure-identity>=1.17"]
 ide = [
   "fastapi>=0.115,<1",
@@ -94,4 +103,5 @@ agentbus = ["py.typed"]
   "fixtures_data/repository-intelligence-mixed/.gitignore",
 ]
 "agentbus.validation" = ["corpus.json"]
+"agentbus.enterprise" = ["migrations/*.sql"]
 "agentbus.repair.integration" = ["migrations/*.sql", "*.json"]

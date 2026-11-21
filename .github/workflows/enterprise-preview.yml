@@ -1,0 +1,75 @@
+name: Enterprise preview checks
+
+on:
+  pull_request:
+    paths:
+      - 'agentbus/enterprise/**'
+      - 'tests/enterprise/**'
+      - 'sdk/**'
+      - 'deploy/**'
+      - 'studio/**'
+      - 'pyproject.toml'
+      - '.github/workflows/enterprise-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.9-bookworm
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      SYNDRA_ENTERPRISE_TEST_ADMIN_DSN: 'postgresql://postgres@localhost:${{ job.services.postgres.ports[5432] }}/postgres'
+      SYNDRA_ENTERPRISE_TEST_DSN: 'postgresql://syndra_enterprise_service@localhost:${{ job.services.postgres.ports[5432] }}/postgres'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[enterprise,dev]' 'mcp==2.0.0'
+      - name: Create the restricted service role in the job-local database
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+          with psycopg.connect(os.environ["SYNDRA_ENTERPRISE_TEST_ADMIN_DSN"]) as connection:
+              connection.execute("CREATE ROLE syndra_enterprise_service LOGIN NOSUPERUSER NOBYPASSRLS")
+          PY
+      - run: python -m pytest tests/enterprise --junitxml=enterprise-tests.xml
+      - run: python -m agentbus.enterprise export-openapi --output enterprise-openapi.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enterprise-preview-${{ github.sha }}
+          path: |
+            enterprise-tests.xml
+            enterprise-openapi.json
+
+  studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build:enterprise
+      - run: npm run build:showcase
+      - run: npm run test:showcase

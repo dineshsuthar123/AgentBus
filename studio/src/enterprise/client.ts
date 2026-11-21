@@ -25,6 +25,7 @@ export interface Rule {
   name: string;
   effect: typeof policyEffects[number];
   operation: string;
+  resource?: string;
   resource_prefix?: string;
   project?: string;
   environment?: string;

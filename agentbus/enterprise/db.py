@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import os
+import re
+from contextlib import contextmanager
+from importlib.resources import files
+from typing import Iterator
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+SCHEMA = "syndra_enterprise"
+SERVICE_ROLE = "syndra_enterprise_service"
+TENANT_PATTERN = r"[a-z][a-z0-9-]{0,62}"
+
+
+@contextmanager
+def scoped_transaction(connection: psycopg.Connection, tenant_id: str) -> Iterator[psycopg.Connection]:
+    if not re.fullmatch(TENANT_PATTERN, tenant_id):
+        raise ValueError("Invalid organization identifier")
+    with connection.transaction():
+        connection.execute("SET LOCAL search_path = syndra_enterprise, pg_catalog")
+        connection.execute("SET LOCAL statement_timeout = '5s'")
+        connection.execute("SET LOCAL lock_timeout = '3s'")
+        connection.execute("SELECT set_config('syndra.tenant_id', %s, true)", (tenant_id,))
+        yield connection
+
+
+class Database:
+    def __init__(self, dsn: str, *, max_size: int = 12):
+        self.dsn = dsn
+        self.pool = ConnectionPool(
+            dsn, kwargs={"row_factory": dict_row, "connect_timeout": 4, "autocommit": True},
+            min_size=1, max_size=max_size, timeout=4, max_waiting=64, open=False,
+        )
+
+    def open(self) -> None:
+        self.pool.open(wait=True, timeout=8)
+
+    def close(self) -> None:
+        self.pool.close()
+
+    @contextmanager
+    def transaction(self, tenant_id: str) -> Iterator[psycopg.Connection]:
+        with self.pool.connection() as connection, scoped_transaction(connection, tenant_id):
+            yield connection
+
+    def check(self) -> None:
+        with self.pool.connection() as connection:
+            role = connection.execute(
+                "SELECT current_user AS name, rolsuper OR rolbypassrls AS bypass "
+                "FROM pg_roles WHERE rolname = current_user"
+            ).fetchone()
+            if role["name"] != SERVICE_ROLE or role["bypass"]:
+                raise RuntimeError("Enterprise requires the restricted service database role")
+            connection.execute("SELECT 1 FROM syndra_enterprise.organizations LIMIT 1")
+
+
+def migrate(dsn: str | None = None) -> list[str]:
+    dsn = dsn or os.environ["SYNDRA_ENTERPRISE_ADMIN_DSN"]
+    migrations = sorted(
+        (item for item in files(__package__).joinpath("migrations").iterdir() if item.name.endswith(".sql")),
+        key=lambda item: item.name,
+    )
+    applied = []
+    with psycopg.connect(dsn, connect_timeout=5) as db:
+        db.execute("SET LOCAL statement_timeout = '30s'")
+        db.execute("SELECT pg_advisory_xact_lock(718453210029)")
+        db.execute("CREATE SCHEMA IF NOT EXISTS syndra_enterprise")
+        db.execute("SET LOCAL search_path = syndra_enterprise, pg_catalog")
+        db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, sha256 text NOT NULL)")
+        from hashlib import sha256
+
+        for item in migrations:
+            source = item.read_bytes()
+            # Git for Windows may check out SQL with CRLF.
+            digest = sha256(source.replace(b"\r\n", b"\n")).hexdigest()
+            row = db.execute("SELECT sha256 FROM schema_migrations WHERE name = %s", (item.name,)).fetchone()
+            if row:
+                if row[0] != digest:
+                    raise RuntimeError(f"Applied migration changed: {item.name}")
+                continue
+            db.execute(source.decode("utf-8"))
+            db.execute("INSERT INTO schema_migrations VALUES (%s, %s)", (item.name, digest))
+            applied.append(item.name)
+    return applied
