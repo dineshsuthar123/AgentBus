@@ -1,5 +1,7 @@
 # Enterprise preview verification
 
+This file records the original preview. See the [subsequent implementation verification](completion.md) for later source changes and test evidence.
+
 The host used Windows, Python 3.12, Node.js 22, Docker Desktop Linux engine 29.9.3, and PostgreSQL 16 for isolated integration cases. Compose used PostgreSQL 17.9. Test inputs and connector targets were disposable local resources.
 
 ## Executed checks

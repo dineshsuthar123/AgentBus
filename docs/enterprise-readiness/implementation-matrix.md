@@ -1,5 +1,7 @@
 # Syndra Enterprise qualification record
 
+This file records the original preview. See the [subsequent implementation verification](completion.md) for later source changes and test evidence.
+
 Assessment date 2026-11-21. Branch `feature/syndra-enterprise-20261120`. The preview implementation and automated qualification source are in this worktree. The repository was evaluated from the local successor `d80bf65` to the directive baseline.
 
 ## A. Implemented subsystems
