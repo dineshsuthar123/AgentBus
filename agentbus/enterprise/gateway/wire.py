@@ -236,4 +236,3 @@ def validate_parameter_headers(
     except ValueError as error:
         raise GatewayError(400, -32020, "MCP parameter header mismatch", request_id=message.request_id) from error
     return forwarded
-

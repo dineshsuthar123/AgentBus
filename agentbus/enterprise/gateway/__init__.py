@@ -34,6 +34,7 @@ from .wire import (
 __all__ = ["Connector", "GatewayAction", "GatewayAuthority", "GatewayIdentity", "create_gateway_router", "load_connectors"]
 
 _CONNECTOR = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _LIST_TO_ACCESS = {
     "tools/list": "tools/call",
     "resources/list": "resources/read",
@@ -174,9 +175,7 @@ def _idempotency_key(request: Request, message: Message, entry: Tool | Resource 
         if isinstance(entry, Tool) and entry.risk == "consequential":
             raise GatewayError(400, -32602, "Consequential MCP calls require an idempotency key")
         return uuid4().hex
-    if not isinstance(key, str) or not 1 <= len(key) <= 96 or any(
-        not (char.isascii() and (char.isalnum() or char in "._:-")) for char in key
-    ):
+    if not isinstance(key, str) or not _IDEMPOTENCY_KEY.fullmatch(key):
         raise GatewayError(400, -32602, "Invalid idempotency key")
     return key
 
@@ -244,7 +243,7 @@ async def _catalog_result(
     for entry in sorted(route.connector.entries(method), key=_access_name):
         probe = _preview_action(peer.identity.agent_id, route, method, _access_name(entry))
         decision = await _authority_call(authority.evaluate, peer.bearer, probe, peer.audience)
-        if decision.get("decision") in {"ALLOW", "REQUIRE_APPROVAL"}:
+        if decision.get("effect", decision.get("decision")) in {"ALLOW", "REQUIRE_APPROVAL"}:
             entries.append(entry.catalog_entry())
     return {message.method.split("/")[0]: entries, "ttlMs": 0, "cacheScope": "private"}
 
@@ -457,4 +456,3 @@ def create_gateway_router(
                 global_slots.release()
 
     return router
-

@@ -215,7 +215,7 @@ def load_connectors(path: str | os.PathLike[str] | None) -> tuple[Connector, ...
         data = source.read(1048577)
     if len(data) > 1048576:
         raise ValueError("MCP connector catalog exceeds one MiB")
-    rows = parse_json(data)
+    rows = parse_json(data.removeprefix(b"\xef\xbb\xbf"))
     if not isinstance(rows, list) or len(rows) > 200:
         raise ValueError("MCP connector catalog requires up to 200 records")
     connectors = tuple(Connector.model_validate(row) for row in rows)

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 from dataclasses import dataclass, field
-from typing import Any
-from urllib.parse import urlsplit
+from typing import Any, Literal, TypedDict
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -21,6 +24,21 @@ from .gateway.wire import (
 )
 
 
+def _validate_endpoint(url: str) -> None:
+    endpoint = urlsplit(url)
+    if (
+        not endpoint.hostname
+        or endpoint.username is not None
+        or endpoint.password is not None
+        or endpoint.fragment
+        or endpoint.query
+        or (
+            endpoint.scheme != "https"
+            and not (endpoint.scheme == "http" and endpoint.hostname in {"127.0.0.1", "::1"})
+        )
+    ):
+        raise ValueError("Use an HTTPS gateway URL or an explicit loopback development URL")
+
 class McpCallError(RuntimeError):
     def __init__(self, status: int, code: int, detail: str, action_id: str | None = None) -> None:
         super().__init__(detail)
@@ -36,19 +54,7 @@ class GatewayClient:
     timeout_seconds: float = 45
 
     def __post_init__(self) -> None:
-        endpoint = urlsplit(self.endpoint)
-        if (
-            not endpoint.hostname
-            or endpoint.username is not None
-            or endpoint.password is not None
-            or endpoint.fragment
-            or endpoint.query
-            or (
-                endpoint.scheme != "https"
-                and not (endpoint.scheme == "http" and endpoint.hostname in {"127.0.0.1", "::1"})
-            )
-        ):
-            raise ValueError("Use an HTTPS gateway URL or an explicit loopback development URL")
+        _validate_endpoint(self.endpoint)
 
     def discover(self) -> dict[str, Any]:
         return self._rpc("server/discover")
@@ -138,3 +144,132 @@ class GatewayClient:
                 return document["result"]
         raise McpCallError(status, -32603, "Unexpected gateway response")
 
+
+class RegisteredAgent(TypedDict):
+    id: str
+    name: str
+    project: str
+    environment: str
+    version: str
+    capabilities: list[str]
+
+
+class Credential(TypedDict):
+    id: str
+    token: str
+    expires_at: str
+
+
+class ControlPlaneError(RuntimeError):
+    def __init__(self, status: int, detail: Any) -> None:
+        super().__init__(detail if isinstance(detail, str) else "Syndra rejected the request")
+        self.status = status
+        self.detail = detail
+
+
+def receipt_integrity(package: dict[str, Any]) -> bool:
+    """Check the receipt's content digest for consistency."""
+    receipt, claimed = package.get("receipt"), package.get("sha256")
+    if package.get("integrity") != "content-digest-v1" or not isinstance(receipt, dict) or not isinstance(claimed, str):
+        return False
+    try:
+        canonical = json.dumps(
+            receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+        return hmac.compare_digest(hashlib.sha256(canonical).hexdigest(), claimed)
+    except (RecursionError, TypeError, ValueError):
+        return False
+
+
+@dataclass(frozen=True)
+class ControlPlaneClient:
+    """Framework-neutral control-plane operations using the caller's scoped token."""
+
+    base_url: str
+    bearer: str = field(repr=False)
+    organization: str | None = None
+    timeout_seconds: float = 45
+
+    def __post_init__(self) -> None:
+        _validate_endpoint(self.base_url)
+
+    def register_agent(
+        self, name: str, *, capabilities: list[str], project: str = "default",
+        environment: str = "development", framework: str = "custom", provider: str = "unspecified",
+        version: str = "1",
+    ) -> RegisteredAgent:
+        return self._request("POST", "/v1/agents", {
+            "name": name, "capabilities": capabilities, "project": project,
+            "environment": environment, "framework": framework, "provider": provider, "version": version,
+        })
+
+    def issue_agent_credential(self, agent_id: str, ttl_seconds: int = 3600) -> Credential:
+        return self._request("POST", f"/v1/agents/{quote(agent_id, safe='')}/credentials", {
+            "ttl_seconds": ttl_seconds,
+        })
+
+    def evaluate(
+        self, agent_id: str, operation: str, resource: str, arguments: dict[str, Any], idempotency_key: str,
+    ) -> dict[str, Any]:
+        return self._action("evaluate", agent_id, operation, resource, arguments, idempotency_key)
+
+    def submit(
+        self, agent_id: str, operation: str, resource: str, arguments: dict[str, Any], idempotency_key: str,
+    ) -> dict[str, Any]:
+        return self._action("submit", agent_id, operation, resource, arguments, idempotency_key)
+
+    def inspect(self, action_id: str) -> dict[str, Any]:
+        return self._request("GET", self._action_path(action_id))
+
+    def decide(
+        self, action_id: str, decision: Literal["approve", "reject"], reason: str | None = None,
+    ) -> dict[str, Any]:
+        return self._request("POST", self._action_path(action_id, "approvals"), {
+            "decision": decision, "reason": reason,
+        })
+
+    def execute(self, action_id: str) -> dict[str, Any]:
+        """Run an action on a configured platform-owned execution channel."""
+        return self._request("POST", self._action_path(action_id, "execute"))
+
+    def read_counter(self, counter_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/v1/counters/{quote(counter_id, safe='')}")
+
+    def receipt(self, action_id: str) -> dict[str, Any]:
+        return self._request("GET", self._action_path(action_id, "receipt"))
+
+    @staticmethod
+    def _action_path(action_id: str, suffix: str = "") -> str:
+        path = f"/v1/actions/{quote(action_id, safe='')}"
+        return f"{path}/{suffix}" if suffix else path
+
+    def _action(
+        self, route: str, agent_id: str, operation: str, resource: str,
+        arguments: dict[str, Any], idempotency_key: str,
+    ) -> dict[str, Any]:
+        return self._request("POST", f"/v1/actions/{route}", {
+            "agent_id": agent_id, "operation": operation, "resource": resource,
+            "arguments": arguments, "idempotency_key": idempotency_key,
+        })
+
+    def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+        headers = {"authorization": "Bearer " + self.bearer, "accept": "application/json", "accept-encoding": "identity"}
+        if self.organization:
+            headers["x-syndra-organization"] = self.organization
+        with httpx.Client(trust_env=False, follow_redirects=False, timeout=self.timeout_seconds) as http:
+            with http.stream(method, self.base_url.rstrip("/") + path, json=payload, headers=headers) as response:
+                status = response.status_code
+                body = bytearray()
+                if response.headers.get("content-encoding", "identity") != "identity":
+                    raise ControlPlaneError(status, "Unsupported control-plane encoding")
+                for chunk in response.iter_raw():
+                    body.extend(chunk)
+                    if len(body) > 5_242_880:
+                        raise ControlPlaneError(status, "Control-plane result exceeds the SDK size limit")
+        try:
+            result = json.loads(body)
+        except (ValueError, UnicodeError, RecursionError) as error:
+            raise ControlPlaneError(status, "Malformed control-plane response") from error
+        if not 200 <= status < 300 or not isinstance(result, dict):
+            raise ControlPlaneError(status, result.get("detail") if isinstance(result, dict) else None)
+        return result

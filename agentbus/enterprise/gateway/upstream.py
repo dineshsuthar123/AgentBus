@@ -206,4 +206,3 @@ async def call_upstream(
         return _validate_result(document["result"], entry)
     except (TimeoutError, httpx.HTTPError, RecursionError, ValueError, UnicodeError) as error:
         raise UpstreamError("Upstream exchange could not be validated") from error
-

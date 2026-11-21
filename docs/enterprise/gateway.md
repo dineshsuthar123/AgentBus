@@ -1,0 +1,68 @@
+# Syndra Guard MCP gateway
+
+The gateway serves `POST /v1/mcp/{connector}` through the enterprise service. It selects the connector using the authenticated agent's organization and the route name. Each invocation goes through the same action creation, policy evaluation, approval chain, and one-time dispatch permit as other enterprise actions. Use `GET /v1/actions/{id}` to inspect a persisted operation.
+
+## Wire contract
+
+The gateway speaks MCP `2026-07-28` over Streamable HTTP. It implements `server/discover`, `ping`, reviewed catalog lists, `tools/call`, `resources/read`, and `prompts/get`. It validates the declared version, method and name against the request body and binds reviewed `Mcp-Param-*` fields to the corresponding arguments. Clients send the standard per-request metadata and both JSON and SSE in `Accept`. The gateway accepts bounded JSON or request-scoped SSE from the upstream and returns a validated JSON-RPC reply. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+
+The gateway advertises only `2026-07-28`. Its protocol scope excludes handshake-era MCP, stdio, change subscriptions, progress forwarding, extension negotiation, and multi round-trip requests. The local Syndra runtime retains its own MCP configuration and transport support. [MCP versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+
+## Connector inventory
+
+Set `SYNDRA_ENTERPRISE_MCP_CONNECTORS` to an operator-owned JSON file containing an array of reviewed connectors and restart the service to load it. Each record has a tenant slug, a route name, a pinned upstream IP URL, a revision, and explicit tools, resources, or prompts. The generated example shows the exact shape. Set `enabled` to `false` to disable a route on restart. Keep tenant-specific upstream credentials in separate environment variables referenced by `credential_env`. Changing the approved connector definition changes the action fingerprint. When rotating a credential that also changes upstream permissions, update the connector revision in the same deployment.
+
+Use HTTPS with an IP subject alternative name on the upstream certificate. Setting `allow_private` permits explicitly reviewed private addresses. The additional `allow_development_http` flag permits HTTP on those addresses for isolated fixtures. Apply infrastructure-level egress controls in self-hosted deployments. The client uses the pinned URL, disables redirects and proxy inheritance, and sends only the connector credential upstream. Agent bearer credentials stay at the gateway.
+
+The gateway returns an operator-reviewed catalog filtered by the current policy. The catalog omits upstream descriptions and annotations. Administrators review catalog and upstream deployment revisions together. Upstream catalog discovery and drift detection are separate qualification gaps. Connector concurrency, request quotas, and the upstream circuit breaker are process-local, with durable action quotas and idempotency enforced by the control plane.
+
+For a public OAuth resource, configure `SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL` to the gateway's HTTPS origin and configure the enterprise OIDC issuer and JWKS. The protected-resource metadata URI is `/.well-known/oauth-protected-resource/v1/mcp/{connector}`. The gateway passes the exact resource URI to the control-plane token verifier for authorization, evaluation, submission, and dispatch. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+
+## Run the disposable example
+
+Install the enterprise dependencies and the exact official MCP SDK version used for the interoperability tests.
+
+```powershell
+python -m pip install -e '.[enterprise]' 'mcp==2.0.0'
+python -m uvicorn examples.enterprise_gateway.upstream:app --host 127.0.0.1 --port 8121
+```
+
+In a separate shell, generate a connector catalog for a bootstrapped development organization and set its path before starting the enterprise service.
+
+```powershell
+New-Item -ItemType Directory -Force .syndra | Out-Null
+$connectorJson = python -m examples.enterprise_gateway.connector lab
+$connectorJson | Set-Content -Encoding utf8 .syndra/mcp-connectors.json
+$env:SYNDRA_ENTERPRISE_MCP_CONNECTORS = (Resolve-Path .syndra/mcp-connectors.json).Path
+python -m uvicorn agentbus.enterprise.app:create_app --factory --host 127.0.0.1 --port 8120
+```
+
+Register a service agent with the `tools/call` capability. Publish policy rules allowing `mcp:label-fixture:read_label` and requiring approval for `mcp:label-fixture:change_label`. Assign the short-lived agent credential to `SYNDRA_GATEWAY_TOKEN` in the client process.
+
+```powershell
+python -m examples.enterprise_gateway.client catalog
+python -m examples.enterprise_gateway.client read
+python -m examples.enterprise_gateway.client change welcome --revision 0 --key fixture-label-0
+```
+
+A pending mutation returns the persisted action ID. Review the exact inputs and approve the action through the enterprise API or Studio. Repeat the same command with the same application-level idempotency key. The gateway rejects a changed request reusing the key, and completed or uncertain actions cannot be dispatched again. The fixture's SQL conditional write also requires the original revision.
+
+Supply `Idempotency-Key` on consequential calls or pass `com.syndra/idempotencyKey` in MCP request metadata. The managed SDKs accept it as a tool call option. Use a new key for a genuinely new operation. Inspect the action record before deciding how to reconcile an interrupted request.
+
+The fixture's separate read operation can observe its updated state. The generic gateway records an upstream reply as `UNVERIFIABLE` and interruption or invalid response as `UNCERTAIN`. To exercise a protected independent observer and a receipt, use the control plane's PostgreSQL counter operation.
+
+Run the TypeScript example against the same route and credential using Node.js 22.17 or later.
+
+```powershell
+node --experimental-strip-types examples/enterprise_gateway/client.mts
+```
+
+The control-plane clients expose agent enrollment, scoped credential issuance, policy evaluation, action submission, approval, controlled execution, and receipt retrieval. The Python SDK's `receipt_integrity` verifies the server's content digest. Receipt integrity is a consistency check within the evidence system.
+
+## Validate
+
+```powershell
+python -m pytest tests/enterprise/test_gateway.py -q
+```
+
+Install `mcp==2.0.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.0.0/)

@@ -10,14 +10,16 @@ export interface ToolOptions {
 }
 
 export class GatewayError extends Error {
-  constructor(
-    public readonly status: number,
-    public readonly code: number,
-    message: string,
-    public readonly actionId?: string,
-  ) {
+  readonly status: number;
+  readonly code: number;
+  readonly actionId?: string;
+
+  constructor(status: number, code: number, message: string, actionId?: string) {
     super(message);
     this.name = "GatewayError";
+    this.status = status;
+    this.code = code;
+    this.actionId = actionId;
   }
 }
 
@@ -44,19 +46,23 @@ function headerText(value: MirroredValue): string {
   return `=?base64?${btoa(binary)}?=`;
 }
 
+export function validateEndpoint(endpoint: string): URL {
+  const url = new URL(endpoint);
+  const development = url.protocol === "http:" &&
+    (url.hostname === "127.0.0.1" || url.hostname === "[::1]");
+  if ((!development && url.protocol !== "https:") ||
+      url.username || url.password || url.hash || url.search) {
+    throw new TypeError("Use an HTTPS gateway URL or an explicit loopback development URL");
+  }
+  return url;
+}
+
 export class GatewayClient {
   readonly #endpoint: URL;
   readonly #bearer: string;
 
   constructor(endpoint: string, bearer: string) {
-    const url = new URL(endpoint);
-    const development = url.protocol === "http:" &&
-      (url.hostname === "127.0.0.1" || url.hostname === "[::1]");
-    if ((!development && url.protocol !== "https:") ||
-        url.username || url.password || url.hash || url.search) {
-      throw new TypeError("Use an HTTPS gateway URL or an explicit loopback development URL");
-    }
-    this.#endpoint = url;
+    this.#endpoint = validateEndpoint(endpoint);
     this.#bearer = bearer;
   }
 
@@ -130,7 +136,7 @@ export class GatewayClient {
   }
 }
 
-async function readDocument(response: Response): Promise<unknown> {
+export async function readDocument(response: Response): Promise<unknown> {
   if (!response.body || response.headers.get("content-type")?.split(";")[0] !== "application/json") {
     throw new GatewayError(response.status, -32603, "Expected a Syndra JSON response");
   }
@@ -154,4 +160,3 @@ async function readDocument(response: Response): Promise<unknown> {
     reader.releaseLock();
   }
 }
-
