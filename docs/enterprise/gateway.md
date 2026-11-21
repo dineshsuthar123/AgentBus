@@ -68,3 +68,10 @@ python -m pytest tests/enterprise/test_gateway.py -q
 ```
 
 Install `mcp==2.3.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.3.0/)
+
+
+## Govern messages to reviewed A2A peers
+
+The Python SDK's `GovernedA2AClient` sends A2A 1.0 JSON-RPC `SendMessage` to a configured endpoint. Register the calling agent with `a2a.message.send` and authorize the matching `a2a:<peer>` resource. The SDK binds the action to the message and endpoint digests, then collects an authorized dispatch before sending. Use the same idempotency key and text when retrying after approval.
+
+The peer response remains in the SDK caller's process. Syndra stores a report digest and classifies the reported result as `UNVERIFIABLE`. A failed exchange is `UNCERTAIN`, and the SDK refuses to replay an already dispatched action. This adapter covers non-streaming outbound text messages through reviewed peers. [A2A JSON-RPC binding](https://a2a-protocol.org/latest/specification/#9-json-rpc-protocol-binding)

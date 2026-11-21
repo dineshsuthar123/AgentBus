@@ -233,6 +233,14 @@ class ControlPlaneClient:
             "decision": decision, "reason": reason,
         })
 
+    def dispatch(self, action_id: str) -> dict[str, Any]:
+        return self._request("POST", self._action_path(action_id, "dispatch"))
+
+    def report(self, action_id: str, reported: dict[str, Any], *, uncertain: bool = False) -> dict[str, Any]:
+        return self._request("POST", self._action_path(action_id, "complete"), {
+            "reported": reported, "uncertain": uncertain,
+        })
+
     def execute(self, action_id: str) -> dict[str, Any]:
         """Run an action on a configured platform-owned execution channel."""
         return self._request("POST", self._action_path(action_id, "execute"))

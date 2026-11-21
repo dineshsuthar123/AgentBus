@@ -160,7 +160,9 @@ def main():
     if finished.returncode:
         # Playwright can include form values and response URLs in its failure logs.
         raise SystemExit("The browser identity journey failed before completion")
-    evidence = {**json.loads(finished.stdout), "seconds": round(time.monotonic() - start, 3)}
+    root = Path(__file__).resolve().parents[1]
+    source = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=root, text=True).strip()
+    evidence = {**json.loads(finished.stdout), "seconds": round(time.monotonic() - start, 3), "source_commit": source}
     print(json.dumps(evidence, indent=2))
     if args.output:
         args.output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")

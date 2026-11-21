@@ -46,15 +46,38 @@ FEATURES = (
     ("Subscription expiry, dispatch metering and agent entitlements", (SOURCE + "billing.py",
       SOURCE + "migrations/010_dispatch_entitlements.sql", UI + "Enforcement.tsx", TEST + "test_dispatch_entitlements.py"),
      ("/v1/billing",), ("test_subscription_blocks_expired_trials_and_meters_winning_dispatch",)),
-    ("MCP HTTP conformance, gated calls and connection pooling", (SOURCE + "gateway/__init__.py", SOURCE + "gateway/upstream.py",
-      SOURCE + "gateway_binding.py", TEST + "test_gateway.py"),
+    ("MCP HTTP and stdio interoperability, gated calls and connection pooling", (SOURCE + "gateway/__init__.py", SOURCE + "gateway/upstream.py",
+      SOURCE + "gateway_binding.py", SOURCE + "gateway/stdio.py", TEST + "test_gateway.py"),
      (), ("test_official_mcp_sdk_across_independent_network_peers", "test_real_mcp_gate_and_postgres_actions",
-          "test_upstream_connection_reuse_excludes_response_cookies")),
+          "test_upstream_connection_reuse_excludes_response_cookies", "test_official_mcp_stdio_negotiates_and_calls_the_guarded_gateway")),
     ("Persistent queue leases, priority, cancellation and recovery", (SOURCE + "runtime/store.py",
       SOURCE + "runtime/worker.py", TEST + "test_runtime.py"),
      ("/v1/runtime/jobs", "/v1/runtime/jobs/{job_id}/cancel"),
      ("test_runtime_worker_process_recovery_and_tenant_isolation", "test_runtime_queue_concurrency_pause_and_priority",
       "test_runtime_uncertain_effect_is_never_replayed")),
+    ("Versioned policy and multi-stage approvals", (SOURCE + "policy.py", SOURCE + "actions.py",
+      UI + "Policies.tsx", TEST + "test_control_plane.py"),
+     ("/v1/policies", "/v1/actions/{action_id}/approvals"),
+     ("test_governed_counter_approvals_revocation_and_persistence",)),
+    ("Git reference and pinned HTTP document observations", (SOURCE + "observations.py", SOURCE + "actions.py",
+      TEST + "test_control_plane.py"),
+     ("/v1/actions/{action_id}/execute", "/v1/actions/{action_id}/receipt"),
+     ("test_registered_git_and_http_read_only_observers",)),
+    ("Connected repair verification through normal access", (SOURCE + "observations.py",
+      "agentbus/repair/live/transport.py", TEST + "test_connected_repair.py"),
+     ("/v1/actions/{action_id}/execute", "/v1/actions/{action_id}/receipt"),
+     ("test_connected_repair_observes_verified_access_and_later_refund",)),
+    ("Tenant-scoped SIEM paging with raw details omitted", (SOURCE + "operations.py", SOURCE + "evidence.py",
+      UI + "views.tsx", TEST + "test_retention.py"),
+     ("/v1/security/siem-export",),
+     ("test_siem_pagination_is_tenant_scoped_and_excludes_raw_event_details",)),
+    ("W3C trace correlation from API through PostgreSQL into an OTLP worker", (SOURCE + "telemetry.py",
+      SOURCE + "runtime/store.py", SOURCE + "runtime/worker.py", SOURCE + "migrations/011_runtime_trace.sql",
+      TEST + "test_runtime.py"), ("/v1/runtime/jobs",),
+     ("test_runtime_trace_crosses_postgres_and_independent_otlp_worker",)),
+    ("A2A 1.0 JSON-RPC message dispatch through tenant approvals", (SOURCE + "a2a.py", SOURCE + "sdk.py",
+      TEST + "test_a2a.py"), ("/v1/actions/{action_id}/dispatch", "/v1/actions/{action_id}/complete"),
+     ("test_official_a2a_peer_is_gated_by_approval_and_records_only_hashes",)),
 )
 
 
@@ -73,7 +96,7 @@ def load_report(path: Path):
     return {"name": path.name, "sha256": hashlib.sha256(data).hexdigest(), "cases": summary}, cases
 
 
-def generate(commit: str, reports: list[Path], identity_reports: list[Path]) -> dict:
+def generate(commit: str, reports: list[Path], fixture_reports: list[Path]) -> dict:
     source = git("rev-parse", "--verify", f"{commit}^{{commit}}")
     tracked = {}
     for line in git("ls-tree", "-r", source).splitlines():
@@ -96,12 +119,12 @@ def generate(commit: str, reports: list[Path], identity_reports: list[Path]) -> 
         passed = all(all(status == "passed" for _, status in matches) and matches for matches in evidence.values())
         state = "IMPLEMENTED_AND_TESTED" if passed and all(artifacts.values()) and all(api.values()) else "PARTIAL"
         coverage.append({"scope": title, "status": state, "git_blobs": artifacts, "openapi_paths": api, "tests": evidence})
-    browser = [json.loads(path.read_text(encoding="utf-8-sig")) for path in identity_reports]
+    fixtures = {path.name: json.loads(path.read_text(encoding="utf-8-sig")) for path in fixture_reports}
     return {
         "source_commit": source, "release_baseline": RELEASE_BASELINE, "previous_preview": PREVIEW_BASELINE,
         "diff_against_release": git("diff", "--shortstat", RELEASE_BASELINE, source),
         "diff_since_preview": git("diff", "--shortstat", PREVIEW_BASELINE, source),
-        "test_reports": test_reports, "browser_evidence": browser, "verified_scopes": coverage,
+        "test_reports": test_reports, "fixture_evidence": fixtures, "verified_scopes": coverage,
     }
 
 
@@ -109,10 +132,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--commit", default="HEAD")
     parser.add_argument("--junit", type=Path, action="append", required=True)
-    parser.add_argument("--identity-report", type=Path, action="append", default=[])
+    parser.add_argument("--fixture-report", type=Path, action="append", default=[])
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    report = generate(args.commit, args.junit, args.identity_report)
+    report = generate(args.commit, args.junit, args.fixture_report)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
