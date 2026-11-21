@@ -32,13 +32,13 @@ Assessment date 2026-11-21. Branch `feature/syndra-enterprise-20261120`. The pre
 | 05 Multi-stage approval and independently verified effect | IMPLEMENTED_AND_TESTED | Two separate human roles, exact counter approval, conditional database effect, independent observation, and receipt. MCP approval tested separately |
 | 06 Reject changed approved operation | IMPLEMENTED_AND_TESTED | Changed inputs with the same key and changes after policy republication yielded conflicts |
 | 07 Credential revocation | IMPLEMENTED_AND_TESTED | Existing agent token denies subsequent requests. In-flight external effects require reconciliation |
-| 08 Worker crash and recovery | IMPLEMENTED_AND_TESTED | Actual worker exit after claim, expiry and durable fence advancement. An effect-started synthetic job remains uncertain without automatic replay |
+| 08 Worker crash and recovery | PARTIAL | Actual worker exit after claim, expiry and durable fence advancement passed. A marked effect remained uncertain without automatic replay. Real consequential connector recovery remains open |
 | 09 Hostile-code containment | UNSUPPORTED | No qualified sandbox provider is enabled |
 | 10 Distributed traces | PARTIAL | Local OTLP collector and control-plane spans. End-to-end correlation through every worker and external system remains open |
 | 11 Evidence integrity and tamper detection | IMPLEMENTED_AND_TESTED | Exported real events, verified chain and rejected altered export contents |
 | 12 PostgreSQL operation plus observed postcondition | IMPLEMENTED_AND_TESTED | Conditional write, separate SQL observation of revision and action marker, digest receipt |
-| 13 Connected customer repair | PARTIAL | Existing reference integration remains present. This branch has no enterprise-dispatched repair adapter |
-| 14 Incident and disablement | PARTIAL | Real denied actions emitted a durable alert, which was acknowledged and linked to an incident, and credential revocation denied further actions. Studio case UI covers records and timeline |
+| 13 Connected customer repair | PARTIAL | 94 existing reference integration tests passed, including real PostgreSQL and scoped verification. The enterprise repair adapter remains open |
+| 14 Incident and disablement | PARTIAL | Real denied actions emitted a durable alert, which was acknowledged and linked to an incident, and credential revocation denied further actions. Live Studio created a linked case and displayed its timeline |
 | 15 SCIM deprovision with IdP | PARTIAL | SCIM provisioning and deprovision over TCP invalidated an existing signed bearer from a test JWKS issuer. A supported external IdP onboarding and full SCIM interoperability test remain open |
 | 16 Compliance evidence | IMPLEMENTED_AND_TESTED | Bounded event mappings, manual review and applicability states, and package integrity digest |
 | 17 Restart continuity | IMPLEMENTED_AND_TESTED | Control-plane restart and real Compose API/worker restart retained receipt, audit and target records |

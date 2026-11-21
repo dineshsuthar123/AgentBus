@@ -6,16 +6,21 @@ The host used Windows, Python 3.12, Node.js 22, Docker Desktop Linux engine 29.9
 
 | Check | Result |
 | --- | --- |
-| Enterprise Python integration and protocol suite | 21 passed at `da638ba`. The tests used live TCP, independent official MCP client/server in JSON and SSE modes, PostgreSQL row security, and a separate runtime worker process |
-| Integrated Compose | Passed at `1daeb34`. The browser, API, worker, database, MCP peer and OTel collector ran as separate local services |
-| Backup restore | Created a custom-format dump and restored it into a separate database. Both organizations retained the same audit sequence and digest. The hardened run took 2.451 seconds |
-| Enterprise browser | Five Chromium states passed defined axe WCAG checks, including desktop sign-in, command center, registry, verification, and mobile verification. Zero page errors or external requests were reported |
+| Enterprise Python integration and protocol suite | 21 passed, including the rerun with official MCP SDK 2.3.0. Twelve focused package tests passed in the same run. The tests used live TCP, independent official MCP client/server in JSON and SSE modes, PostgreSQL row security, and a separate runtime worker process |
+| Integrated Compose | Passed at `7b66796`. The browser, API, worker, database, MCP peer and OTel collector ran as separate local services |
+| Backup restore | Created a custom-format dump and restored it into a separate database. Both organizations retained the same audit sequence and digest. The final browser and restore run took 1.948 seconds |
+| Enterprise browser | Eight Chromium states passed the axe checks, including the real gateway, approval and investigations views. An exact approval was exercised in the browser before the API verified the resulting change. Zero page errors or external requests were reported |
 | Public showcase | 18 Chromium accessibility states passed, with zero API or external requests |
 | Studio unit tests | 205 tests across 49 files passed before the final UI build-directory isolation and incident UI additions |
-| Framework examples | Generic Python, LangChain, LangGraph, OpenAI Agents SDK and CrewAI invoked the live MCP gateway. Spring Boot 4.1.2 retrieved a verified counter receipt from Compose |
+| Framework examples | Generic Python, TypeScript, LangChain, LangGraph, OpenAI Agents SDK and CrewAI invoked the live MCP gateway. Spring Boot 4.1.2 retrieved a verified counter receipt from Compose |
 | Helm | Helm 3.19.4 strict lint and rendering passed using a restricted network and external identity/database values. A live Kubernetes context was unavailable |
 | Local packaging metadata | Focused packaging and audit tests passed after the enterprise extra was registered |
 | Source security scan | Local scanner completed with zero findings in 1,148 scanned files in the staged development tree. This is source scanning evidence |
+| Connected customer repair | 94 tests passed, including the disposable application and real PostgreSQL effect checks. This is the existing connected repair integration |
+| VS Code | 104 tests passed. Extension lint and compilation passed |
+| Installed wheel and native CLI | Verified the local wheel and sdist manifests, installed the enterprise extra into a fresh environment and exported OpenAPI using the installed package. Native deterministic quickstart reached verification and final review |
+| Full local Python sweep | 2,150 passed and 54 skipped. The sweep recorded 10 failures while running tactical builds in parallel. The branding check and package metadata fixture were corrected, and a dedicated rerun passed all 15 legacy MCP tests plus five branding checks. The full suite has not been rerun as one job on the final source |
+| Dependency audits | npm and the updated Python environment reported zero known vulnerabilities. The earlier audit identified pins that were updated. A CycloneDX Python SBOM is reproducible through the CI definition |
 | Release promotion CI | The workflow definition is included. Remote results are pending a reviewed branch push |
 
 ## Measured gateway bursts

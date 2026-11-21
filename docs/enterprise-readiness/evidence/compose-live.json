@@ -1,0 +1,17 @@
+{
+  "qualified": [
+    "studio asset and CSP",
+    "two organizations",
+    "default denial and an allowed MCP read",
+    "independent PostgreSQL verification",
+    "separate runtime worker",
+    "audit chain",
+    "receipt continuity across service restart",
+    "browser sign-in, registry, approval, incident and outcome evidence"
+  ],
+  "restore": {
+    "elapsed_seconds": 1.948,
+    "matching_organization_audit_heads": 2
+  },
+  "source_commit": "7b667968d148c4907039f72f1685645e659752ee"
+}

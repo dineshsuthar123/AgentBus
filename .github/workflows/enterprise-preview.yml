@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install '.[enterprise,dev]' 'mcp==2.0.0'
+      - run: python -m pip install '.[enterprise,dev]' 'mcp==2.3.0'
       - name: Create the restricted service role in the job-local database
         run: |
           python - <<'PY'
@@ -73,3 +73,34 @@ jobs:
       - run: npm run build:enterprise
       - run: npm run build:showcase
       - run: npm run test:showcase
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: python -m venv .venv
+      - run: .venv/bin/python -m pip install --upgrade 'pip>=26.2,<27'
+      - run: .venv/bin/pip install -e '.[enterprise]'
+      - run: python -m pip install pip-audit cyclonedx-bom
+      - run: cyclonedx-py environment .venv/bin/python --output-reproducible -o enterprise-python-sbom.json
+      - run: python -m scripts.audit_branding
+      - run: .venv/bin/python -m agentbus.release_security --static-only --json > enterprise-security.json
+      - run: pip-audit --path .venv/lib/python3.12/site-packages --skip-editable -f json -o enterprise-pip-audit.json
+      - run: npm audit --prefix studio --audit-level=high --json > enterprise-npm-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enterprise-supply-chain-${{ github.sha }}
+          path: |
+            enterprise-python-sbom.json
+            enterprise-security.json
+            enterprise-pip-audit.json
+            enterprise-npm-audit.json

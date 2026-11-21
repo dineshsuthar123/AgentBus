@@ -23,7 +23,7 @@ For a public OAuth resource, configure `SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL` t
 Install the enterprise dependencies and the exact official MCP SDK version used for the interoperability tests.
 
 ```powershell
-python -m pip install -e '.[enterprise]' 'mcp==2.0.0'
+python -m pip install -e '.[enterprise]' 'mcp==2.3.0'
 python -m uvicorn examples.enterprise_gateway.upstream:app --host 127.0.0.1 --port 8121
 ```
 
@@ -65,4 +65,4 @@ The control-plane clients expose agent enrollment, scoped credential issuance, p
 python -m pytest tests/enterprise/test_gateway.py -q
 ```
 
-Install `mcp==2.0.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.0.0/)
+Install `mcp==2.3.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.3.0/)

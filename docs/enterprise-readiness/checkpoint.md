@@ -1,6 +1,6 @@
 # Enterprise implementation checkpoint
 
-The worktree is `AgentBus-enterprise`, on `feature/syndra-enterprise-20261120`. The preview is integrated through one database and HTTP policy/identity authority. Read the [implementation and release matrix](implementation-matrix.md) for the tested set and remaining gates. Evidence files carry the source revision for their associated run.
+The isolated enterprise worktree uses branch `feature/syndra-enterprise-20261120`. The preview is integrated through one database and HTTP policy/identity authority. Read the [implementation and release matrix](implementation-matrix.md) for the tested set and remaining gates. Evidence files carry the source revision for their associated run.
 
 ## Resume verification
 
