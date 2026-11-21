@@ -39,7 +39,7 @@ export function FirstLaunch({ client }: { client: StudioClient }) {
       try {
         const { state } = await client.onboarding({ action: "retry" }, controller.signal);
         if (!controller.signal.aborted) setState(state);
-      } catch { /* A later visit or retry continues the durable submission. */ }
+      } catch { /* A later visit or retry continues the durable request. */ }
       if (!controller.signal.aborted) timer = window.setTimeout(() => void synchronize(), 8_000);
     }
     void synchronize();

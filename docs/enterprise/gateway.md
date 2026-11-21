@@ -16,7 +16,7 @@ Use HTTPS with an IP subject alternative name on the upstream certificate. Setti
 
 The gateway returns an operator-reviewed catalog filtered by the current policy. The catalog omits upstream descriptions and annotations. Administrators review catalog and upstream deployment revisions together. Upstream catalog discovery and drift detection are separate qualification gaps. Connector concurrency, request quotas, and the upstream circuit breaker are process-local, with durable action quotas and idempotency enforced by the control plane.
 
-For a public OAuth resource, configure `SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL` to the gateway's HTTPS origin and configure the enterprise OIDC issuer and JWKS. The protected-resource metadata URI is `/.well-known/oauth-protected-resource/v1/mcp/{connector}`. The gateway passes the exact resource URI to the control-plane token verifier for authorization, evaluation, submission, and dispatch. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+For a public OAuth resource, configure `SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL` to the gateway's HTTPS origin and configure the enterprise OIDC issuer and JWKS. The protected-resource metadata URI is `/.well-known/oauth-protected-resource/v1/mcp/{connector}`. The gateway passes the exact resource URI to the control-plane token verifier for authorization, evaluation, action creation, and dispatch. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 
 ## Run the disposable example
 
@@ -57,7 +57,7 @@ Run the TypeScript example against the same route and credential using Node.js 2
 node --experimental-strip-types examples/enterprise_gateway/client.mts
 ```
 
-The control-plane clients expose agent enrollment, scoped credential issuance, policy evaluation, action submission, approval, controlled execution, and receipt retrieval. The Python SDK's `receipt_integrity` verifies the server's content digest. Receipt integrity is a consistency check within the evidence system.
+The control-plane clients expose agent enrollment, scoped credential issuance, policy evaluation, action creation, approval, controlled execution, and receipt retrieval. The Python SDK's `receipt_integrity` verifies the server's content digest. Receipt integrity is a consistency check within the evidence system.
 
 ## Validate
 

@@ -1,0 +1,41 @@
+# Enterprise preview verification
+
+The host used Windows, Python 3.12, Node.js 22, Docker Desktop Linux engine 29.9.3, and PostgreSQL 16 for isolated integration cases. Compose used PostgreSQL 17.9. Test inputs and connector targets were disposable local resources.
+
+## Executed checks
+
+| Check | Result |
+| --- | --- |
+| Enterprise Python integration and protocol suite | 21 passed at `da638ba`. The tests used live TCP, independent official MCP client/server in JSON and SSE modes, PostgreSQL row security, and a separate runtime worker process |
+| Integrated Compose | Passed at `1daeb34`. The browser, API, worker, database, MCP peer and OTel collector ran as separate local services |
+| Backup restore | Created a custom-format dump and restored it into a separate database. Both organizations retained the same audit sequence and digest. The hardened run took 2.451 seconds |
+| Enterprise browser | Five Chromium states passed defined axe WCAG checks, including desktop sign-in, command center, registry, verification, and mobile verification. Zero page errors or external requests were reported |
+| Public showcase | 18 Chromium accessibility states passed, with zero API or external requests |
+| Studio unit tests | 205 tests across 49 files passed before the final UI build-directory isolation and incident UI additions |
+| Framework examples | Generic Python, LangChain, LangGraph, OpenAI Agents SDK and CrewAI invoked the live MCP gateway. Spring Boot 4.1.2 retrieved a verified counter receipt from Compose |
+| Helm | Helm 3.19.4 strict lint and rendering passed using a restricted network and external identity/database values. A live Kubernetes context was unavailable |
+| Local packaging metadata | Focused packaging and audit tests passed after the enterprise extra was registered |
+| Source security scan | Local scanner completed with zero findings in 1,148 scanned files in the staged development tree. This is source scanning evidence |
+| Release promotion CI | The workflow definition is included. Remote results are pending a reviewed branch push |
+
+## Measured gateway bursts
+
+The runs sent one simultaneous request per client to one tenant and connector using loopback nginx, the real gateway, persisted authorization, and the owned MCP peer. The default connector admitted at most 12 simultaneous operations. The elapsed time includes Windows-to-WSL networking and host contention. Successful requests per second is completion count divided by burst duration.
+
+| Clients | HTTP 200 | HTTP 429 | HTTP 500 | Transport errors | All-response p50 / p95 / p99 (ms) | Successful requests per second |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 10 | 10 | 0 | 0 | 0 | 864.38 / 887.69 / 887.69 | 10.28 |
+| 100 | 12 | 88 | 0 | 0 | 987–1118 / 2097.78 / 2116.39 | 5.60 |
+| 1,000 | 12 | 988 | 0 | 0 | 8608.37 / 10592.26 / 10770.04 | 1.11 |
+
+At 1,000 clients the preliminary nginx config yielded 202 HTTP 500 responses and 544 transport errors. The hardened config increased connection capacity and rejects excess proxy connections with HTTP 429. It kept the connector's execution limit in force. The 1,000-client latency and admitted fraction block a production throughput claim.
+
+After the hardened bursts, Docker's point samples reported 75.37 MiB for the API, 74.94 MiB for PostgreSQL and 44.27 MiB for the worker. The database measured 9,459,379 bytes. These are post-burst resource samples. Peak resource, sustained-load, and multi-connector measurements remain open.
+
+Machine-readable evidence is under [evidence](evidence). Reproduce the local acceptance workload with the MCP override active and Studio's browser dependencies installed.
+
+```powershell
+python -m scripts.enterprise_preview_acceptance --browser --restore --benchmark --output .tmp/enterprise-performance.json
+```
+
+The restore option creates a new disposable database in the preview cluster. The benchmark uses the preview organizations and creates registered agents, policies, actions and audit events.

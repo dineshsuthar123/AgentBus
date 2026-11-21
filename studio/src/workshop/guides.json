@@ -70,7 +70,7 @@
         "title": "Build and open Enterprise Studio",
         "paragraphs": [
           "After starting your preview control plane, run these commands from the studio directory. The development server proxies /v1 on loopback to http://127.0.0.1:8780 by default. Set SYNDRA_ENTERPRISE_STUDIO_TARGET to the numeric loopback origin of your control plane when it uses another port. Open the printed URL under /enterprise/.",
-          "For a production-format static build, run npm run build:enterprise. Serve dist/enterprise at /enterprise/ and proxy /v1 to the separate enterprise control plane on the same origin. Development deployments use disposable credentials and require separate qualification before use with production data."
+          "For a production-format static build, run npm run build:enterprise. Serve dist-enterprise at /enterprise/ and proxy /v1 to the separate enterprise control plane on the same origin. Development deployments use disposable credentials and require separate qualification before use with production data."
         ],
         "commands": [
           {

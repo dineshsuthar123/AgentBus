@@ -14,8 +14,11 @@ from agentbus.enterprise.sdk import GatewayClient
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("framework", choices=("generic", "langchain", "crewai", "openai-agents"))
+    parser.add_argument("framework", choices=("generic", "langchain", "langgraph", "crewai", "openai-agents"))
     args = parser.parse_args()
+    os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
+    os.environ.setdefault("LANGSMITH_TRACING", "false")
+    os.environ.setdefault("OPENAI_AGENTS_DISABLE_TRACING", "1")
     gateway = GatewayClient(
         os.getenv("SYNDRA_GATEWAY_URL", "http://127.0.0.1:17880/v1/mcp/preview-peer"),
         os.environ["SYNDRA_GATEWAY_TOKEN"],
@@ -24,6 +27,19 @@ def main() -> None:
     request = {"arguments_json": "{}", "operation_key": uuid4().hex}
     if args.framework == "langchain":
         result = binding.langchain().invoke(request)
+    elif args.framework == "langgraph":
+        from langchain_core.messages import AIMessage
+        from langgraph.graph import END, START, MessagesState, StateGraph
+        from langgraph.prebuilt import ToolNode
+
+        graph = StateGraph(MessagesState)
+        graph.add_node("tools", ToolNode([binding.langchain()]))
+        graph.add_edge(START, "tools")
+        graph.add_edge("tools", END)
+        state = graph.compile().invoke({"messages": [
+            AIMessage(content="", tool_calls=[{"name": binding.name, "args": request, "id": "preview-tool"}]),
+        ]})
+        result = state["messages"][-1].content
     elif args.framework == "crewai":
         result = binding.crewai().run(**request)
     elif args.framework == "openai-agents":

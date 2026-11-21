@@ -98,7 +98,7 @@ class OAuthVerifier:
             if claims["exp"] - claims["iat"] > 3600 or claims["iat"] > claims["exp"]:
                 raise unauthorized()
             return claims
-        except (jwt.PyJWTError, TypeError, ValueError, OSError):
+        except (jwt.PyJWTError, TypeError, ValueError, OSError, RecursionError):
             raise unauthorized() from None
 
 

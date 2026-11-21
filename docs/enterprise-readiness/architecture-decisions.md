@@ -10,7 +10,7 @@ FastAPI and the existing Python package keep the HTTP and deployment stack famil
 
 The preview uses the deterministic `PolicyProvider` interface backed by immutable JSON rule versions and scoped inputs. It binds decisions to agent revisions, policy versions, principal and canonical request inputs. Deny wins. Unresolved approval-chain conflicts defer. Rules can match an exact resource or an explicitly requested prefix.
 
-OPA provides general structured-data policies, evaluation APIs, and policy distribution support. Cedar provides an authorization model with explicit principal, action, resource, context and schema validation. Both are candidates. The preview chooses a small local evaluator to preserve one database consistency boundary until equivalent approval- and verification-aware policies are benchmarked. This is an interim implementation decision. No OPA/Cedar engine selection benchmark was run. [OPA documentation](https://www.openpolicyagent.org/docs) · [Cedar authorization](https://docs.cedarpolicy.com/auth/authorization.html)
+OPA provides general structured-data policies, evaluation APIs, and policy distribution support. Cedar provides an authorization model with explicit principal, action, resource, context and schema validation. The local benchmark checked equivalent allow and deny cases and measured a hot allow decision. The native evaluator took 1.30 microseconds per operation, OPA 1.22.4 took 19.26 microseconds including its evaluator harness, and Cedar 4.15.0 took 29.25 microseconds through its preparsed WASM binding. The preview keeps the native provider for this bounded rule format and the database consistency boundary. The benchmark excludes distributed calls, rich schemas and approval obligations. A broader language decision needs those workloads. [OPA documentation](https://www.openpolicyagent.org/docs) · [Cedar authorization](https://docs.cedarpolicy.com/auth/authorization.html)
 
 ## Isolation profile
 
@@ -22,6 +22,7 @@ These entries describe published product surfaces. Throughput, operational effor
 
 | Product | Governance and integration | Runtime and evidence |
 | --- | --- | --- |
+| IBM ContextForge | Open-source MCP, A2A and HTTP gateway with provider discovery, management and a plugin system | Deployment and telemetry integrations documented in the public implementation. [Project](https://github.com/IBM/mcp-context-forge) |
 | Microsoft Agent Governance Toolkit | Policy enforcement, identity, and framework integrations | Sandbox and reliability components. See its public implementation and deployment documentation. [Project](https://github.com/microsoft/agent-governance-toolkit) |
 | Amazon Bedrock AgentCore | Managed Identity, Gateway and Policy services, with AWS integration | Managed Runtime, Observability and Evaluations. [Documentation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html) |
 | Google Gemini Enterprise Agent Platform | Managed platform for creating and deploying agents, with Google Cloud identity and operations | Managed scaling, deployment and operations for agent workloads. [Documentation](https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale) |

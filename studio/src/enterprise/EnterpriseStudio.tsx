@@ -5,7 +5,7 @@ import { ActionsView } from "./Actions";
 import { AgentsView } from "./Agents";
 import { PoliciesView } from "./Policies";
 import { RuntimeView } from "./Runtime";
-import { Investigations, Organization } from "./Security";
+import { GatewayInventory, Investigations, Organization } from "./Security";
 import { AuditView, Overview } from "./views";
 
 const destinations = [
@@ -186,6 +186,7 @@ function Console({ session, expire, themeControl, onDisconnect }: {
         {view === "agents" && <AgentsView client={client} principal={principal} />}
         {view === "policies" && <PoliciesView client={client} role={principal.role} />}
         {view === "runtime" && <RuntimeView client={client} principal={principal} />}
+        {view === "gateway" && <GatewayInventory client={client} />}
         {(view === "actions" || view === "approvals" || view === "verification" || view === "gateway") && (
           <ActionsView key={view} client={client} mode={view} initialAction={selectedAction} />
         )}

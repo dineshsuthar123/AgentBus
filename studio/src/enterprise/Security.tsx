@@ -1,7 +1,7 @@
-﻿import { useState } from "react";
-import { dateLabel, requestPath, type Client, type Principal } from "./client";
+﻿import { useState, type FormEvent } from "react";
+import { dateLabel, requestPath, titleCase, type AuditEvent, type Client, type Principal } from "./client";
 import { Collection, Empty, Feedback, Status } from "./shared";
-import { useDetail, useMutation, useRecords } from "./hooks";
+import { field, useDetail, useMutation, useRecords } from "./hooks";
 
 interface Alert {
   id: string;
@@ -11,6 +11,22 @@ interface Alert {
   rule: string;
   state: string;
   created_at: string;
+}
+interface Incident {
+  id: string;
+  title: string;
+  state: "OPEN" | "INVESTIGATING" | "RESOLVED";
+  assignee_id: string | null;
+  updated_at: string;
+  timeline?: Pick<AuditEvent, "sequence" | "kind" | "created_at" | "actor_id">[];
+}
+interface Connector {
+  name: string;
+  enabled: boolean;
+  revision: string;
+  tools: { name: string; risk: string; revision: string }[];
+  resource_count: number;
+  prompt_count: number;
 }
 interface Member {
   id: string;
@@ -29,6 +45,7 @@ export function Investigations({ client, role, openAction }: { client: Client; r
   const [selected, setSelected] = useState("");
   const mutation = useMutation();
   const alert = records.data?.find((item) => item.id === selected);
+  const canRespond = ["owner", "admin", "security_admin", "operator"].includes(role);
 
   function acknowledge(id: string) {
     void mutation.run(async () => {
@@ -56,13 +73,101 @@ export function Investigations({ client, role, openAction }: { client: Client; r
           <dl className="ent-definitions"><dt>Alert</dt><dd><code>{alert.id}</code></dd><dt>Severity</dt><dd><Status value={alert.severity} /></dd><dt>State</dt><dd><Status value={alert.state} /></dd><dt>Agent</dt><dd>{alert.agent_id ?? "—"}</dd><dt>Recorded</dt><dd>{dateLabel(alert.created_at)}</dd></dl>
           <div className="ent-actions">
             {alert.action_id && <button type="button" onClick={() => openAction(alert.action_id!)}>Inspect action</button>}
-            {["open", "new"].includes(alert.state.toLowerCase()) && ["owner", "admin", "security_admin", "operator"].includes(role) &&
+            {["open", "new"].includes(alert.state.toLowerCase()) && canRespond &&
               <button type="button" className="ent-primary" disabled={mutation.pending} onClick={() => acknowledge(alert.id)}>Acknowledge alert</button>}
           </div>
         </div> : <Empty>Select an alert to inspect its record.</Empty>}
       </section>
     </div>
+    {(canRespond || role === "auditor") && <IncidentRecords client={client} canRespond={canRespond} alertId={alert?.id ?? ""} />}
   </div>;
+}
+
+function IncidentRecords({ client, canRespond, alertId }: { client: Client; canRespond: boolean; alertId: string }) {
+  const incidents = useRecords<Incident>(client, "/v1/security/incidents");
+  const [selected, setSelected] = useState("");
+  const detail = useDetail<Incident>(client, selected ? requestPath("security/incidents", selected) : "", incidents.updated?.getTime());
+  const mutation = useMutation();
+  const incident = detail?.data;
+
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    void mutation.run(async () => {
+      const item = await client.mutate<Incident>("/v1/security/incidents", "POST", {
+        title: field(data, "title"), alerts: alertId ? [alertId] : [],
+      });
+      setSelected(item.id);
+      form.reset();
+      incidents.refresh();
+    }, "Incident opened.");
+  }
+
+  function update(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!incident) return;
+    const data = new FormData(event.currentTarget);
+    void mutation.run(async () => {
+      await client.mutate(requestPath("security/incidents", incident.id), "PATCH", {
+        state: field(data, "state"), assignee_id: field(data, "assignee") || null,
+      });
+      incidents.refresh();
+    }, "Incident updated.");
+  }
+
+  return <section className="ent-panel ent-view">
+    <h2>Incident cases</h2>
+    <Feedback {...mutation} error={mutation.error || detail?.error} />
+    <div className="ent-two-up">
+      <div className="ent-view">
+        <Collection {...incidents} empty="No incident cases are recorded.">
+          <ol className="ent-cards">{incidents.data?.map((item) => <li key={item.id}>
+            <button type="button" className="ent-item-link" aria-pressed={item.id === selected} onClick={() => setSelected(item.id)}>{item.title}</button>
+            <Status value={item.state} /><small>{dateLabel(item.updated_at)}</small>
+          </li>)}</ol>
+        </Collection>
+        {canRespond && <form className="ent-form" onSubmit={create}>
+          <label>New incident title<input name="title" maxLength={160} required /></label>
+          {alertId && <p className="ent-meta">The selected alert will be linked to the new incident.</p>}
+          <button type="submit" disabled={mutation.pending}>Open incident</button>
+        </form>}
+      </div>
+      <div className="ent-view">
+        {incident ? <>
+          <h3>{incident.title}</h3>
+          <dl className="ent-definitions"><dt>Status</dt><dd><Status value={incident.state} /></dd><dt>Assignee</dt><dd>{incident.assignee_id ?? "Unassigned"}</dd></dl>
+          {canRespond && <form className="ent-form" onSubmit={update} key={incident.id + incident.updated_at}>
+            <label>Status<select name="state" defaultValue={incident.state}>
+              <option value="OPEN">Open</option><option value="INVESTIGATING">Investigating</option><option value="RESOLVED">Resolved</option>
+            </select></label>
+            <label>Responder principal ID<input name="assignee" defaultValue={incident.assignee_id ?? ""} maxLength={128} /></label>
+            <button type="submit" disabled={mutation.pending}>Save incident</button>
+          </form>}
+          <h3>Incident timeline</h3>
+          {incident.timeline?.length ? <ol className="ent-cards">{incident.timeline.map((event) => <li key={event.sequence}>
+            <span>{titleCase(event.kind)}</span><small>{dateLabel(event.created_at)}</small><small>{event.actor_id}</small>
+          </li>)}</ol> : <Empty>No linked audit entries.</Empty>}
+        </> : <Empty>Select an incident to inspect its timeline.</Empty>}
+      </div>
+    </div>
+  </section>;
+}
+
+export function GatewayInventory({ client }: { client: Client }) {
+  const catalog = useRecords<Connector>(client, "/v1/gateway/connectors");
+  return <section className="ent-panel">
+    <h2>Reviewed MCP connectors</h2>
+    <Collection {...catalog} empty="No MCP connectors are registered for this organization.">
+      <div className="ent-view">{catalog.data?.map((item) => <details key={item.name}>
+        <summary>{item.name} ? {item.enabled ? "Enabled" : "Disabled"}</summary>
+        <p className="ent-meta">Revision {item.revision} ? {item.resource_count} resources ? {item.prompt_count} prompts</p>
+        {item.tools.length ? <ul>{item.tools.map((tool) => <li key={tool.name}>
+          <code>{tool.name}</code> ? <Status value={tool.risk} /> ? Revision {tool.revision}
+        </li>)}</ul> : <Empty>No tools in this connector.</Empty>}
+      </details>)}</div>
+    </Collection>
+  </section>;
 }
 
 export function Organization({ client, principal }: { client: Client; principal: Principal }) {

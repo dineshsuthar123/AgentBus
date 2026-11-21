@@ -19,7 +19,7 @@ export function ActionsView({ client, mode, initialAction }: { client: Client; m
   const page = records.data?.filter((action) => {
     if (mode === "approvals") return action.state === "PENDING_APPROVAL";
     if (mode === "verification") return Boolean(action.verification_state);
-    if (mode === "gateway") return /^mcp(?:[.:/]|$)/i.test(action.operation);
+    if (mode === "gateway") return action.resource.startsWith("mcp:");
     return true;
   }) ?? [];
   const matching = page.filter((action) => searchIncludes(search, [action.id, action.agent_id, action.operation, action.resource, action.decision, action.verification_state, action.state]));

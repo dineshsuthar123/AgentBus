@@ -8,7 +8,7 @@ RUN npm run build:enterprise
 
 FROM nginx:1.28-alpine
 COPY deploy/compose/nginx.conf /etc/nginx/nginx.conf
-COPY --from=build /build/studio/dist/enterprise /usr/share/nginx/html/enterprise/
+COPY --from=build /build/studio/dist-enterprise /usr/share/nginx/html/enterprise/
 USER 101:101
 ENTRYPOINT ["nginx"]
 CMD ["-g", "daemon off;"]

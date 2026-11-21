@@ -121,17 +121,21 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         assert "Syndra" in studio.text
         outsider = http.get(f"/v1/agents/{agent['id']}", headers={"Authorization": "Bearer " + outsider_token})
         assert outsider.status_code == 404
-        try:
-            gateway.call_tool("read_status", {})
-        except McpCallError as error:
-            assert error.status == 403
-        else:
-            raise AssertionError("The preview must default to deny")
+        for _ in range(3 if with_browser else 1):
+            try:
+                gateway.call_tool("read_status", {})
+            except McpCallError as error:
+                assert error.status == 403
+            else:
+                raise AssertionError("The preview must default to deny")
         capability = http.patch(f"/v1/agents/{agent['id']}", json={"capabilities": ["tools/call", "postgres.counter.set"]})
         capability.raise_for_status()
+        browser_resource = f"counter:{key}-browser"
         policy = http.post("/v1/policies", json={"rules": [
             {"name": "Compose read", "effect": "ALLOW", "operation": "tools/call", "resource": "mcp:preview-peer:read_status"},
             {"name": "Compose counter", "effect": "REQUIRE_ADDITIONAL_VERIFICATION", "operation": "postgres.counter.set"},
+            {"name": "Browser review", "effect": "REQUIRE_APPROVAL", "operation": "postgres.counter.set",
+             "resource": browser_resource, "approval_stages": [{"role": "owner"}]},
         ]})
         policy.raise_for_status()
         assert gateway.call_tool("read_status", {})["structuredContent"] == {"status": "ready"}
@@ -139,6 +143,13 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         assert agent_sdk.execute(action["id"])["verification_state"] == "VERIFIED_SUCCESS"
         assert receipt_integrity(agent_sdk.receipt(action["id"]))
         assert owner.read_counter(key)["value"] == 42
+        pending = None
+        if with_browser:
+            pending = agent_sdk.submit(
+                agent["id"], "postgres.counter.set", browser_resource,
+                {"expected_revision": 0, "value": 43}, key + "-browser",
+            )
+            assert pending["state"] == "PENDING_APPROVAL"
 
         document = {"test": "compose", "value": 42}
         job = http.post("/v1/runtime/jobs", json={
@@ -178,8 +189,12 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
     result["qualified"].append("receipt continuity across service restart")
     if with_browser:
         subprocess.run(("node", "studio/scripts/enterprise-smoke.mjs"), cwd=ROOT,
-                       env={**os.environ, "SYNDRA_ENTERPRISE_BROWSER_TOKEN": owner_token}, check=True, timeout=120)
-        result["qualified"].append("browser sign-in, registry and outcome evidence")
+                       env={**os.environ, "SYNDRA_ENTERPRISE_BROWSER_TOKEN": owner_token,
+                            "SYNDRA_ENTERPRISE_BROWSER_RESOURCE": browser_resource},
+                       check=True, timeout=120)
+        assert agent_sdk.inspect(pending["id"])["state"] == "READY"
+        assert agent_sdk.execute(pending["id"])["verification_state"] == "VERIFIED_SUCCESS"
+        result["qualified"].append("browser sign-in, registry, approval, incident and outcome evidence")
     if with_restore:
         result["restore"] = qualify_restore()
     if with_benchmark:

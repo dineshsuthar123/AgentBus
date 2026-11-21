@@ -1,0 +1,114 @@
+{
+  "gateway_short_bursts": [
+    {
+      "all_responses": {
+        "p50_ms": 864.38,
+        "p95_ms": 887.69,
+        "p99_ms": 887.69
+      },
+      "clients": 10,
+      "elapsed_seconds": 0.9727,
+      "statuses": {
+        "200": 10
+      },
+      "successful_requests_per_second": 10.28,
+      "successful_responses": {
+        "p50_ms": 864.38,
+        "p95_ms": 887.69,
+        "p99_ms": 887.69
+      }
+    },
+    {
+      "all_responses": {
+        "p50_ms": 1117.66,
+        "p95_ms": 2097.78,
+        "p99_ms": 2116.39
+      },
+      "clients": 100,
+      "elapsed_seconds": 2.1442,
+      "statuses": {
+        "200": 12,
+        "429": 88
+      },
+      "successful_requests_per_second": 5.6,
+      "successful_responses": {
+        "p50_ms": 2094.26,
+        "p95_ms": 2116.39,
+        "p99_ms": 2116.39
+      }
+    },
+    {
+      "all_responses": {
+        "p50_ms": 8608.37,
+        "p95_ms": 10592.26,
+        "p99_ms": 10770.04
+      },
+      "clients": 1000,
+      "elapsed_seconds": 10.8369,
+      "statuses": {
+        "200": 12,
+        "429": 988
+      },
+      "successful_requests_per_second": 1.11,
+      "successful_responses": {
+        "p50_ms": 10793.84,
+        "p95_ms": 10808.1,
+        "p99_ms": 10808.1
+      }
+    }
+  ],
+  "postgres_database_bytes": 9459379,
+  "qualified": [
+    "studio asset and CSP",
+    "two organizations",
+    "default denial and an allowed MCP read",
+    "independent PostgreSQL verification",
+    "separate runtime worker",
+    "audit chain",
+    "receipt continuity across service restart",
+    "browser sign-in, registry and outcome evidence"
+  ],
+  "resources_idle_after_bursts": [
+    {
+      "CPUPerc": "0.20%",
+      "MemUsage": "75.37MiB / 512MiB",
+      "Name": "syndra-enterprise-preview-api-1",
+      "PIDs": "47"
+    },
+    {
+      "CPUPerc": "0.55%",
+      "MemUsage": "74.94MiB / 768MiB",
+      "Name": "syndra-enterprise-preview-db-1",
+      "PIDs": "19"
+    },
+    {
+      "CPUPerc": "0.01%",
+      "MemUsage": "13.64MiB / 128MiB",
+      "Name": "syndra-enterprise-preview-mcp-peer-1",
+      "PIDs": "1"
+    },
+    {
+      "CPUPerc": "0.00%",
+      "MemUsage": "3.258MiB / 128MiB",
+      "Name": "syndra-enterprise-preview-studio-1",
+      "PIDs": "2"
+    },
+    {
+      "CPUPerc": "0.29%",
+      "MemUsage": "17.13MiB / 128MiB",
+      "Name": "syndra-enterprise-preview-telemetry-1",
+      "PIDs": "13"
+    },
+    {
+      "CPUPerc": "0.61%",
+      "MemUsage": "44.27MiB / 512MiB",
+      "Name": "syndra-enterprise-preview-worker-1",
+      "PIDs": "5"
+    }
+  ],
+  "restore": {
+    "elapsed_seconds": 2.451,
+    "matching_organization_audit_heads": 2
+  },
+  "source_commit": "1daeb34d1edadc971f56428c4209e5f847352fad"
+}

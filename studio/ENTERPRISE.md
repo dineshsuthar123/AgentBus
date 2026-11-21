@@ -14,7 +14,7 @@ npm run dev:enterprise
 
 Open the printed URL under `/enterprise/` and enter a short-lived credential issued for this preview. The frontend holds the credential in memory until sign-out, rejection, or page reload.
 
-`npm run build:enterprise` writes `dist/enterprise`. Serve the contents under `/enterprise/` and proxy `/v1/` to the enterprise API on the same origin. The local Studio build uses the parent `dist` directory. Build the enterprise entry after the local entry if a developer needs both artifacts in one workspace.
+`npm run build:enterprise` writes `dist-enterprise`. Serve the contents under `/enterprise/` and proxy `/v1/` to the enterprise API on the same origin. Local Studio builds into `dist` for wheel packaging.
 
 ## Operator surfaces
 

@@ -37,8 +37,8 @@ headers out of proxy and observability logs.
 | `SYNDRA_INSTALL_FROM` | Receiver | Address on a verified Resend sender domain |
 | `SYNDRA_INSTALL_NOTIFY_TO` | Receiver | Dinesh’s founder notification mailbox |
 | `SYNDRA_INSTALL_RESEND_API_KEY` | Receiver secret store | Restricted transactional sending key |
-| `SYNDRA_INSTALL_GUIDE_URL` | Receiver | HTTPS URL for `/AgentBus/docs/first-run/` or its equivalent on the approved host |
-| `SYNDRA_INSTALL_HELP_URL` | Receiver | HTTPS URL for `/AgentBus/docs/troubleshooting/` or the approved support page |
+| `SYNDRA_INSTALL_GUIDE_URL` | Receiver | HTTPS URL for the first-run guide on the approved host |
+| `SYNDRA_INSTALL_HELP_URL` | Receiver | HTTPS URL for troubleshooting or the approved support page |
 | `SYNDRA_INSTALL_REGISTRATION_URL` | Privately provisioned Studio | HTTPS receiver base URL |
 | `SYNDRA_INSTALL_REGISTRATION_TOKEN` | Privately provisioned Studio | A separate opaque invitation per approved installation |
 
@@ -95,7 +95,7 @@ python -m agentbus.onboarding.service issue --data-dir /private/syndra-onboardin
 ## Review locally
 
 From `studio`, build the independent static preview and serve it on loopback.
-The landing page is `/AgentBus/` and the docs entry point is `/AgentBus/docs/`.
+The canonical GitHub Pages project root serves the landing page. Its `docs/` path opens the docs index.
 Each guide is a static deep link and includes readable HTML before JavaScript
 loads.
 
