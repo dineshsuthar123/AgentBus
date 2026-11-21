@@ -67,6 +67,26 @@ def load_audit_page(conn, organization: dict, after: int, limit: int) -> dict:
     }
 
 
+def siem_events(events: list[dict]) -> list[dict]:
+    return [
+        {
+            "@timestamp": event["created_at"],
+            "event": {
+                "action": event["kind"],
+                "dataset": "syndra.audit",
+                "hash": event["digest"],
+                "id": f"{event['tenant_id']}:{event['sequence']}",
+                "kind": "alert" if event["kind"] == "security.alert.opened" else "event",
+                "sequence": event["sequence"],
+            },
+            "organization": {"id": event["tenant_id"]},
+            "user": {"id": event["actor_id"]},
+            "syndra": {"target_id": event["target_id"], "previous_audit_digest": event["previous_digest"]},
+        }
+        for event in events
+    ]
+
+
 def compliance_package(page: dict) -> dict:
     items = []
     for framework, reference, source, kinds, review in MAPPINGS:

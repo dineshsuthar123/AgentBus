@@ -69,28 +69,53 @@ export function AuditView({ client, role }: { client: Client; role: string }) {
   const events = records.data?.filter((event) => searchIncludes(search, [String(event.sequence), event.actor_id, event.kind, event.target_id, event.digest])) ?? [];
   const current = records.data?.find((event) => event.sequence === selected);
   const exportRequest = useMutation();
+  const [siemCursor, setSiemCursor] = useState("0");
+
+  function download(content: string, filename: string, type: string) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function exportEvidence(kind: "audit" | "compliance") {
     void exportRequest.run(async () => {
       const bundle = await client.get<{ integrity_valid?: boolean; package?: { audit_cursor: { integrity_valid: boolean } } }>(
         kind === "audit" ? "/v1/audit/export" : "/v1/compliance/evidence",
       );
-      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `syndra-${kind}-evidence.json`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      download(JSON.stringify(bundle, null, 2), `syndra-${kind}-evidence.json`, "application/json");
       if (!(bundle.integrity_valid ?? bundle.package?.audit_cursor.integrity_valid)) throw new Error("Evidence downloaded. The server reported an integrity check failure.");
     }, "Evidence package downloaded.");
   }
+
+  function exportSiem() {
+    void exportRequest.run(async () => {
+      const after = Number(siemCursor);
+      if (!siemCursor.trim() || !Number.isSafeInteger(after) || after < 0) {
+        throw new Error("Enter a valid audit sequence.");
+      }
+      const page = await client.mutate<{ events: Record<string, unknown>[]; next_after: number }>(
+        "/v1/security/siem-export", "POST", { after, limit: 250 },
+      );
+      const ndjson = page.events.map((event) => JSON.stringify(event) + "\n").join("");
+      download(ndjson, `syndra-audit-through-${page.next_after}.ndjson`, "application/x-ndjson");
+      setSiemCursor(String(page.next_after));
+    }, "SIEM event page downloaded.");
+  }
+
   return <div className="ent-view">
     <div className="ent-controls">
       <SearchRecords label="Filter audit events" value={search} onChange={setSearch} />
       {["owner", "security_admin", "auditor"].includes(role) && <>
         <button type="button" disabled={exportRequest.pending} onClick={() => exportEvidence("audit")}>Export audit evidence</button>
         <button type="button" disabled={exportRequest.pending} onClick={() => exportEvidence("compliance")}>Export compliance evidence</button>
+        <label>SIEM cursor <input type="number" min={0} step={1} value={siemCursor}
+          disabled={exportRequest.pending} onChange={(event) => setSiemCursor(event.target.value)} /></label>
+        <button type="button" disabled={exportRequest.pending} onClick={exportSiem}>Download SIEM event page</button>
       </>}
     </div>
     <Feedback {...exportRequest} />

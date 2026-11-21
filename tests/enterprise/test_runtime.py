@@ -9,6 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from queue import Empty, Queue
 from uuid import uuid4
 
 import pytest
@@ -16,6 +17,7 @@ import pytest
 psycopg = pytest.importorskip("psycopg")
 pytest.importorskip("psycopg_pool")
 pytest.importorskip("jwt")
+from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
@@ -70,12 +72,16 @@ def submit(client, headers, key, **fields):
 
 
 @contextmanager
-def worker_process(dsn, tenant, *, mode=None):
+def worker_process(dsn, tenant, *, mode=None, trace_endpoint=None):
     env = {
         **os.environ,
         "SYNDRA_ENTERPRISE_DSN": dsn,
         "SYNDRA_ENTERPRISE_WORKER_TENANTS": tenant,
     }
+    if trace_endpoint:
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = trace_endpoint
+        env["OTEL_EXPORTER_OTLP_TRACES_COMPRESSION"] = "none"
+        env["OTEL_BSP_SCHEDULE_DELAY"] = "100"
     if mode == "claim_then_interrupt":
         program = [
             "-c",
@@ -200,3 +206,52 @@ def test_runtime_uncertain_effect_is_never_replayed(enterprise_runtime):
     with client.app.state.db.transaction(tenant) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("UPDATE runtime_attempts SET status = 'succeeded' WHERE job_id = %s", (job["id"],))
+
+
+def test_runtime_trace_crosses_postgres_and_independent_otlp_worker(enterprise_runtime, monkeypatch):
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest, ExportTraceServiceResponse
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from agentbus.enterprise import app
+    from test_control_plane import network_app
+
+    collected = Queue()
+    collector = FastAPI()
+
+    @collector.post("/v1/traces")
+    async def traces(request: Request):
+        packet = ExportTraceServiceRequest.FromString(await request.body())
+        collected.put(packet)
+        return Response(ExportTraceServiceResponse().SerializeToString(), media_type="application/x-protobuf")
+
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(app, "tracer", provider.get_tracer("acceptance"))
+    shared_trace = "ab" * 16
+    traceparent = f"00-{shared_trace}-{'cd' * 8}-01"
+    client = enterprise_runtime.client
+    tenant, owner = enterprise_runtime.create_tenant()
+    job = submit(client, {**owner, "traceparent": traceparent}, "distributed-trace")
+    api_span, = [
+        span.context.span_id.to_bytes(8, "big")
+        for span in exporter.get_finished_spans()
+        if span.context.trace_id == int(shared_trace, 16)
+    ]
+    assert submit(client, owner, "distributed-trace")["id"] == job["id"]
+    with network_app(collector) as origin:
+        with worker_process(enterprise_runtime.dsn, tenant, trace_endpoint=origin + "/v1/traces"):
+            assert wait_for_terminal(client, owner, job["id"])["status"] == "succeeded"
+            try:
+                packet = collected.get(timeout=12)
+            except Empty:
+                pytest.fail("Independent worker did not export the queued trace")
+    provider.shutdown()
+    resources, = packet.resource_spans
+    assert any(key.key == "service.name" and key.value.string_value == "syndra-enterprise-worker"
+               for key in resources.resource.attributes)
+    received, = [span for scope in resources.scope_spans for span in scope.spans if span.name == "syndra.runtime.execute"]
+    assert received.trace_id.hex() == shared_trace
+    assert received.parent_span_id == api_span

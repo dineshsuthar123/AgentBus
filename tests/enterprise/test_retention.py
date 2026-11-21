@@ -29,7 +29,7 @@ from agentbus.enterprise.audit_witness import AnchorChallenge, AnchorReceipt, at
 from agentbus.enterprise.config import Settings
 from agentbus.enterprise.db import migrate, scoped_transaction
 
-from test_control_plane import add_member, client, network_app, success
+from test_control_plane import add_member, client, network_app, success, tenants
 
 WITNESS_ID = "independent-audit"
 
@@ -208,3 +208,47 @@ def test_retention_and_hold_race_has_a_single_winner(audit_history):
             hold = pool.submit(post, "/v1/audit/holds", {"from_sequence": 1, "case_reference": "racing-case"})
             sweep = pool.submit(post, "/v1/audit/retention/sweep", sweep_body)
             assert (hold.result(), sweep.result()) in {(201, 409), (410, 200)}
+
+
+def test_siem_pagination_is_tenant_scoped_and_excludes_raw_event_details(tenants):
+    (alpha, beta), settings = tenants
+    with network_app(settings) as url:
+        with client(url, alpha["credential"]["token"]) as owner, client(url, beta["credential"]["token"]) as other:
+            auditor_token = add_member(owner, "siem-auditor", "auditor")
+            operator_token = add_member(owner, "non-auditor", "operator")
+            route = "/v1/security/siem-export"
+            marker = "fixture-private-raw-event-details"
+            with psycopg.connect(settings.dsn, row_factory=dict_row) as service, scoped_transaction(service, alpha["tenant_id"]) as conn:
+                audit.append_event(conn, alpha["tenant_id"], "owner", "security.alert.opened", "alert-ref", {"secret": marker})
+
+            with client(url, operator_token) as operator, client(url, auditor_token) as auditor:
+                assert operator.post(route, json={}).status_code == 403
+                cursor = 0
+                received = []
+                for _ in range(20):
+                    response = auditor.post(route, json={"after": cursor, "limit": 2})
+                    page = success(response)
+                    assert response.headers["cache-control"] == "no-store"
+                    assert marker not in response.text and '"details"' not in response.text
+                    assert len(page["events"]) <= 2
+                    if not page["events"]:
+                        assert page["next_after"] == page["head_sequence"] == cursor
+                        break
+                    received.extend(page["events"])
+                    cursor = page["next_after"]
+                else:
+                    pytest.fail("SIEM export activity prevented the cursor from converging")
+
+                assert [row["event"]["sequence"] for row in received] == list(range(1, cursor + 1))
+                assert {row["organization"]["id"] for row in received} == {alpha["tenant_id"]}
+                assert len({row["event"]["id"] for row in received}) == len(received)
+                alert, = [row for row in received if row["event"]["action"] == "security.alert.opened"]
+                assert alert["event"]["kind"] == "alert" and alert["syndra"]["target_id"] == "alert-ref"
+                assert len(alert["event"]["hash"]) == 64
+                assert auditor.post(route, json={"after": cursor + 1}).status_code == 422
+                assert auditor.post(route, json={"limit": 251}).status_code == 422
+
+            other_events = success(other.post(route, json={}))["events"]
+            assert other_events
+            assert {row["organization"]["id"] for row in other_events} == {beta["tenant_id"]}
+            assert not any(row["event"]["action"] == "security.alert.opened" for row in other_events)

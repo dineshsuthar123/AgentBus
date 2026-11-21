@@ -50,10 +50,13 @@ export class ControlPlaneClient {
   readonly #bearer: string;
   readonly #organization?: string;
 
-  constructor(baseUrl: string, bearer: string, organization?: string) {
+  readonly #traceparent?: () => string | undefined;
+
+  constructor(baseUrl: string, bearer: string, organization?: string, traceparent?: () => string | undefined) {
     this.#base = validateEndpoint(baseUrl).toString().replace(/\/+$/, "");
     this.#bearer = bearer;
     this.#organization = organization;
+    this.#traceparent = traceparent;
   }
 
   registerAgent(registration: AgentRegistration): Promise<RegisteredAgent> {
@@ -101,6 +104,8 @@ export class ControlPlaneClient {
   async #request<T>(method: "GET" | "POST", path: string, payload?: ObjectValue): Promise<T> {
     const headers = new Headers({ Authorization: `Bearer ${this.#bearer}`, Accept: "application/json" });
     if (payload !== undefined) headers.set("Content-Type", "application/json");
+    const traceparent = this.#traceparent?.();
+    if (traceparent) headers.set("traceparent", traceparent);
     if (this.#organization) headers.set("X-Syndra-Organization", this.#organization);
     const response = await fetch(this.#base + path, {
       method,

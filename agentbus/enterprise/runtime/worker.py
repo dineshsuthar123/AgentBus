@@ -10,32 +10,41 @@ import threading
 import uuid
 
 import psycopg
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 
 from ..actions import ActionService
 from ..db import Database, TENANT_PATTERN
-from ..telemetry import configure_telemetry
+from ..telemetry import configure_telemetry, trace_context
 from .models import digest
 from .store import RuntimeStore
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("syndra.enterprise.runtime")
 
 
 def work_once(runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_seconds: int) -> bool:
     claim = runtime.claim(tenant_id, worker_id, lease_seconds)
     if claim is None:
         return False
-    if claim.kind != "digest.verify.v1":
-        runtime.finish(claim, error_code="UNSUPPORTED_WORKFLOW")
-        return True
+    carrier = {"traceparent": claim.traceparent} if claim.traceparent else {}
+    with tracer.start_as_current_span(
+        "syndra.runtime.execute", context=trace_context.extract(carrier), kind=SpanKind.CONSUMER,
+    ) as span:
+        span.set_attribute("syndra.runtime.kind", claim.kind)
+        if claim.kind != "digest.verify.v1":
+            runtime.finish(claim, error_code="UNSUPPORTED_WORKFLOW")
+            return True
 
-    observed = digest(claim.payload["document"])
-    expected = claim.payload["expected_sha256"]
-    matches = observed == expected
-    runtime.finish(
-        claim,
-        {"observed_sha256": observed, "expected_sha256": expected, "match": matches},
-        error_code=None if matches else "POSTCONDITION_MISMATCH",
-    )
+        observed = digest(claim.payload["document"])
+        expected = claim.payload["expected_sha256"]
+        matches = observed == expected
+        runtime.finish(
+            claim,
+            {"observed_sha256": observed, "expected_sha256": expected, "match": matches},
+            error_code=None if matches else "POSTCONDITION_MISMATCH",
+        )
+        span.set_attribute("syndra.runtime.verified", matches)
     return True
 
 

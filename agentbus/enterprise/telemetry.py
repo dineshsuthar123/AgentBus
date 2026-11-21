@@ -1,6 +1,9 @@
 import os
 
 from opentelemetry import metrics, trace
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+trace_context = TraceContextTextMapPropagator()
 
 
 def configure_telemetry(service_name: str = "syndra-enterprise") -> None:

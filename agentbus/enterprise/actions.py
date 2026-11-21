@@ -16,7 +16,8 @@ from .models import ActionInput, ApprovalInput, CounterInput, Outcome
 from .observations import OBSERVATION_OPERATIONS, GitExpectation, HttpExpectation, Target, observe
 from .policy import DeterministicPolicy, PolicyProvider, load_policy
 from .scopes import check_agent_scope
-from .reconciliation import complete_dispatch, counter_evidence, due_action, record_dispatch, trace_context
+from .reconciliation import complete_dispatch, counter_evidence, due_action, record_dispatch
+from .telemetry import trace_context
 
 COUNTER_OPERATION = "postgres.counter.set"
 COUNTER_PREFIX = "counter:"

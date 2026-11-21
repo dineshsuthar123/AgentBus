@@ -109,7 +109,10 @@ export class GatewayClient {
     if (options.idempotencyKey !== undefined) {
       metadata["com.syndra/idempotencyKey"] = options.idempotencyKey;
     }
-    if (options.traceparent !== undefined) metadata.traceparent = options.traceparent;
+    if (options.traceparent !== undefined) {
+      metadata.traceparent = options.traceparent;
+      headers.set("traceparent", options.traceparent);
+    }
 
     const deadline = AbortSignal.timeout(45_000);
     const response = await fetch(this.#endpoint, {

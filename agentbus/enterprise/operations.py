@@ -8,13 +8,19 @@ from pydantic import Field
 
 from .audit import append_event, lock_organization
 from .auth import Principal, require_principal, validate_current
-from .evidence import compliance_package, load_audit_page
+from .evidence import compliance_package, load_audit_page, siem_events
 from .models import Identifier, Input, Label
 
 Actor = Annotated[Principal, Depends(require_principal)]
 CASE_WRITE = ("owner", "admin", "security_admin", "operator")
 CASE_READ = (*CASE_WRITE, "auditor")
 CaseState = Literal["OPEN", "INVESTIGATING", "RESOLVED"]
+SIEM_EXPORT_EVENT = "security.siem_export.created"
+
+
+class SiemExportInput(Input):
+    after: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
+    limit: Annotated[int, Field(ge=1, le=250)] = 250
 
 
 class IncidentInput(Input):
@@ -148,6 +154,29 @@ def create_operations_router() -> APIRouter:
             append_event(conn, actor.tenant_id, actor.id, "compliance.evidence_exported", actor.tenant_id,
                          {"after": after, "count": len(page["events"]), "sha256": result["sha256"]})
             return result
+
+    @router.post("/security/siem-export")
+    def export_siem(form: SiemExportInput, request: Request, actor: Actor):
+        actor.require("owner", "security_admin", "auditor")
+        with request.app.state.db.transaction(actor.tenant_id) as conn:
+            organization = lock_organization(conn, actor.tenant_id)
+            validate_current(conn, actor)
+            if form.after > organization["audit_sequence"]:
+                raise HTTPException(422, "Audit cursor exceeds the current head")
+            page = load_audit_page(conn, organization, form.after, form.limit)
+            if not page["integrity_valid"]:
+                raise HTTPException(409, "Audit integrity check failed")
+            events = page["events"]
+            next_after = events[-1]["sequence"] if events else page["after"]
+            # An export that only drains its own activity closes the cursor without creating another audit entry.
+            if any(event["kind"] != SIEM_EXPORT_EVENT for event in events):
+                append_event(conn, actor.tenant_id, actor.id, SIEM_EXPORT_EVENT, actor.tenant_id, {
+                    "after": page["after"], "through": next_after, "count": len(events),
+                })
+            return {
+                "version": 1, "events": siem_events(events), "next_after": next_after,
+                "head_sequence": page["head_sequence"], "retired_through": page["retired_through"],
+            }
 
     @router.get("/observability/summary")
     def operational_summary(request: Request, actor: Actor):

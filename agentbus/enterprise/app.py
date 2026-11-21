@@ -10,7 +10,6 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import metrics, trace
-from opentelemetry.propagate import extract
 from opentelemetry.trace import SpanKind
 from psycopg.types.json import Jsonb
 from psycopg_pool import PoolTimeout
@@ -33,6 +32,7 @@ from .models import (
 )
 from .policy import load_policy
 from .scopes import check_agent_scope, create_scope_router, scope_actor, scope_filters
+from .telemetry import trace_context
 from .registry import agent_public, create_agent, issue_agent_credential, revoke_agent_credential, update_agent
 
 Actor = Annotated[Principal, Depends(require_principal)]
@@ -90,7 +90,7 @@ class RequestBoundary:
         start = monotonic()
         response_status = 500
         with tracer.start_as_current_span(
-            "syndra.enterprise.request", context=extract(headers), kind=SpanKind.SERVER,
+            "syndra.enterprise.request", context=trace_context.extract(headers), kind=SpanKind.SERVER,
         ) as span:
             span.set_attribute("http.request.method", scope["method"])
 

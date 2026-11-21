@@ -18,9 +18,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from jsonschema import Draft202012Validator
 from opentelemetry import trace
-from opentelemetry.propagate import inject
 from starlette.requests import ClientDisconnect
 
+from ..telemetry import trace_context
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
 from .upstream import UpstreamError, call_upstream, connector_transport
 from .wire import (
@@ -317,7 +317,7 @@ async def _forward(
                     with tracer.start_as_current_span("syndra.mcp.upstream") as span:
                         span.set_attribute("rpc.method", message.method)
                         carrier: dict[str, str] = {}
-                        inject(carrier)
+                        trace_context.inject(carrier)
                         result = await call_upstream(
                             route.connection_pool(), route.connector, entry, message.method, name, arguments, mirrored,
                             forwarded_key, carrier.get("traceparent", message.traceparent),
@@ -460,7 +460,14 @@ def create_gateway_router(
                 )
                 if entry is None:
                     raise GatewayError(400, -32602, "The MCP target is outside the reviewed catalog")
-                result = await _forward(request, authority, peer, route, message, entry)
+                parent = trace_context.extract(request.headers)
+                transport_span = trace.get_current_span(parent).get_span_context()
+                if not transport_span.is_valid:
+                    parent = trace_context.extract({"traceparent": message.traceparent}) if message.traceparent else None
+                elif trace.get_current_span().get_span_context().trace_id == transport_span.trace_id:
+                    parent = None
+                with tracer.start_as_current_span("syndra.mcp.action", context=parent):
+                    result = await _forward(request, authority, peer, route, message, entry)
             else:
                 raise GatewayError(404, -32601, "MCP method not found")
             return JSONResponse(rpc_result(request_id, result), headers=response_headers)

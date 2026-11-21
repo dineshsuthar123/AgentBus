@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from ..audit import append_event, lock_organization
 from ..auth import Principal, validate_current
 from ..db import Database
+from ..telemetry import trace_context
 from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
 
 JOB_COLUMNS = """
@@ -34,6 +35,7 @@ class Claim:
     fence: int
     kind: str
     payload: dict[str, Any]
+    traceparent: str | None = None
 
 
 class RuntimeStore:
@@ -73,6 +75,8 @@ class RuntimeStore:
         tenant_id = actor.tenant_id
         values = job.model_dump(exclude={"idempotency_key"}, mode="json")
         input_hash = digest(values)
+        carrier: dict[str, str] = {}
+        trace_context.inject(carrier)
         with self.db.transaction(tenant_id) as conn:
             lock_organization(conn, tenant_id)
             validate_current(conn, actor)
@@ -100,14 +104,14 @@ class RuntimeStore:
                 f"""
                 INSERT INTO runtime_jobs (
                     tenant_id, id, requester_id, kind, payload, input_hash,
-                    idempotency_key, priority, max_attempts
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    idempotency_key, priority, max_attempts, traceparent
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING {JOB_COLUMNS}
                 """,
                 (
                     tenant_id, uuid.uuid4().hex, actor.id, job.kind,
                     canonical_bytes(values["payload"]).decode("utf-8"), input_hash,
-                    job.idempotency_key, job.priority, job.max_attempts,
+                    job.idempotency_key, job.priority, job.max_attempts, carrier.get("traceparent"),
                 ),
             ).fetchone()
             append_event(
@@ -218,7 +222,7 @@ class RuntimeStore:
                     worker_id = %s, lease_expires_at = clock_timestamp() + make_interval(secs => %s),
                     heartbeat_at = clock_timestamp(), updated_at = clock_timestamp()
                 FROM next_job n WHERE j.tenant_id = n.tenant_id AND j.id = n.id
-                RETURNING j.id, j.kind, j.payload, j.attempt, j.fence
+                RETURNING j.id, j.kind, j.payload, j.attempt, j.fence, j.traceparent
                 """,
                 (tenant_id, worker_id, lease_seconds),
             ).fetchone()
@@ -228,7 +232,10 @@ class RuntimeStore:
                 conn, tenant_id, worker_id, "runtime.job.claimed", row["id"],
                 {"attempt": row["attempt"], "fence": row["fence"]},
             )
-            return Claim(tenant_id, row["id"], worker_id, row["fence"], row["kind"], json.loads(row["payload"]))
+            return Claim(
+                tenant_id, row["id"], worker_id, row["fence"], row["kind"],
+                json.loads(row["payload"]), row["traceparent"],
+            )
 
     @staticmethod
     def _owned_job(conn, claim: Claim):

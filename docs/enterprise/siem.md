@@ -1,0 +1,9 @@
+# SIEM audit events
+
+Call `POST /v1/security/siem-export` with an organization-wide owner, security administrator, or auditor credential. Set `after` to the last durably ingested audit sequence and `limit` to at most 250. An initial cursor of 0 begins at the oldest available event. Studio offers the same export in the Audit view and advances its cursor after each download.
+
+The response contains `events`, `next_after`, `head_sequence`, and `retired_through`. Persist `next_after` after downstream acknowledgement. For idempotent ingestion, deduplicate by `event.id` within each Syndra deployment. An empty page has `next_after` equal to the snapshot head. Fetch another page to collect events created after that snapshot. A 410 response indicates a retired cursor and includes the signed checkpoint's sequence. Review your retention gap and resume at that sequence when appropriate. A 409 integrity failure leaves the cursor unchanged.
+
+The event projection includes timestamps, organization and actor IDs, action kind, target ID, sequence and audit digests. It omits raw details, tool arguments, prompts and credentials. Event hashes reference the original audit records. For independent chain verification, use the full audit export and, for a retired prefix, its external witness receipt.
+
+Studio downloads one JSON object per line. For automated ingestion, transform the API envelope with `jq -c '.events[]'` and send those records through your approved ingestion pipeline. The event fields follow the corresponding Elastic Common Schema names, and `syndra` holds application-specific fields. Elastic Filebeat filestream can decode each JSON object at the root with an NDJSON parser. Destination credentials, indexing and delivery acknowledgement belong to the collector. [Elastic event fields](https://www.elastic.co/docs/reference/ecs/ecs-event) ? [Filebeat NDJSON input](https://www.elastic.co/docs/reference/beats/filebeat/filebeat-input-filestream)

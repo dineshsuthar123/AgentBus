@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import httpx
 
+from .telemetry import trace_context
 from .gateway.wire import (
     ACCEPT_TYPES,
     META_CAPABILITIES,
@@ -99,8 +100,6 @@ class GatewayClient:
             META_CAPABILITIES: {},
             META_CLIENT: {"name": "syndra-python", "version": "1"},
         }
-        if traceparent is not None:
-            metadata["traceparent"] = traceparent
         if idempotency_key is not None:
             metadata["com.syndra/idempotencyKey"] = idempotency_key
         headers = {
@@ -110,6 +109,12 @@ class GatewayClient:
             "mcp-protocol-version": VERSION,
             "mcp-method": method,
         }
+        if traceparent is None:
+            trace_context.inject(headers)
+            traceparent = headers.get("traceparent")
+        if traceparent is not None:
+            headers["traceparent"] = traceparent
+            metadata["traceparent"] = traceparent
         if name is not None:
             headers["mcp-name"] = encode_header(name)
         for header, value in (parameters or {}).items():
@@ -254,6 +259,7 @@ class ControlPlaneClient:
 
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
         headers = {"authorization": "Bearer " + self.bearer, "accept": "application/json", "accept-encoding": "identity"}
+        trace_context.inject(headers)
         if self.organization:
             headers["x-syndra-organization"] = self.organization
         with httpx.Client(trust_env=False, follow_redirects=False, timeout=self.timeout_seconds) as http:

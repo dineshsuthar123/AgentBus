@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-
 from .audit import digest_json
 from .models import CounterInput, Outcome
-
-trace_context = TraceContextTextMapPropagator()
+from .telemetry import trace_context
 
 
 def record_dispatch(conn, row: dict, channel: str) -> None:

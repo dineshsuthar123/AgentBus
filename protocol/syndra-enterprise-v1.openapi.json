@@ -1649,6 +1649,27 @@
         "title": "SearchInput",
         "type": "object"
       },
+      "SiemExportInput": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "default": 0,
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "After",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 250,
+            "maximum": 250.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "SiemExportInput",
+        "type": "object"
+      },
       "UserInput": {
         "additionalProperties": false,
         "properties": {
@@ -6221,6 +6242,50 @@
         "summary": "Set Lockdown",
         "tags": [
           "Enforcement controls"
+        ]
+      }
+    },
+    "/v1/security/siem-export": {
+      "post": {
+        "operationId": "export_siem_v1_security_siem_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiemExportInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Siem",
+        "tags": [
+          "Operations"
         ]
       }
     },

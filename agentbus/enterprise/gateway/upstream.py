@@ -197,6 +197,8 @@ async def call_upstream(
         "idempotency-key": idempotency_key,
         **mirrored,
     }
+    if traceparent:
+        headers["traceparent"] = traceparent
     try:
         credential = connector.credential()
         if credential is not None:
