@@ -4,12 +4,14 @@ import argparse
 import json
 import os
 import re
+from datetime import datetime
 
 import psycopg
 from psycopg.rows import dict_row
 
 from .audit import append_event, lock_organization
 from .auth import IDENTIFIER_PATTERN, new_credential
+from .billing import PLAN_LIMITS, STATES, configure_subscription
 from .db import TENANT_PATTERN, migrate, scoped_transaction
 
 
@@ -63,6 +65,11 @@ def main() -> None:
     bind.add_argument("--principal", required=True, type=_identifier)
     bind.add_argument("--issuer", required=True)
     bind.add_argument("--subject", required=True)
+    billing = commands.add_parser("configure-subscription")
+    billing.add_argument("--tenant", required=True, type=_tenant)
+    billing.add_argument("--plan", required=True, choices=PLAN_LIMITS)
+    billing.add_argument("--state", required=True, choices=STATES)
+    billing.add_argument("--expires-at", type=datetime.fromisoformat)
     openapi = commands.add_parser("export-openapi")
     openapi.add_argument("--output", required=True)
     args = parser.parse_args()
@@ -86,6 +93,12 @@ def main() -> None:
         if args.command == "bootstrap":
             ttl = None if args.without_token else args.ttl_seconds
             result = bootstrap(conn, args.tenant, args.name.strip(), args.principal, ttl)
+        elif args.command == "configure-subscription":
+            with scoped_transaction(conn, args.tenant):
+                try:
+                    result = configure_subscription(conn, args.tenant, args.plan, args.state, args.expires_at)
+                except ValueError as error:
+                    parser.error(str(error))
         else:
             with scoped_transaction(conn, args.tenant):
                 lock_organization(conn, args.tenant)

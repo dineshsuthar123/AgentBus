@@ -4,6 +4,10 @@ import { dateLabel, requestPath, type Action, type Client } from "./client";
 import { Collection, Empty, Feedback, JsonBlock, SearchRecords, Status } from "./shared";
 import { field, searchIncludes, useDetail, useMutation, useRecords } from "./hooks";
 
+type ActionDetailRecord = Action & {
+  reconciliation?: { channel: string; available_at: string; processed_at: string | null } | null;
+};
+
 type Mode = "actions" | "approvals" | "verification" | "gateway";
 const emptyStates: Record<Mode, string> = {
   actions: "No action records for this organization.",
@@ -54,7 +58,7 @@ export function ActionsView({ client, mode, initialAction }: { client: Client; m
 
 function ActionDetail({ client, selected, observed, onChange }: { client: Client; selected: string; observed: number; onChange: () => void }) {
   const [revision, setRevision] = useState(0);
-  const detail = useDetail<Action>(client, requestPath("actions", selected), observed + revision);
+  const detail = useDetail<ActionDetailRecord>(client, requestPath("actions", selected), observed + revision);
   const mutation = useMutation();
   const action = detail?.data;
   function approve(event: FormEvent<HTMLFormElement>) {
@@ -78,6 +82,10 @@ function ActionDetail({ client, selected, observed, onChange }: { client: Client
       <dt>Policy</dt><dd>Version {action.policy_version ?? "—"} · <Status value={action.decision} /></dd>
       <dt>Outcome</dt><dd>{action.verification_state ? <Status value={action.verification_state} /> : "Outcome pending or unavailable"}</dd>
       <dt>Recorded</dt><dd>{dateLabel(action.created_at)}</dd>
+      {action.reconciliation && <>
+        <dt>Reconciliation</dt>
+        <dd>{action.reconciliation.processed_at ? "Recorded" : "Pending"} ? {action.reconciliation.channel}</dd>
+      </>}
     </dl>
     <div className="ent-fingerprint"><Fingerprint size={18} /><span>Operation fingerprint<code>{action.fingerprint}</code></span></div>
     {action.arguments && <details open={action.state === "PENDING_APPROVAL"}><summary>Exact operation inputs</summary><JsonBlock label="Arguments" value={action.arguments} /></details>}

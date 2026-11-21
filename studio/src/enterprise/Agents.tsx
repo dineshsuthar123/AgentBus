@@ -12,11 +12,11 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
   const mutation = useMutation();
   const credentials = useMutation();
   const [issued, setIssued] = useState<{ agent: string; token: string; expires_at: string } | null>(null);
-  const canRegister = ["owner", "admin", "developer"].includes(principal.role);
+  const canRegister = !principal.scope && ["owner", "admin", "developer"].includes(principal.role);
   const canAdminister = ["owner", "admin", "security_admin"].includes(principal.role);
   const agents = records.data?.filter((agent) => searchIncludes(search, [agent.name, agent.id, agent.project, agent.environment, agent.framework, agent.provider, agent.owner_id, ...agent.capabilities])) ?? [];
   const current = records.data?.find((agent) => agent.id === selected);
-  const canEdit = canAdminister || (principal.role === "developer" && current?.owner_id === principal.id);
+  const canEdit = !principal.scope && (canAdminister || (principal.role === "developer" && current?.owner_id === principal.id));
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

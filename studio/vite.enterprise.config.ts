@@ -18,7 +18,11 @@ export default defineConfig({
   base: "/enterprise/",
   publicDir: path.resolve(import.meta.dirname, "public"),
   plugins: [react()],
-  server: { host: "127.0.0.1", port: 5174, strictPort: true, proxy },
+  resolve: { alias: { "/src/enterprise": path.resolve(import.meta.dirname, "src", "enterprise") } },
+  server: {
+    host: "127.0.0.1", port: 5174, strictPort: true, proxy,
+    fs: { allow: [import.meta.dirname] },
+  },
   preview: { host: "127.0.0.1", port: 4174, strictPort: true, proxy },
   build: {
     outDir: path.resolve(import.meta.dirname, "dist-enterprise"),

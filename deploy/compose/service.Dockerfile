@@ -8,4 +8,4 @@ RUN python -m pip install --no-cache-dir --upgrade 'pip>=26.2,<27' && \
     python -m pip install --no-cache-dir '.[enterprise]' && groupadd --gid 10001 syndra && useradd --uid 10001 --gid 10001 --no-create-home syndra
 USER 10001:10001
 ENTRYPOINT ["python", "-m"]
-CMD ["uvicorn", "agentbus.enterprise.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers"]
+CMD ["uvicorn", "agentbus.enterprise.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers", "--no-access-log"]

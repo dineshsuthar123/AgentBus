@@ -17,9 +17,13 @@ from psycopg_pool import PoolTimeout
 
 from .actions import COUNTER_PREFIX, ActionService, action_row, agent_row, reviewable_action
 from .audit import append_event, digest_json, lock_organization
+from .audit_retention import create_retention_router
+from .billing import create_billing_router
+from .browser_identity import install_browser_identity
 from .auth import Authentication, Principal, new_credential, require_principal, validate_current
 from .config import Settings
 from .db import Database
+from .enforcement import create_enforcement_router
 from .evidence import load_audit_page
 from .observations import load_observers
 from .operations import create_operations_router
@@ -28,6 +32,7 @@ from .models import (
     Identifier, MemberRoleInput, MembershipInput, OrganizationPatch, PolicyInput, PolicySimulation, WorkloadBinding,
 )
 from .policy import load_policy
+from .scopes import check_agent_scope, create_scope_router, scope_actor, scope_filters
 from .registry import agent_public, create_agent, issue_agent_credential, revoke_agent_credential, update_agent
 
 Actor = Annotated[Principal, Depends(require_principal)]
@@ -133,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   docs_url="/docs" if settings.preview else None, redoc_url=None)
     app.state.db = db
     app.state.auth = auth
+    app.dependency_overrides[require_principal] = scope_actor
     app.state.actions = actions
     app.state.settings = settings
     app.add_middleware(RequestBoundary)
@@ -164,9 +170,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/agents")
     def agents(actor: Actor, limit: PageSize = 100, offset: Offset = 0):
         with db.transaction(actor.tenant_id) as conn:
+            project, environment = scope_filters(conn, actor)
             rows = conn.execute(
-                "SELECT * FROM agents WHERE (%s OR id = %s) ORDER BY id LIMIT %s OFFSET %s",
-                (actor.role != "service_agent", actor.agent_id, limit, offset),
+                """
+                SELECT * FROM agents WHERE (%s OR id = %s)
+                  AND (%s::text IS NULL OR project = %s) AND (%s::text IS NULL OR environment = %s)
+                ORDER BY id LIMIT %s OFFSET %s
+                """,
+                (actor.role != "service_agent", actor.agent_id, project, project, environment, environment, limit, offset),
             ).fetchall()
             return {"items": [agent_public(row) for row in rows]}
 
@@ -179,13 +190,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if actor.role == "service_agent" and actor.agent_id != agent_id:
             raise HTTPException(404, "Agent not found")
         with db.transaction(actor.tenant_id) as conn:
-            return agent_public(agent_row(conn, agent_id))
+            row = agent_row(conn, agent_id)
+            check_agent_scope(conn, actor, row)
+            return agent_public(row)
 
     @app.get("/v1/agents/{agent_id}/revisions")
     def agent_revisions(agent_id: Identifier, actor: Actor, limit: PageSize = 100):
         actor.require(*HUMAN_ROLES)
         with db.transaction(actor.tenant_id) as conn:
-            agent_row(conn, agent_id)
+            check_agent_scope(conn, actor, agent_row(conn, agent_id))
             return {"items": conn.execute(
                 "SELECT revision,snapshot,actor_id,created_at FROM agent_revisions WHERE agent_id = %s ORDER BY revision DESC LIMIT %s",
                 (agent_id, limit),
@@ -397,12 +410,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/actions")
     def list_actions(actor: Actor, limit: PageSize = 100, offset: Offset = 0, agent_id: Identifier | None = None):
         with db.transaction(actor.tenant_id) as conn:
+            project, environment = scope_filters(conn, actor)
             rows = conn.execute(
                 """
-                SELECT * FROM actions WHERE (%s OR initiator_id = %s) AND (CAST(%s AS text) IS NULL OR agent_id = %s)
-                ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s
+                SELECT a.* FROM actions a JOIN agents g ON (g.tenant_id,g.id) = (a.tenant_id,a.agent_id)
+                WHERE (%s OR a.initiator_id = %s) AND (%s::text IS NULL OR a.agent_id = %s)
+                  AND (%s::text IS NULL OR g.project = %s) AND (%s::text IS NULL OR g.environment = %s)
+                ORDER BY a.created_at DESC,a.id DESC LIMIT %s OFFSET %s
                 """,
-                (actor.role != "service_agent", actor.id, agent_id, agent_id, limit, offset),
+                (actor.role != "service_agent", actor.id, agent_id, agent_id, project, project, environment, environment, limit, offset),
             ).fetchall()
             return {"items": [reviewable_action(row) for row in rows]}
 
@@ -443,6 +459,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         actions.get(actor, action_id)
         with db.transaction(actor.tenant_id) as conn:
             row = action_row(conn, action_id)
+            check_agent_scope(conn, actor, agent_row(conn, row["agent_id"]))
             if row["state"] != "COMPLETED":
                 raise HTTPException(409, "The action has no outcome receipt")
             fields = ("id", "tenant_id", "agent_id", "fingerprint", "policy_version", "decision", "verification_state",
@@ -543,6 +560,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return page
 
     app.include_router(create_operations_router())
+    app.include_router(create_enforcement_router())
+    app.include_router(create_billing_router())
+    app.include_router(create_scope_router())
+    app.include_router(create_retention_router())
+    install_browser_identity(app, settings, db)
     from .runtime import router as runtime_router
     app.include_router(runtime_router)
     from .scim import create_scim_router

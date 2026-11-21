@@ -28,7 +28,7 @@ afterEach(() => {
 describe("enterprise session", () => {
   it("uses the isolated API, shows server-owned empty states, and clears the session on revocation", async () => {
     let revoked = false;
-    const fetcher = vi.fn(async (path: string, _options?: RequestInit) => {
+    const fetcher = vi.fn(async (...[path]: [string, RequestInit?]) => {
       if (path === "/v1/browser/session") return reply(browserBootstrap);
       if (revoked) return reply({ detail: "Rejected" }, 401);
       if (path === "/v1/me") return reply(principal);

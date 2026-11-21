@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from .actions import agent_row
 from .audit import append_event, lock_organization
 from .auth import Principal, new_credential, validate_current
+from .billing import require_agent_capacity
 from .models import AgentInput, AgentPatch
 
 AGENT_ADMIN = ("owner", "admin", "security_admin")
@@ -46,6 +47,7 @@ def create_agent(db, actor: Principal, request: AgentInput) -> dict:
         lock_organization(conn, actor.tenant_id)
         validate_current(conn, actor)
         _check_owner(conn, owner)
+        require_agent_capacity(conn, actor.tenant_id)
         row = conn.execute(
             """
             INSERT INTO agents (tenant_id,id,name,project,environment,framework,provider,owner_id,capabilities,version)

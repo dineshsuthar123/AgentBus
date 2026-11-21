@@ -11,7 +11,9 @@ import uuid
 
 import psycopg
 
+from ..actions import ActionService
 from ..db import Database, TENANT_PATTERN
+from ..telemetry import configure_telemetry
 from .models import digest
 from .store import RuntimeStore
 
@@ -53,6 +55,8 @@ def main() -> int:
         return 2
     db = Database(dsn, max_size=2)
     runtime = RuntimeStore(db)
+    actions = ActionService(db)
+    configure_telemetry(service_name="syndra-enterprise-worker")
     worker_id = f"worker-{uuid.uuid4().hex}"
     stop = threading.Event()
 
@@ -71,6 +75,7 @@ def main() -> int:
                 if stop.is_set():
                     break
                 try:
+                    processed = actions.reconcile_due(tenant_id) or processed
                     processed = work_once(runtime, tenant_id, worker_id, lease_seconds=30) or processed
                 except psycopg.Error as exc:
                     # DSNs, connection details, and payload fragments are kept out of worker logs.

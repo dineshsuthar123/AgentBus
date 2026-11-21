@@ -224,3 +224,7 @@ def validate_current(conn, principal: Principal) -> None:
         "SELECT 1 FROM agents WHERE id = %s AND enabled", (principal.agent_id,),
     ).fetchone():
         raise unauthorized()
+
+    from .scopes import validate_scope_current
+
+    validate_scope_current(conn, principal)

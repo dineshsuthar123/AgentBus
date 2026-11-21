@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from .audit import append_event, lock_organization
 from .auth import Principal, token_digest, unauthorized, validate_current
+from .scopes import bind_resource_scope
 from .db import TENANT_PATTERN
 
 _FLOW_PATH = "/v1/browser"
@@ -105,10 +106,11 @@ class BrowserIdentity:
                 """,
                 (digest,),
             ).fetchone()
-        if row is None:
-            return None
+            if row is None:
+                return None
+            actor = bind_resource_scope(conn, Principal(tenant_id=tenant, browser_session_digest=digest, **row))
         csrf = hashlib.sha256(("syndra-browser-csrf-v1:" + cookie).encode("ascii")).hexdigest()
-        return Principal(tenant_id=tenant, browser_session_digest=digest, **row), csrf
+        return actor, csrf
 
     def authenticate(self, request: Request) -> Principal:
         active = self.bootstrap(request)

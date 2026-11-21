@@ -10,9 +10,13 @@ from psycopg.types.json import Jsonb
 
 from .audit import append_event, digest_json, lock_organization
 from .auth import IDENTIFIER_PATTERN, Principal, validate_current
+from .billing import meter_dispatch
+from .enforcement import reserve_dispatch_budget
 from .models import ActionInput, ApprovalInput, CounterInput, Outcome
 from .observations import OBSERVATION_OPERATIONS, GitExpectation, HttpExpectation, Target, observe
 from .policy import DeterministicPolicy, PolicyProvider, load_policy
+from .scopes import check_agent_scope
+from .reconciliation import complete_dispatch, counter_evidence, due_action, record_dispatch, trace_context
 
 COUNTER_OPERATION = "postgres.counter.set"
 COUNTER_PREFIX = "counter:"
@@ -138,7 +142,8 @@ class ActionService:
         else:
             principal.require("owner", "admin", "security_admin", "policy_admin", "developer", "operator", "auditor")
         with self.db.transaction(principal.tenant_id) as conn:
-            _, decision = self._resolve(conn, action, version=version)
+            agent, decision = self._resolve(conn, action, version=version)
+            check_agent_scope(conn, principal, agent)
             return decision
 
     def create(self, principal: Principal, action: ActionInput) -> dict:
@@ -182,7 +187,7 @@ class ActionService:
                 _detect_repeated_denials(conn, principal, action_id, action.agent_id)
             return reviewable_action(row)
 
-    def _recheck(self, conn, row: dict) -> None:
+    def _recheck(self, conn, row: dict) -> dict:
         agent = agent_row(conn, row["agent_id"])
         version, _ = load_policy(conn)
         target = self._observer(row["tenant_id"], row["operation"], row["resource"])
@@ -191,15 +196,20 @@ class ActionService:
             raise HTTPException(409, "Agent or policy changed. Submit a new action for review")
         if row["approval_expires_at"] and row["approval_expires_at"] <= datetime.now(timezone.utc):
             raise HTTPException(409, "Approvals have expired. Submit a new action for review")
+        return agent
 
     @staticmethod
     def _approvals(conn, action_id: str) -> list[dict]:
         return conn.execute(
             """
             SELECT a.actor_id,a.actor_role,a.stage,a.decision,a.reason,a.fingerprint,a.created_at,
-                   (p.enabled AND p.role = a.actor_role) AS active
+                   (p.enabled AND p.role = a.actor_role AND (s.principal_id IS NULL OR
+                     (s.project = g.project AND (s.environment IS NULL OR s.environment = g.environment)))) AS active
             FROM approvals a JOIN principals p ON (p.tenant_id,p.id) = (a.tenant_id,a.actor_id)
-            WHERE action_id = %s ORDER BY a.stage,a.created_at
+            JOIN actions r ON (r.tenant_id,r.id) = (a.tenant_id,a.action_id)
+            JOIN agents g ON (g.tenant_id,g.id) = (r.tenant_id,r.agent_id)
+            LEFT JOIN principal_resource_scopes s ON (s.tenant_id,s.principal_id) = (a.tenant_id,a.actor_id)
+            WHERE a.action_id = %s ORDER BY a.stage,a.created_at
             """,
             (action_id,),
         ).fetchall()
@@ -225,7 +235,8 @@ class ActionService:
                 raise HTTPException(409, "Action is not awaiting an approval")
             if row["initiator_id"] == principal.id or principal.role == "service_agent":
                 raise HTTPException(403, "The initiating identity cannot approve the action")
-            self._recheck(conn, row)
+            agent = self._recheck(conn, row)
+            check_agent_scope(conn, principal, agent)
             existing = self._approvals(conn, action_id)
             stages = row["decision_details"]["approval_stages"]
             stage = self._next_stage(stages, existing)
@@ -259,9 +270,14 @@ class ActionService:
                 _check_agent(principal, row["agent_id"])
                 if row["initiator_id"] != principal.id:
                     raise HTTPException(404, "Action not found")
+            check_agent_scope(conn, principal, agent_row(conn, row["agent_id"]))
             member_roles = {stage["role"] for stage in row["decision_details"]["approval_stages"]}
             exact_review = principal.role in member_roles | {"owner", "security_admin", "service_agent"}
             result = reviewable_action(row, include_arguments=exact_review)
+            result["reconciliation"] = conn.execute(
+                "SELECT channel,available_at,processed_at FROM action_reconciliation_outbox WHERE action_id = %s",
+                (action_id,),
+            ).fetchone()
             if exact_review:
                 result["approvals"] = self._approvals(conn, action_id)
             return result
@@ -276,6 +292,7 @@ class ActionService:
                     raise HTTPException(404, "Action not found")
             else:
                 principal.require("owner", "admin", "operator", "security_admin")
+                check_agent_scope(conn, principal, agent_row(conn, row["agent_id"]))
             if row["state"] not in ("READY", "PENDING_APPROVAL"):
                 raise HTTPException(409, "Only undispatched actions can be cancelled")
             updated = conn.execute(
@@ -294,8 +311,10 @@ class ActionService:
 
     def _dispatch(self, conn, principal: Principal, action_id: str, *, channel: str) -> dict:
         tenant = principal.tenant_id
-        lock_organization(conn, tenant)
+        organization = lock_organization(conn, tenant)
         validate_current(conn, principal)
+        if organization["action_lockdown"]:
+            raise HTTPException(423, "Organization action dispatch is locked down")
         row = action_row(conn, action_id)
         _check_agent(principal, row["agent_id"])
         if row["initiator_id"] != principal.id:
@@ -310,18 +329,20 @@ class ActionService:
             raise HTTPException(403, "Action is bound to a different enforcement channel")
         if row["state"] != "READY":
             raise HTTPException(409, "Action has no current dispatch permit")
-        self._recheck(conn, row)
+        agent = self._recheck(conn, row)
         if row["decision_details"]["require_verification"] and channel not in ("counter", "observer"):
             raise HTTPException(409, "This enforcement channel has no independent observer")
         if self._next_stage(row["decision_details"]["approval_stages"], self._approvals(conn, action_id)) is not None:
             raise HTTPException(409, "The approval chain is no longer valid")
+        reserve_dispatch_budget(conn, agent, row["operation"])
+        meter_dispatch(conn, tenant)
         row = conn.execute(
             "UPDATE actions SET state = 'DISPATCHED', dispatched_at = clock_timestamp() WHERE id = %s RETURNING *",
             (action_id,),
         ).fetchone()
+        record_dispatch(conn, row, channel)
         append_event(conn, tenant, principal.id, "action.dispatch_permitted", action_id, {"channel": channel})
         return row
-
 
     def complete(
         self, tenant: str, action_id: str, *, actor_id: str, reported: dict, outcome: Outcome,
@@ -339,20 +360,52 @@ class ActionService:
                     raise HTTPException(404, "Action not found")
                 if row["resource"].startswith("mcp:") or row["operation"] in {COUNTER_OPERATION, *OBSERVATION_OPERATIONS}:
                     raise HTTPException(403, "Only the enforcement service may complete this action")
+            return self._complete(conn, row, actor_id=actor_id, reported=reported, outcome=outcome, observation=observation)
+
+    @staticmethod
+    def _complete(
+        conn, row: dict, *, actor_id: str, reported: dict, outcome: Outcome, observation: dict | None = None,
+    ) -> dict:
+        if row["state"] != "DISPATCHED":
+            raise HTTPException(409, "Only a dispatched action may be completed")
+        safe_report = _report_metadata(reported)
+        action_id = row["id"]
+        row = conn.execute(
+            """
+            UPDATE actions SET state = 'COMPLETED', verification_state = %s, reported_result = %s,
+                observation = %s, finished_at = clock_timestamp()
+            WHERE id = %s RETURNING *
+            """,
+            (outcome, Jsonb(safe_report), Jsonb(observation) if observation else None, action_id),
+        ).fetchone()
+        complete_dispatch(conn, action_id)
+        append_event(conn, row["tenant_id"], actor_id, "action.completed", action_id,
+                     {"outcome": outcome, "report_digest": safe_report["digest"]})
+        return reviewable_action(row)
+
+    def reconcile_due(self, tenant: str) -> bool:
+        with self.db.transaction(tenant) as conn:
+            job = due_action(conn)
+            if job is None:
+                return False
+            lock_organization(conn, tenant)
+            row = action_row(conn, job["action_id"])
             if row["state"] != "DISPATCHED":
-                raise HTTPException(409, "Only a dispatched action may be completed")
-            safe_report = _report_metadata(reported)
-            row = conn.execute(
-                """
-                UPDATE actions SET state = 'COMPLETED', verification_state = %s, reported_result = %s,
-                    observation = %s, finished_at = clock_timestamp()
-                WHERE id = %s RETURNING *
-                """,
-                (outcome, Jsonb(safe_report), Jsonb(observation) if observation else None, action_id),
-            ).fetchone()
-            append_event(conn, tenant, actor_id, "action.completed", action_id,
-                         {"outcome": outcome, "report_digest": safe_report["digest"]})
-            return reviewable_action(row)
+                complete_dispatch(conn, row["id"])
+                return False
+            carrier = {"traceparent": job["traceparent"]} if job["traceparent"] else {}
+            with tracer.start_as_current_span("syndra.verification.reconcile", context=trace_context.extract(carrier)) as span:
+                span.set_attribute("syndra.verification.channel", job["channel"])
+                if job["channel"] == "counter":
+                    form = CounterInput.model_validate(row["arguments"])
+                    outcome, evidence = counter_evidence(conn, row["id"], row["resource"], form, applied=None)
+                else:
+                    outcome = "UNCERTAIN"
+                    evidence = {"version": 1, "source": "dispatch.timeout", "channel": job["channel"]}
+                span.set_attribute("syndra.verification.outcome", outcome)
+                self._complete(conn, row, actor_id="reconciliation-worker", reported={"recovered": True},
+                               outcome=outcome, observation=evidence)
+            return True
 
     def execute(self, principal: Principal, action_id: str) -> dict:
         action = self.get(principal, action_id)
@@ -429,30 +482,16 @@ class ActionService:
     ) -> dict:
         with tracer.start_as_current_span("syndra.verification.counter.observe") as span:
             with self.db.transaction(tenant) as conn:
-                snapshot = conn.execute(
-                    "SELECT value,revision,last_action_id FROM verification_counters WHERE resource = %s",
-                    (resource,),
-                ).fetchone()
-            matched = (
-                snapshot is not None and snapshot["last_action_id"] == action_id
-                and snapshot["revision"] == form.expected_revision + 1 and snapshot["value"] == form.value
-            )
-            outcome: Outcome = "UNCERTAIN"
-            if matched:
-                outcome = "VERIFIED_SUCCESS"
-            elif applied is False or (snapshot is not None and snapshot["revision"] > form.expected_revision):
-                outcome = "CONFLICT"
-            span.set_attribute("syndra.verification.outcome", outcome)
-            return self.complete(
-                tenant, action_id, actor_id="counter-observer", reported={"applied": applied}, outcome=outcome,
-                observation={
-                    "version": 1, "source": "postgres.counter.read", "matched": matched,
-                    "revision": snapshot["revision"] if snapshot else 0,
-                    "action_marker_matches": snapshot is not None and snapshot["last_action_id"] == action_id,
-                    "observed_state_digest": digest_json(snapshot),
-                    "observed_at": datetime.now(timezone.utc).isoformat(),
-                },
-            )
+                lock_organization(conn, tenant)
+                row = action_row(conn, action_id)
+                if row["state"] == "COMPLETED":
+                    return reviewable_action(row)
+                outcome, evidence = counter_evidence(conn, action_id, resource, form, applied=applied)
+                span.set_attribute("syndra.verification.outcome", outcome)
+                return self._complete(
+                    conn, row, actor_id="counter-observer", reported={"applied": applied},
+                    outcome=outcome, observation=evidence,
+                )
 
 
 def _report_metadata(reported: dict) -> dict:

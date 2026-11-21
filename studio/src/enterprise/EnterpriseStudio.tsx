@@ -178,13 +178,17 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
 }) {
   const { principal, credentials } = session;
   const client = useMemo(() => createClient(credentials, () => expire(credentials)), [credentials, expire]);
-  const [view, setView] = useState(currentView);
+  const [requestedView, setView] = useState(currentView);
+  const allowed = principal.scope
+    ? destinations.filter((item) => ["agents", "actions", "approvals", "verification"].includes(item.id))
+    : destinations;
+  const view = allowed.some((item) => item.id === requestedView) ? requestedView : allowed[0].id;
   const [selectedAction, setSelectedAction] = useState("");
   const [query, setQuery] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const destination = destinations.find((entry) => entry.id === view)!;
+  const destination = allowed.find((entry) => entry.id === view)!;
 
   useEffect(() => {
     const navigate = () => setView(currentView());
@@ -214,14 +218,15 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
   return <div className="ent-shell">
     <a href="#enterprise-main" className="ent-skip">Skip to workspace</a>
     <aside className="ent-sidebar">
-      <a className="ent-home" href="#overview" onClick={(event) => { event.preventDefault(); navigate("overview"); }}><Brand /></a>
+      <a className="ent-home" href={"#" + allowed[0].id} onClick={(event) => { event.preventDefault(); navigate(allowed[0].id); }}><Brand /></a>
       <div className="ent-organization"><span>Organization</span><strong>{principal.tenant_id}</strong></div>
       <nav aria-label="Enterprise workspace">
-        {destinations.map(({ id, name, icon: Icon }) => <a key={id} href={"#" + id} aria-current={view === id ? "page" : undefined}
+        {allowed.map(({ id, name, icon: Icon }) => <a key={id} href={"#" + id} aria-current={view === id ? "page" : undefined}
           onClick={(event) => { event.preventDefault(); navigate(id); }}><Icon size={18} aria-hidden="true" />{name}</a>)}
       </nav>
       <div className="ent-session">
         <strong>{principal.id}</strong><span>{principal.role}</span>
+        {principal.scope && <small>{principal.scope.project} ? {principal.scope.environment ?? "All environments"}</small>}
       </div>
     </aside>
     <main className="ent-main" id="enterprise-main" tabIndex={-1}>
@@ -260,7 +265,7 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
         <button type="button" onClick={() => dialog.current?.close()}>Close</button></div>
       <input id="workspace-search" ref={searchInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
       <div className="ent-command-results">
-        {destinations.filter((item) => (item.name + " " + item.summary).toLowerCase().includes(query.toLowerCase().trim()))
+        {allowed.filter((item) => (item.name + " " + item.summary).toLowerCase().includes(query.toLowerCase().trim()))
           .map(({ id, name, icon: Icon }) => <button key={id} type="button" onClick={() => navigate(id)}><Icon size={18} />{name}</button>)}
       </div>
     </dialog>

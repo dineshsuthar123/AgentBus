@@ -73,11 +73,12 @@ services:
     command: ["agentbus.enterprise.runtime.worker"]
     environment:
       SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/syndra
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       SYNDRA_ENTERPRISE_WORKER_TENANTS: ${SYNDRA_ENTERPRISE_WORKER_TENANTS:-preview-alpha,preview-beta}
     depends_on:
       migrate:
         condition: service_completed_successfully
-    networks: [data]
+    networks: [data, integrations]
     stop_grace_period: 25s
     restart: unless-stopped
 

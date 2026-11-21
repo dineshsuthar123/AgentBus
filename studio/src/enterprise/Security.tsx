@@ -1,4 +1,6 @@
-﻿import { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { DispatchControls } from "./Enforcement";
+import { DirectoryAdmin } from "./DirectoryAdmin";
 import { dateLabel, requestPath, titleCase, type AuditEvent, type Client, type Principal } from "./client";
 import { Collection, Empty, Feedback, Status } from "./shared";
 import { field, useDetail, useMutation, useRecords } from "./hooks";
@@ -186,6 +188,8 @@ export function Organization({ client, principal }: { client: Client; principal:
       </section>}
     </div>
     {["owner", "admin", "security_admin", "auditor"].includes(principal.role) && <Members client={client} />}
+    {["owner", "security_admin"].includes(principal.role) && <DirectoryAdmin client={client} />}
+    <DispatchControls client={client} role={principal.role} />
   </div>;
 }
 

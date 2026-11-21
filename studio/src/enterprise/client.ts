@@ -3,6 +3,7 @@ export interface Principal {
   id: string;
   role: string;
   agent_id: string | null;
+  scope?: { project: string; environment: string | null };
 }
 
 export interface BrowserCredentials {
@@ -109,7 +110,7 @@ export interface RuntimeCapabilities {
 export interface Client {
   get<T>(path: string, signal?: AbortSignal): Promise<T>;
   list<T>(path: string, signal?: AbortSignal): Promise<T[]>;
-  mutate<T>(path: string, method: "POST" | "PATCH" | "PUT", payload: unknown): Promise<T>;
+  mutate<T>(path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", payload: unknown): Promise<T>;
 }
 
 export class RequestError extends Error {
@@ -132,7 +133,7 @@ function formatError(body: unknown, status: number) {
 
 export function createClient(credentials: string | BrowserCredentials, onUnauthenticated?: () => void): Client {
   async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
-    if (!/^\/v1\/[A-Za-z0-9/_-]+$/.test(path)) throw new Error("Invalid enterprise API path.");
+    if (!/^\/v1\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(path)) throw new Error("Invalid enterprise API path.");
     const headers = new Headers({ Accept: "application/json" });
     const bearerMode = typeof credentials === "string";
     if (bearerMode) headers.set("Authorization", "Bearer " + credentials);
@@ -168,7 +169,7 @@ export function describeError(error: unknown) {
 }
 
 export function requestPath(resource: string, id: string, suffix = "") {
-  if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) throw new Error("Invalid record identifier.");
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(id)) throw new Error("Invalid record identifier.");
   return "/v1/" + resource + "/" + id + suffix;
 }
 

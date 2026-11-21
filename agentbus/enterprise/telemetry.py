@@ -3,7 +3,7 @@ import os
 from opentelemetry import metrics, trace
 
 
-def configure_telemetry() -> None:
+def configure_telemetry(service_name: str = "syndra-enterprise") -> None:
     if not any(os.getenv(key) for key in (
         "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
     )):
@@ -18,7 +18,7 @@ def configure_telemetry() -> None:
 
     if isinstance(trace.get_tracer_provider(), TracerProvider):
         return
-    resource = Resource.create({"service.name": "syndra-enterprise"})
+    resource = Resource.create({"service.name": service_name})
     if os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"):
         provider = TracerProvider(resource=resource)
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(timeout=3)))
