@@ -103,7 +103,7 @@ def _fixture(args, studio: str, identity: str) -> dict:
     realm = f"{identity}/realms/{REALM}"
     tenant = f"oidc-{uuid4().hex[:12]}"
     subject_user = f"{CLUSTER_USER}-{uuid4().hex[:8]}"
-    password = secrets.token_urlsafe(24)
+    fixture_passphrase = secrets.token_urlsafe(24)
     with httpx.Client(base_url=identity, timeout=10, trust_env=False) as http:
         reply = http.post("/realms/master/protocol/openid-connect/token", data={
             "grant_type": "password", "client_id": "admin-cli",
@@ -122,9 +122,9 @@ def _fixture(args, studio: str, identity: str) -> dict:
         updated.raise_for_status()
 
         # The upstream SAML password exists only in the upstream realm.
-        browser_subject = _user(http, REALM, subject_user, secrets.token_urlsafe(24) if args.saml else password)
+        browser_subject = _user(http, REALM, subject_user, secrets.token_urlsafe(24) if args.saml else fixture_passphrase)
         if args.saml:
-            _local_saml(http, realm, subject_user, password, browser_subject)
+            _local_saml(http, realm, subject_user, fixture_passphrase, browser_subject)
 
     admin_dsn = os.environ["SYNDRA_ENTERPRISE_TEST_ADMIN_DSN"]
     migrate(admin_dsn)
@@ -138,7 +138,7 @@ def _fixture(args, studio: str, identity: str) -> dict:
     return {
         "SYNDRA_IDENTITY_TEST_STUDIO_ORIGIN": studio, "SYNDRA_IDENTITY_TEST_ISSUER": realm,
         "SYNDRA_IDENTITY_TEST_TENANT": tenant, "SYNDRA_IDENTITY_TEST_USER": subject_user,
-        "SYNDRA_IDENTITY_TEST_PASSWORD": password, "SYNDRA_IDENTITY_TEST_SAML_REALM": UPSTREAM_REALM if args.saml else "",
+        "SYNDRA_IDENTITY_TEST_PASSWORD": fixture_passphrase, "SYNDRA_IDENTITY_TEST_SAML_REALM": UPSTREAM_REALM if args.saml else "",
     }
 
 

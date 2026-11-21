@@ -47,11 +47,6 @@ def main() -> int:
         sys.stdout.flush()
         time.sleep(30)
         return 0
-    if args.mode == "malformed":
-        sys.stdout.write("not-json\n")
-        sys.stdout.flush()
-        time.sleep(30)
-        return 0
 
     for raw in sys.stdin:
         message = json.loads(raw)
@@ -66,6 +61,11 @@ def main() -> int:
             sys.stderr.flush()
             return 19
         if method == "initialize":
+            if args.mode == "malformed":
+                sys.stdout.write("not-json\n")
+                sys.stdout.flush()
+                time.sleep(30)
+                return 0
             requested = message.get("params", {}).get("protocolVersion")
             result = {
                 "protocolVersion": (

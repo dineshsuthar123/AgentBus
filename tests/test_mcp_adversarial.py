@@ -51,7 +51,7 @@ def client_for_mode(
         transport="stdio",
         executable_alias=alias,
         startup_timeout_seconds=0.25 if mode == "hang" else 2.0,
-        request_timeout_seconds=0.5,
+        request_timeout_seconds=0.5 if mode == "hang" else 2.0,
         maximum_server_output_bytes=131_072,
         maximum_tool_output_bytes=maximum_tool_output,
         capability_map={

@@ -103,6 +103,8 @@ summary { cursor: pointer; color: var(--text); font-weight: 580; }
 .ent-connect label { color: var(--text); font-weight: 620; margin-top: .25rem; }
 .ent-connect input { color: var(--text); }
 .ent-connect button { margin-top: .35rem; }
+.ent-connect button:not(.ent-primary) { color: var(--text); }
+.ent-connect button:not(.ent-primary):hover { color: var(--accent); }
 .ent-shell { min-height: 100dvh; display: grid; grid-template-columns: minmax(13rem, 15.5rem) minmax(0, 1fr); }
 .ent-sidebar { display: flex; flex-direction: column; min-width: 0; position: sticky; top: 0; align-self: start; height: 100dvh; overflow: auto; padding: 1.25rem .9rem .85rem; border-right: 1px solid var(--line); background: var(--surface); }
 .ent-home { text-decoration: none; align-self: start; padding: .2rem .45rem .85rem; }
