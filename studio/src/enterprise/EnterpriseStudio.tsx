@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, BookOpen, CheckCheck, Command, Fingerprint, Gauge, GitBranch, ListChecks, LockKeyhole, ScanLine, Settings, LogOut, Moon, Search, Server, ShieldCheck, Sun, Workflow } from "lucide-react";
-import { createClient, describeError, type Principal } from "./client";
+import { createClient, describeError, getBrowserBootstrap, type BrowserBootstrap, type BrowserCredentials, type Principal } from "./client";
 import { ActionsView } from "./Actions";
 import { AgentsView } from "./Agents";
 import { PoliciesView } from "./Policies";
@@ -29,40 +29,82 @@ function currentView(): View {
   return destinations.find((item) => item.id === key)?.id ?? "overview";
 }
 
+type Session = { credentials: string | BrowserCredentials; principal: Principal };
+
 export function EnterpriseStudio() {
-  const [session, setSession] = useState<{ token: string; principal: Principal } | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [browser, setBrowser] = useState<BrowserBootstrap | null>(null);
   const [notice, setNotice] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">(
     () => window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark",
   );
-  const currentToken = useRef("");
-  const expire = useCallback((token: string) => {
-    if (currentToken.current !== token) return;
-    currentToken.current = "";
-    setSession(null);
-    setNotice("This access token expired or was revoked. Enter a valid token to reconnect.");
+  const current = useRef<Session["credentials"] | null>(null);
+  const connect = useCallback((credentials: Session["credentials"], principal: Principal) => {
+    current.current = credentials;
+    setSession({ credentials, principal });
+    setNotice("");
   }, []);
+  const expire = useCallback((credentials: Session["credentials"]) => {
+    if (current.current !== credentials) return;
+    current.current = null;
+    setSession(null);
+    setNotice(typeof credentials === "string"
+      ? "This access token expired or was revoked. Enter a valid token to reconnect."
+      : "Your session expired or was revoked. Sign in again to reconnect.");
+  }, []);
+  useEffect(() => {
+    const abort = new AbortController();
+    const url = new URL(window.location.href);
+    const failed = url.searchParams.get("sign_in") === "failed";
+    void getBrowserBootstrap(abort.signal).then((bootstrap) => {
+      if (abort.signal.aborted) return;
+      setBrowser(bootstrap);
+      if (bootstrap.session) {
+        connect({ csrfToken: bootstrap.session.csrf_token }, bootstrap.session.principal);
+      } else if (failed) {
+        setNotice("Sign-in failed. Check your organization and identity provider access.");
+      }
+      if (failed) {
+        url.searchParams.delete("sign_in");
+        window.history.replaceState(null, "", url);
+      }
+    }).catch((error: unknown) => {
+      if (!abort.signal.aborted) setNotice(describeError(error));
+    });
+    return () => abort.abort();
+  }, [connect]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const themeControl = <button className="ent-icon" type="button" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
     {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
   </button>;
-  if (!session) return <ConnectScreen notice={notice} themeControl={themeControl} onConnect={(token, principal) => {
-    currentToken.current = token;
-    setSession({ token, principal });
-    setNotice("");
-  }} />;
-  return <Console session={session} expire={expire} themeControl={themeControl} onDisconnect={() => {
-    currentToken.current = "";
-    setSession(null);
-    setNotice("");
-  }} />;
+  if (!session) return <ConnectScreen browser={browser} notice={notice} themeControl={themeControl} onConnect={connect} />;
+
+  async function disconnect() {
+    const credentials = current.current;
+    if (credentials && typeof credentials !== "string") {
+      try {
+        await createClient(credentials, () => expire(credentials)).mutate("/v1/browser/logout", "POST", undefined);
+      } catch (error) {
+        if (current.current === credentials) setNotice(describeError(error));
+        return;
+      }
+    }
+    if (current.current === credentials) {
+      current.current = null;
+      setSession(null);
+      setNotice("");
+    }
+  }
+
+  return <Console session={session} expire={expire} themeControl={themeControl} notice={notice} onDisconnect={() => void disconnect()} />;
 }
 
 function Brand() {
   return <span className="ent-brand"><img src={mark} alt="" width="35" height="35" /><span><strong>Syndra</strong><small>Enterprise Studio</small></span></span>;
 }
 
-function ConnectScreen({ notice, themeControl, onConnect }: {
+function ConnectScreen({ browser, notice, themeControl, onConnect }: {
+  browser: BrowserBootstrap | null;
   notice: string;
   themeControl: React.ReactNode;
   onConnect: (token: string, principal: Principal) => void;
@@ -70,6 +112,14 @@ function ConnectScreen({ notice, themeControl, onConnect }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const organization = useRef<HTMLInputElement>(null);
+
+  function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const tenant = organization.current?.value.trim();
+    if (tenant) window.location.assign("/v1/browser/login?" + new URLSearchParams({ organization: tenant }));
+  }
+
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const token = input.current?.value.trim();
@@ -98,27 +148,36 @@ function ConnectScreen({ notice, themeControl, onConnect }: {
         <p>Review what agents requested, what policy allowed, and what the evidence confirms.</p>
         <div className="ent-topography" aria-hidden="true"><span /><span /><span /><span /><span /><div><Fingerprint size={64} strokeWidth={1} /></div></div>
       </div>
-      <form className="ent-connect" onSubmit={(event) => void connect(event)}>
+      <section className="ent-connect" aria-labelledby="enterprise-sign-in">
         <LockKeyhole size={25} className="ent-accent" aria-hidden="true" />
-        <h2>Connect to your organization</h2>
-        <p>Use a short-lived access token issued for this enterprise service. The browser holds the token for this tab session.</p>
-        <label htmlFor="enterprise-token">Access token</label>
-        <input id="enterprise-token" ref={input} type="password" required maxLength={8192} autoComplete="off" spellCheck={false} />
-        <button className="ent-primary" type="submit" disabled={busy}>{busy ? "Connecting…" : "Connect"}</button>
+        <h2 id="enterprise-sign-in">Connect to your organization</h2>
+        {browser?.oidc_enabled && <form className="ent-form" onSubmit={login}>
+          <label htmlFor="enterprise-organization">Organization ID</label>
+          <input id="enterprise-organization" ref={organization} required pattern="[a-z][a-z0-9\-]{0,62}" maxLength={63} autoCapitalize="none" spellCheck={false} />
+          <button className="ent-primary" type="submit">Sign in with your organization</button>
+        </form>}
+        {browser?.preview_token_allowed && <form className="ent-form" onSubmit={(event) => void connect(event)}>
+          <label htmlFor="enterprise-token">Access token</label>
+          <input id="enterprise-token" ref={input} type="password" required maxLength={8192} autoComplete="off" spellCheck={false} />
+          <button className={browser.oidc_enabled ? "" : "ent-primary"} type="submit" disabled={busy}>{busy ? "Connecting?" : "Connect"}</button>
+        </form>}
+        {browser && !browser.oidc_enabled && !browser.preview_token_allowed && <p>Organization sign-in is unavailable.</p>}
+        {!browser && !notice && <p role="status">Checking sign-in options?</p>}
         {(error || notice) && <p className="ent-error" role="alert">{error || notice}</p>}
-      </form>
+      </section>
     </main>
   </div>;
 }
 
-function Console({ session, expire, themeControl, onDisconnect }: {
-  session: { token: string; principal: Principal };
-  expire: (token: string) => void;
+function Console({ session, expire, themeControl, notice, onDisconnect }: {
+  session: Session;
+  expire: (credentials: Session["credentials"]) => void;
   themeControl: React.ReactNode;
+  notice: string;
   onDisconnect: () => void;
 }) {
-  const { principal } = session;
-  const client = useMemo(() => createClient(session.token, () => expire(session.token)), [session.token, expire]);
+  const { principal, credentials } = session;
+  const client = useMemo(() => createClient(credentials, () => expire(credentials)), [credentials, expire]);
   const [view, setView] = useState(currentView);
   const [selectedAction, setSelectedAction] = useState("");
   const [query, setQuery] = useState("");
@@ -177,6 +236,7 @@ function Console({ session, expire, themeControl, onDisconnect }: {
         </div>
       </header>
       <div className="ent-workspace">
+        {notice && <p role="alert" className="ent-error">{notice}</p>}
         <div className="ent-page-heading">
           <span className="ent-page-icon"><destination.icon size={23} aria-hidden="true" /></span>
           <div><h1 tabIndex={-1} ref={heading}>{destination.name}</h1><p>{destination.summary}</p></div>

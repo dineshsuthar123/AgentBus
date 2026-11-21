@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnterpriseStudio } from "./EnterpriseStudio";
 
 const principal = { tenant_id: "disposable-org", id: "reader", role: "owner", agent_id: null };
+const browserBootstrap = { oidc_enabled: false, preview_token_allowed: true, session: null };
 const action = {
   id: "action-1", agent_id: "agent-7", operation: "mcp:inventory:update", resource: "inventory/41",
   fingerprint: "8d0ee88c6c46029e", policy_version: 2, decision: "REQUIRE_APPROVAL",
@@ -15,7 +16,7 @@ function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 async function signIn(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText("Access token"), "dev-token");
+  await user.type(await screen.findByLabelText("Access token"), "dev-token");
   await user.click(screen.getByRole("button", { name: "Connect" }));
 }
 afterEach(() => {
@@ -27,7 +28,8 @@ afterEach(() => {
 describe("enterprise session", () => {
   it("uses the isolated API, shows server-owned empty states, and clears the session on revocation", async () => {
     let revoked = false;
-    const fetcher = vi.fn(async (path: string) => {
+    const fetcher = vi.fn(async (path: string, _options?: RequestInit) => {
+      if (path === "/v1/browser/session") return reply(browserBootstrap);
       if (revoked) return reply({ detail: "Rejected" }, 401);
       if (path === "/v1/me") return reply(principal);
       return reply({ items: [] });
@@ -41,8 +43,8 @@ describe("enterprise session", () => {
     expect(fetcher).toHaveBeenCalledWith("/v1/me", expect.objectContaining({
       headers: expect.any(Headers), credentials: "omit", redirect: "error", cache: "no-store",
     }));
-    const headers = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(new Headers(headers[1].headers).get("Authorization")).toBe("Bearer dev-token");
+    const headers = fetcher.mock.calls.find(([path]) => path === "/v1/me")!;
+    expect(new Headers(headers[1]?.headers).get("Authorization")).toBe("Bearer dev-token");
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     expect(fetcher.mock.calls.every(([path]) => path.startsWith("/v1/"))).toBe(true);
@@ -52,8 +54,35 @@ describe("enterprise session", () => {
     expect(screen.getByLabelText("Access token")).toHaveValue("");
   });
 
+  it("uses the selected server session and revokes it on sign-out", async () => {
+    const fetcher = vi.fn(async (path: string, options: RequestInit) => {
+      if (path === "/v1/browser/session") {
+        return reply({
+          oidc_enabled: true, preview_token_allowed: false,
+          session: { principal, csrf_token: "fixture-csrf" },
+        });
+      }
+      expect(options.credentials).toBe("same-origin");
+      const headers = new Headers(options.headers);
+      expect(headers.get("Authorization")).toBeNull();
+      expect(headers.get("X-Syndra-CSRF")).toBe("fixture-csrf");
+      if (path === "/v1/browser/logout") return new Response(null, { status: 204 });
+      return reply({ items: [] });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const user = userEvent.setup();
+    render(<EnterpriseStudio />);
+    expect(await screen.findByRole("heading", { name: "Command center" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /sign out/i }));
+    expect(await screen.findByRole("button", { name: "Sign in with your organization" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Access token")).toBeNull();
+    expect(fetcher).toHaveBeenCalledWith("/v1/browser/logout", expect.objectContaining({ method: "POST" }));
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+  });
+
   it("renders exact approval inputs and shows authoritative conflicts", async () => {
     const fetcher = vi.fn(async (path: string, options: RequestInit) => {
+      if (path === "/v1/browser/session") return reply(browserBootstrap);
       if (path === "/v1/me") return reply(principal);
       if (path === "/v1/actions") return reply({ items: [action] });
       if (path === "/v1/actions/action-1") return reply(action);

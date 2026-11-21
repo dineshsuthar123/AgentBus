@@ -11,8 +11,7 @@
       "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://127.0.0.1:17880/enterprise/"],
-      "webOrigins": ["http://127.0.0.1:17880"],
+      "redirectUris": ["http://127.0.0.1:17880/v1/browser/callback"],
       "attributes": {"pkce.code.challenge.method": "S256"},
       "protocolMappers": [
         {

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from .auth import OAuthVerifier
+
+if TYPE_CHECKING:
+    from .browser_identity import BrowserSettings
 
 
 @dataclass(frozen=True)
@@ -16,6 +20,12 @@ class Settings:
     observers: str | None = None
     mcp_connectors: str | None = None
     mcp_public_base_url: str | None = None
+    browser_origin: str | None = None
+    browser_client_id: str | None = None
+    browser_client_secret: str | None = field(default=None, repr=False)
+    browser_authorization_url: str | None = None
+    browser_token_url: str | None = None
+    browser_keycloak_idp_hint: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -28,6 +38,12 @@ class Settings:
             observers=os.getenv("SYNDRA_ENTERPRISE_OBSERVERS"),
             mcp_connectors=os.getenv("SYNDRA_ENTERPRISE_MCP_CONNECTORS"),
             mcp_public_base_url=os.getenv("SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL"),
+            browser_origin=os.getenv("SYNDRA_ENTERPRISE_BROWSER_ORIGIN"),
+            browser_client_id=os.getenv("SYNDRA_ENTERPRISE_BROWSER_CLIENT_ID"),
+            browser_client_secret=os.getenv("SYNDRA_ENTERPRISE_BROWSER_CLIENT_SECRET"),
+            browser_authorization_url=os.getenv("SYNDRA_ENTERPRISE_BROWSER_AUTHORIZATION_URL"),
+            browser_token_url=os.getenv("SYNDRA_ENTERPRISE_BROWSER_TOKEN_URL"),
+            browser_keycloak_idp_hint=os.getenv("SYNDRA_ENTERPRISE_BROWSER_KEYCLOAK_IDP_HINT"),
         )
 
     def oauth(self) -> OAuthVerifier | None:
@@ -39,3 +55,21 @@ class Settings:
         if not self.preview:
             raise ValueError("A trusted OAuth issuer is required outside developer preview")
         return None
+
+    def browser(self) -> BrowserSettings | None:
+        requested = (
+            self.browser_origin, self.browser_client_id, self.browser_authorization_url, self.browser_token_url,
+            self.browser_client_secret, self.browser_keycloak_idp_hint,
+        )
+        if not any(requested):
+            return None
+        if not all((*requested[:4], self.oidc_issuer, self.oidc_jwks_url)):
+            raise ValueError("Browser OIDC requires an origin, client ID, authorization URL, token URL, issuer and JWKS URL")
+        from .browser_identity import BrowserSettings
+
+        return BrowserSettings(
+            origin=self.browser_origin, issuer=self.oidc_issuer, client_id=self.browser_client_id,
+            authorization_url=self.browser_authorization_url, token_url=self.browser_token_url,
+            jwks_url=self.oidc_jwks_url, client_secret=self.browser_client_secret,
+            keycloak_idp_hint=self.browser_keycloak_idp_hint, preview=self.preview,
+        )

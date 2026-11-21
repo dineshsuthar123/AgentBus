@@ -5,6 +5,24 @@ export interface Principal {
   agent_id: string | null;
 }
 
+export interface BrowserCredentials {
+  csrfToken: string;
+}
+
+export interface BrowserBootstrap {
+  oidc_enabled: boolean;
+  preview_token_allowed: boolean;
+  session: { principal: Principal; csrf_token: string } | null;
+}
+
+export async function getBrowserBootstrap(signal?: AbortSignal): Promise<BrowserBootstrap> {
+  const response = await fetch("/v1/browser/session", {
+    signal, credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) throw new RequestError("Enterprise sign-in is unavailable.", response.status);
+  return await response.json() as BrowserBootstrap;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -112,14 +130,17 @@ function formatError(body: unknown, status: number) {
   return "Enterprise API returned HTTP " + status + ".";
 }
 
-export function createClient(token: string, onUnauthenticated?: () => void): Client {
+export function createClient(credentials: string | BrowserCredentials, onUnauthenticated?: () => void): Client {
   async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
     if (!/^\/v1\/[A-Za-z0-9/_-]+$/.test(path)) throw new Error("Invalid enterprise API path.");
-    const headers = new Headers({ Accept: "application/json", Authorization: "Bearer " + token });
+    const headers = new Headers({ Accept: "application/json" });
+    const bearerMode = typeof credentials === "string";
+    if (bearerMode) headers.set("Authorization", "Bearer " + credentials);
+    else headers.set("X-Syndra-CSRF", credentials.csrfToken);
     const body = payload === undefined ? undefined : JSON.stringify(payload);
     if (body !== undefined) headers.set("Content-Type", "application/json");
     const response = await fetch(path, {
-      method, headers, body, signal, cache: "no-store", credentials: "omit",
+      method, headers, body, signal, cache: "no-store", credentials: bearerMode ? "omit" : "same-origin",
       redirect: "error", referrerPolicy: "no-referrer",
     });
     if (response.status === 401 && !signal?.aborted) onUnauthenticated?.();

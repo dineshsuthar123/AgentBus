@@ -33,6 +33,7 @@ class Principal:
     subject: str | None = None
     scopes: frozenset[str] = frozenset()
     expires_at: int | None = None
+    browser_session_digest: str | None = None
 
     def require(self, *roles: str) -> None:
         if self.role not in roles:
@@ -172,6 +173,10 @@ def bearer(request: Request) -> str:
 
 
 def require_principal(request: Request, _documented_scheme=Security(HTTPBearer(auto_error=False))) -> Principal:
+    if "authorization" not in request.headers:
+        browser = getattr(request.app.state, "browser_identity", None)
+        if browser is not None and request.url.path.startswith("/v1/"):
+            return browser.authenticate(request)
     return request.app.state.auth.identify(bearer(request), organization=request.headers.get("x-syndra-organization"))
 
 
@@ -187,6 +192,15 @@ def validate_current(conn, principal: Principal) -> None:
         (principal.id,),
     ).fetchone()
     if row is None or not row["enabled"] or not row["organization_enabled"] or row["role"] != principal.role:
+        raise unauthorized()
+    if principal.browser_session_digest and not conn.execute(
+        """
+        SELECT 1 FROM oidc_browser_sessions
+        WHERE session_digest=%s AND principal_id=%s AND issuer=%s AND subject=%s
+          AND expires_at > clock_timestamp()
+        """,
+        (principal.browser_session_digest, principal.id, principal.issuer, principal.subject),
+    ).fetchone():
         raise unauthorized()
     if principal.credential_id:
         credential = conn.execute(
