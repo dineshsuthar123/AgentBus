@@ -16,6 +16,7 @@ import pytest
 fastapi = pytest.importorskip("fastapi")
 httpx = pytest.importorskip("httpx")
 uvicorn = pytest.importorskip("uvicorn")
+pytest.importorskip("opentelemetry")
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse

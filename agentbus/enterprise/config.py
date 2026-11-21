@@ -13,6 +13,7 @@ class Settings:
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
     oidc_jwks_url: str | None = None
+    observers: str | None = None
     mcp_connectors: str | None = None
     mcp_public_base_url: str | None = None
 
@@ -24,6 +25,7 @@ class Settings:
             oidc_issuer=os.getenv("SYNDRA_ENTERPRISE_OIDC_ISSUER"),
             oidc_audience=os.getenv("SYNDRA_ENTERPRISE_OIDC_AUDIENCE"),
             oidc_jwks_url=os.getenv("SYNDRA_ENTERPRISE_OIDC_JWKS_URL"),
+            observers=os.getenv("SYNDRA_ENTERPRISE_OBSERVERS"),
             mcp_connectors=os.getenv("SYNDRA_ENTERPRISE_MCP_CONNECTORS"),
             mcp_public_base_url=os.getenv("SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL"),
         )

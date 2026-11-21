@@ -15,6 +15,8 @@ import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from jsonschema import Draft202012Validator
+from opentelemetry import trace
+from opentelemetry.propagate import inject
 from starlette.requests import ClientDisconnect
 
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
@@ -33,6 +35,7 @@ from .wire import (
 
 __all__ = ["Connector", "GatewayAction", "GatewayAuthority", "GatewayIdentity", "create_gateway_router", "load_connectors"]
 
+tracer = trace.get_tracer("syndra.enterprise.gateway")
 _CONNECTOR = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _LIST_TO_ACCESS = {
@@ -303,10 +306,14 @@ async def _forward(
             async with anyio.create_task_group() as group:
                 group.start_soon(_watch_disconnect, request, upstream_scope)
                 try:
-                    result = await call_upstream(
-                        route.connector, entry, message.method, name, arguments, mirrored,
-                        forwarded_key, message.traceparent,
-                    )
+                    with tracer.start_as_current_span("syndra.mcp.upstream") as span:
+                        span.set_attribute("rpc.method", message.method)
+                        carrier: dict[str, str] = {}
+                        inject(carrier)
+                        result = await call_upstream(
+                            route.connector, entry, message.method, name, arguments, mirrored,
+                            forwarded_key, carrier.get("traceparent", message.traceparent),
+                        )
                 except UpstreamError as error:
                     response_error = error
                 finally:

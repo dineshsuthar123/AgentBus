@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from time import monotonic
 from typing import Annotated
 
 import anyio
@@ -8,7 +9,7 @@ import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from opentelemetry.propagate import extract
 from opentelemetry.trace import SpanKind
 from psycopg.types.json import Jsonb
@@ -20,6 +21,7 @@ from .auth import Authentication, Principal, new_credential, require_principal, 
 from .config import Settings
 from .db import Database
 from .evidence import load_audit_page
+from .observations import load_observers
 from .operations import create_operations_router
 from .models import (
     ActionInput, AgentInput, AgentPatch, ApprovalInput, CompletionInput, CredentialInput,
@@ -35,6 +37,8 @@ HUMAN_ROLES = ("owner", "admin", "security_admin", "policy_admin", "developer", 
 EVIDENCE_ROLES = ("owner", "security_admin", "auditor")
 POLICY_ADMIN = ("owner", "admin", "policy_admin")
 tracer = trace.get_tracer("syndra.enterprise.http")
+meter = metrics.get_meter("syndra.enterprise.http")
+request_duration = meter.create_histogram("http.server.request.duration", unit="s")
 
 
 class RequestBoundary:
@@ -78,31 +82,40 @@ class RequestBoundary:
         else:
             reader = receive
         headers = {key.decode("ascii"): value.decode("latin-1") for key, value in scope["headers"] if key == b"traceparent"}
+        start = monotonic()
+        response_status = 500
         with tracer.start_as_current_span(
             "syndra.enterprise.request", context=extract(headers), kind=SpanKind.SERVER,
         ) as span:
             span.set_attribute("http.request.method", scope["method"])
 
             async def respond(message):
+                nonlocal response_status
                 if message["type"] == "http.response.start":
-                    span.set_attribute("http.response.status_code", message["status"])
+                    response_status = message["status"]
+                    span.set_attribute("http.response.status_code", response_status)
                     message["headers"] = [
                         *message.get("headers", ()), (b"cache-control", b"no-store"),
                         (b"x-content-type-options", b"nosniff"),
                     ]
                 await send(message)
 
-            await self.app(scope, reader, respond)
-            route = scope.get("route")
-            if route and getattr(route, "path", None):
-                span.set_attribute("http.route", route.path)
+            try:
+                await self.app(scope, reader, respond)
+            finally:
+                route = scope.get("route")
+                attributes = {"http.request.method": scope["method"], "http.response.status_code": response_status}
+                if route and getattr(route, "path", None):
+                    attributes["http.route"] = route.path
+                    span.set_attribute("http.route", route.path)
+                request_duration.record(monotonic() - start, attributes)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     db = Database(settings.dsn)
     auth = Authentication(db, preview=settings.preview, oauth=settings.oauth())
-    actions = ActionService(db)
+    actions = ActionService(db, observers=load_observers(settings.observers, preview=settings.preview))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -419,7 +432,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/v1/actions/{action_id}/execute")
     def execute(action_id: Identifier, actor: Actor):
         actor.require("service_agent")
-        return actions.execute_counter(actor, action_id)
+        return actions.execute(actor, action_id)
 
     @app.post("/v1/actions/{action_id}/reconcile")
     def reconcile(action_id: Identifier, actor: Actor):

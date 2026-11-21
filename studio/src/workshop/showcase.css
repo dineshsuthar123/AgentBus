@@ -152,6 +152,9 @@
 }
 
 .platform-showcase { background: var(--desk); color: var(--text); }
+.platform-showcase :is(.site-mast, .site-endroll) { background: var(--station); }
+.platform-showcase .film-kind { color: var(--accent); }
+.platform-showcase main :focus-visible { outline-color: var(--accent); }
 .platform-hero, .platform-walkthrough, .platform-boundaries { margin: 0 auto; width: min(100% - 2.5rem, 79rem); }
 .platform-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: clamp(1rem, 5vw, 5.75rem); padding: clamp(2.3rem, 7vw, 6.5rem) 0; }
 .platform-hero h1 { font-size: clamp(3rem, 7vw, 7rem); line-height: .94; letter-spacing: -.073em; margin: 1rem 0 1.35rem; }

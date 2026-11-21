@@ -388,3 +388,61 @@ def test_rfc9068_oauth_network_jwks_and_scim_deprovision(tenants):
                 }
                 success(owner.delete(f"/v1/agents/{agent_id}/workload-identity"), 204)
                 assert agent.get("/v1/me").status_code == 401
+
+
+def test_registered_git_and_http_read_only_observers(tenants, tmp_path):
+    import shutil
+    import subprocess
+
+    from fastapi import FastAPI
+
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("Git is required for the repository observer")
+    repository = tmp_path / "owned"
+    subprocess.run((git, "init", "-b", "main", str(repository)), capture_output=True, check=True)
+    subprocess.run((git, "-C", str(repository), "-c", "user.name=Acceptance", "-c", "user.email=acceptance@example.test",
+                    "commit", "--allow-empty", "-m", "Owned fixture"), capture_output=True, check=True)
+    head = subprocess.check_output((git, "-C", str(repository), "rev-parse", "HEAD"), text=True).strip()
+
+    (tenant, _), defaults = tenants
+    document = {"registered": "owned-preview-state", "revision": 2}
+    upstream = FastAPI()
+
+    @upstream.get("/state")
+    def current_state():
+        return document
+
+    with network_app(upstream) as peer:
+        path = tmp_path / "observers.json"
+        path.write_text(json.dumps([
+            {"tenant": tenant["tenant_id"], "name": "repo", "kind": "git", "location": str(repository / ".git")},
+            {"tenant": tenant["tenant_id"], "name": "state", "kind": "http", "location": peer + "/state",
+             "allow_private": True, "development_http": True},
+        ]), encoding="utf-8")
+        with network_app(replace(defaults, observers=str(path))) as url, client(url, tenant["credential"]["token"]) as owner:
+            operations = ("git.ref.verify", "http.document.verify")
+            agent, credential = add_agent(owner, *operations)
+            success(owner.post("/v1/policies", json={"rules": [
+                {"name": op, "operation": op, "effect": "REQUIRE_ADDITIONAL_VERIFICATION"} for op in operations
+            ]}), 201)
+            observations = (
+                (operations[0], "git:repo", {"ref": "refs/heads/main", "commit": head}, "VERIFIED_SUCCESS"),
+                (operations[1], "http:state", {"sha256": digest_json(document)}, "VERIFIED_SUCCESS"),
+                (operations[1], "http:state", {"sha256": "0"*64}, "VERIFIED_FAILURE"),
+                (operations[0], "git:missing", {"ref": "refs/heads/main", "commit": head}, None),
+            )
+            with client(url, credential["token"]) as identity:
+                for index, (operation, resource, args, expected) in enumerate(observations):
+                    result = success(identity.post("/v1/actions/submit", json=action(
+                        agent, operation, f"observed-{index}", resource=resource, arguments=args,
+                    )))
+                    endpoint = f"/v1/actions/{result['id']}"
+                    assert identity.post(endpoint + "/dispatch").status_code == 403
+                    response = identity.post(endpoint + "/execute")
+                    if expected is None:
+                        assert response.status_code == 404
+                        continue
+                    saved = success(response)
+                    assert saved["verification_state"] == expected and saved["observation"]["source"]
+                    assert success(identity.get(endpoint + "/receipt"))["receipt"]["verification_state"] == expected

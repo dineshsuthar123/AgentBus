@@ -27,6 +27,7 @@ class Fixture(BaseHTTPRequestHandler):
             ):
                 raise ValueError
             result = {
+                "resultType": "complete",
                 "content": [{"type": "text", "text": "The disposable MCP peer is ready."}],
                 "structuredContent": {"status": "ready"},
             }

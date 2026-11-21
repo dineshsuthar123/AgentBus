@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from .audit import append_event, digest_json, lock_organization
 from .auth import IDENTIFIER_PATTERN, Principal, validate_current
 from .models import ActionInput, ApprovalInput, CounterInput, Outcome
+from .observations import OBSERVATION_OPERATIONS, GitExpectation, HttpExpectation, Target, observe
 from .policy import DeterministicPolicy, PolicyProvider, load_policy
 
 COUNTER_OPERATION = "postgres.counter.set"
@@ -49,11 +50,16 @@ def _agent_revision(conn, agent: dict) -> int:
     return row["revision"]
 
 
-def _fingerprint(request_digest: str, principal_id: str, agent_revision: int, version: int) -> str:
-    return digest_json({
+def _fingerprint(
+    request_digest: str, principal_id: str, agent_revision: int, version: int, target: Target | None = None,
+) -> str:
+    fields = {
         "version": 1, "request": request_digest, "principal": principal_id,
         "agent_revision": agent_revision, "policy_version": version,
-    })
+    }
+    if target is not None:
+        fields["observer_digest"] = digest_json(target.model_dump())
+    return digest_json(fields)
 
 
 def _check_agent(principal: Principal, agent_id: str) -> None:
@@ -104,9 +110,15 @@ def _detect_repeated_denials(conn, principal: Principal, action_id: str, agent_i
 
 
 class ActionService:
-    def __init__(self, db, policy: PolicyProvider | None = None):
+    def __init__(self, db, policy: PolicyProvider | None = None, *, observers: dict | None = None):
         self.db = db
         self.policy = policy or DeterministicPolicy()
+        self.observers = observers or {}
+
+    def _observer(self, tenant: str, operation: str, resource: str) -> Target | None:
+        kind = OBSERVATION_OPERATIONS.get(operation)
+        namespace, _, name = resource.partition(":")
+        return self.observers.get((tenant, namespace, name)) if kind == namespace else None
 
     def _resolve(self, conn, action: ActionInput, *, version: int | None = None) -> tuple[dict, dict]:
         agent = agent_row(conn, action.agent_id)
@@ -148,7 +160,8 @@ class ActionService:
             _increment_usage(conn, tenant, organization["monthly_action_limit"])
             action_id = uuid4().hex
             version = decision["policy_version"]
-            fingerprint = _fingerprint(request_digest, principal.id, _agent_revision(conn, agent), version)
+            target = self._observer(tenant, action.operation, action.resource)
+            fingerprint = _fingerprint(request_digest, principal.id, _agent_revision(conn, agent), version, target)
             state = ACTION_STATES[decision["effect"]]
             expires_at = datetime.now(timezone.utc) + timedelta(hours=1) if state == "PENDING_APPROVAL" else None
             row = conn.execute(
@@ -172,7 +185,8 @@ class ActionService:
     def _recheck(self, conn, row: dict) -> None:
         agent = agent_row(conn, row["agent_id"])
         version, _ = load_policy(conn)
-        fingerprint = _fingerprint(row["request_digest"], row["initiator_id"], _agent_revision(conn, agent), version)
+        target = self._observer(row["tenant_id"], row["operation"], row["resource"])
+        fingerprint = _fingerprint(row["request_digest"], row["initiator_id"], _agent_revision(conn, agent), version, target)
         if not agent["enabled"] or fingerprint != row["fingerprint"]:
             raise HTTPException(409, "Agent or policy changed. Submit a new action for review")
         if row["approval_expires_at"] and row["approval_expires_at"] <= datetime.now(timezone.utc):
@@ -286,15 +300,18 @@ class ActionService:
         _check_agent(principal, row["agent_id"])
         if row["initiator_id"] != principal.id:
             raise HTTPException(404, "Action not found")
-        expected_channel = "counter" if row["operation"] == COUNTER_OPERATION else (
-            "mcp" if row["resource"].startswith("mcp:") else "external"
-        )
+        if row["operation"] == COUNTER_OPERATION:
+            expected_channel = "counter"
+        elif row["operation"] in OBSERVATION_OPERATIONS:
+            expected_channel = "observer"
+        else:
+            expected_channel = "mcp" if row["resource"].startswith("mcp:") else "external"
         if channel != expected_channel:
             raise HTTPException(403, "Action is bound to a different enforcement channel")
         if row["state"] != "READY":
             raise HTTPException(409, "Action has no current dispatch permit")
         self._recheck(conn, row)
-        if row["decision_details"]["require_verification"] and channel != "counter":
+        if row["decision_details"]["require_verification"] and channel not in ("counter", "observer"):
             raise HTTPException(409, "This enforcement channel has no independent observer")
         if self._next_stage(row["decision_details"]["approval_stages"], self._approvals(conn, action_id)) is not None:
             raise HTTPException(409, "The approval chain is no longer valid")
@@ -320,7 +337,7 @@ class ActionService:
             if principal is not None:
                 if row["initiator_id"] != principal.id or row["agent_id"] != principal.agent_id:
                     raise HTTPException(404, "Action not found")
-                if row["resource"].startswith("mcp:") or row["operation"] == COUNTER_OPERATION:
+                if row["resource"].startswith("mcp:") or row["operation"] in {COUNTER_OPERATION, *OBSERVATION_OPERATIONS}:
                     raise HTTPException(403, "Only the enforcement service may complete this action")
             if row["state"] != "DISPATCHED":
                 raise HTTPException(409, "Only a dispatched action may be completed")
@@ -337,8 +354,32 @@ class ActionService:
                          {"outcome": outcome, "report_digest": safe_report["digest"]})
             return reviewable_action(row)
 
-    def execute_counter(self, principal: Principal, action_id: str) -> dict:
+    def execute(self, principal: Principal, action_id: str) -> dict:
         action = self.get(principal, action_id)
+        operation = action["operation"]
+        if operation == COUNTER_OPERATION:
+            return self._execute_counter(principal, action_id, action)
+        if operation not in OBSERVATION_OPERATIONS:
+            raise HTTPException(422, "Action does not target a supported platform adapter")
+        target = self._observer(principal.tenant_id, operation, action["resource"])
+        if target is None:
+            raise HTTPException(404, "Observation target is unavailable")
+        expected = GitExpectation if target.kind == "git" else HttpExpectation
+        try:
+            args = expected.model_validate(action["arguments"])
+        except ValueError:
+            raise HTTPException(422, "Action expectations do not match the target schema") from None
+        self.dispatch(principal, action_id, channel="observer")
+        with tracer.start_as_current_span("syndra.verification.observe") as span:
+            outcome, evidence = observe(target, args)
+            span.set_attribute("syndra.verification.outcome", outcome)
+        return self.complete(
+            principal.tenant_id, action_id, actor_id="reference-observer",
+            reported={"adapter": target.kind}, outcome=outcome,
+            observation={"version": 1, "observed_at": datetime.now(timezone.utc).isoformat(), **evidence},
+        )
+
+    def _execute_counter(self, principal: Principal, action_id: str, action: dict) -> dict:
         try:
             form = CounterInput.model_validate(action.get("arguments"))
         except ValueError:

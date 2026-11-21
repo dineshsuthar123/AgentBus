@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import subprocess
 import time
@@ -16,7 +17,7 @@ import httpx
 
 from agentbus.enterprise.gateway.wire import META_CAPABILITIES, META_VERSION, VERSION
 from agentbus.enterprise.runtime.models import digest
-from agentbus.enterprise.sdk import ControlPlaneClient, GatewayClient, McpCallError, receipt_integrity
+from agentbus.enterprise.sdk import ControlPlaneClient, ControlPlaneError, GatewayClient, McpCallError, receipt_integrity
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = (
@@ -87,7 +88,24 @@ async def burst(token: str, concurrency: int) -> dict:
     }
 
 
-def run(with_benchmark: bool) -> dict:
+def qualify_restore() -> dict:
+    name = "qualification_restore_" + uuid4().hex[:8]
+    query = "SELECT id, audit_sequence, audit_digest FROM syndra_enterprise.organizations ORDER BY id"
+    start = time.perf_counter()
+    before = compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", "syndra", "-A", "-t", "-c", query)
+    compose("exec", "-T", "db", "createdb", "-U", "syndra_preview_admin", "-T", "template0", name)
+    compose(
+        "exec", "-T", "db", "sh", "-ec",
+        'pg_dump -U syndra_preview_admin -d syndra -Fc -f "/tmp/$1.dump" && '
+        'pg_restore -U syndra_preview_admin --exit-on-error -d "$1" "/tmp/$1.dump"',
+        "backup-restore", name,
+    )
+    after = compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", name, "-A", "-t", "-c", query)
+    assert before and before == after
+    return {"matching_organization_audit_heads": len(after.splitlines()), "elapsed_seconds": round(time.perf_counter() - start, 3)}
+
+
+def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = False) -> dict:
     owner_token = bootstrap("preview-alpha", "alpha-owner")
     outsider_token = bootstrap("preview-beta", "beta-owner")
     owner = ControlPlaneClient(ORIGIN, owner_token)
@@ -146,6 +164,24 @@ def run(with_benchmark: bool) -> dict:
         "qualified": ["studio asset and CSP", "two organizations", "default denial and an allowed MCP read",
                       "independent PostgreSQL verification", "separate runtime worker", "audit chain"],
     }
+    compose("restart", "api", "worker")
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        try:
+            restored = owner.receipt(action["id"])
+            assert receipt_integrity(restored)
+            break
+        except (httpx.HTTPError, ControlPlaneError):
+            time.sleep(0.2)
+    else:
+        raise AssertionError("Stored receipt was not readable after service restart")
+    result["qualified"].append("receipt continuity across service restart")
+    if with_browser:
+        subprocess.run(("node", "studio/scripts/enterprise-smoke.mjs"), cwd=ROOT,
+                       env={**os.environ, "SYNDRA_ENTERPRISE_BROWSER_TOKEN": owner_token}, check=True, timeout=120)
+        result["qualified"].append("browser sign-in, registry and outcome evidence")
+    if with_restore:
+        result["restore"] = qualify_restore()
     if with_benchmark:
         result["gateway_short_bursts"] = [
             asyncio.run(burst(agent_token, count)) for count in (10, 100, 1000)
@@ -163,9 +199,11 @@ def run(with_benchmark: bool) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--browser", action="store_true")
+    parser.add_argument("--restore", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    result = json.dumps(run(args.benchmark), indent=2, sort_keys=True) + "\n"
+    result = json.dumps(run(args.benchmark, args.browser, args.restore), indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.write_text(result, encoding="utf-8")
     print(result, end="")
