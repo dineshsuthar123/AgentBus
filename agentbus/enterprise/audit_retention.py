@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from psycopg.types.json import Jsonb
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from .audit import append_event, lock_organization, verify_events
 from .audit_witness import AnchorReceipt, AuditSequence, WitnessKeys, load_witness_keys, verify_receipt
@@ -277,13 +277,13 @@ def create_retention_router(witness_keys: WitnessKeys | None = None) -> APIRoute
             validate_current(conn, actor)
             state = retention_state(conn, tenant)
             floor = state["retired_through"]
-            if form.through_sequence == floor:
+            if form.through_sequence <= floor:
                 retired = conn.execute(
                     """
                     SELECT 1 FROM audit_retirement_batches WHERE tenant_id = %s AND last_sequence = %s
                     AND witness_id = %s
                     """,
-                    (tenant, floor, form.witness_id),
+                    (tenant, form.through_sequence, form.witness_id),
                 ).fetchone()
                 if retired:
                     return {**state, "deleted": 0}
@@ -293,7 +293,10 @@ def create_retention_router(witness_keys: WitnessKeys | None = None) -> APIRoute
             anchor = _anchor(conn, tenant, form.through_sequence, form.witness_id)
             if anchor is None:
                 raise HTTPException(409, "Register a trusted audit witness receipt for this sequence before retiring it")
-            receipt = AnchorReceipt.model_validate(anchor["receipt"])
+            try:
+                receipt = AnchorReceipt.model_validate(anchor["receipt"])
+            except ValidationError as exc:
+                raise HTTPException(409, "Registered audit witness receipt is malformed") from exc
             if (receipt.tenant_id, receipt.sequence, receipt.witness_id, receipt.digest) != (
                 tenant, form.through_sequence, form.witness_id, anchor["digest"],
             ) or not verify_receipt(receipt, keys):

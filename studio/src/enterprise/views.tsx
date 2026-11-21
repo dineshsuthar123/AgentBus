@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Activity, CheckCheck, Cpu, OctagonAlert } from "lucide-react";
+import { AuditAdministration } from "./AuditAdministration";
 import { dateLabel, titleCase, type Action, type AuditEvent, type Client } from "./client";
 import { Collection, Empty, Feedback, JsonBlock, SearchRecords, Status } from "./shared";
 import { searchIncludes, useDetail, useMutation, useRecords } from "./hooks";
@@ -112,5 +113,7 @@ export function AuditView({ client, role }: { client: Client; role: string }) {
         </div> : <Empty>Select a ledger entry to inspect its integrity references.</Empty>}
       </section>
     </div>
+    {["owner", "security_admin", "auditor"].includes(role) &&
+      <AuditAdministration client={client} role={role} onChanged={records.refresh} />}
   </div>;
 }

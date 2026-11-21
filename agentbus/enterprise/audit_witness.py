@@ -123,7 +123,9 @@ def attest(
             if existing[0] != challenge.digest:
                 raise ValueError("Witness rejected a different digest for this checkpoint")
             result = AnchorReceipt.model_validate_json(existing[1])
-            if not verify_receipt(result, {result.tenant_id: {witness_id: key.public_key()}}):
+            if (result.tenant_id, result.sequence, result.digest) != (
+                challenge.tenant_id, challenge.sequence, challenge.digest,
+            ) or not verify_receipt(result, {challenge.tenant_id: {witness_id: key.public_key()}}):
                 raise ValueError("The witness ledger receipt failed verification under this key")
             return result
         previous = conn.execute(
@@ -137,8 +139,8 @@ def attest(
             if challenge.sequence <= previous[0]:
                 raise ValueError("Witness rejected a checkpoint older than its current head")
             last = AnchorReceipt.model_validate_json(previous[2])
-            if (last.sequence, last.digest) != previous[:2] or not verify_receipt(
-                last, {last.tenant_id: {witness_id: key.public_key()}},
+            if (last.tenant_id, last.sequence, last.digest) != (challenge.tenant_id, *previous[:2]) or not verify_receipt(
+                last, {challenge.tenant_id: {witness_id: key.public_key()}},
             ):
                 raise ValueError("The witness ledger head failed verification under this key")
         body = {
