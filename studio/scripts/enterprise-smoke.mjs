@@ -69,6 +69,23 @@ try {
   await page.getByRole("button", { name: "Open incident" }).click();
   await page.getByRole("heading", { name: "Incident timeline" }).waitFor();
   await check("incident");
+  await page.getByRole("link", { name: "Audit ledger" }).click();
+  await page.getByRole("heading", { name: "Audit retention and evidence anchors" }).waitFor();
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download SIEM event page" }).click();
+  const download = await downloaded;
+  const content = await readFile(await download.path(), "utf8");
+  const events = content.trim().split("\n").map((line) => JSON.parse(line));
+  if (!download.suggestedFilename().endsWith(".ndjson") || !events.length ||
+      events.some((event) => event.organization.id !== "preview-alpha" || Object.hasOwn(event, "details"))) {
+    throw new Error("SIEM download did not contain the scoped audit projection.");
+  }
+  await check("audit-and-siem");
+  await page.getByRole("link", { name: "Organization" }).click();
+  for (const title of ["Project access", "Action lockdown", "Monthly dispatch budgets", "Subscription and metering", "Provisioning credentials"]) {
+    await page.getByRole("heading", { name: title, exact: true }).waitFor();
+  }
+  await check("organization-administration");
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("searchbox", { name: "Find a workspace view" }).fill("verification");
   await page.getByRole("button", { name: "Verification" }).click();

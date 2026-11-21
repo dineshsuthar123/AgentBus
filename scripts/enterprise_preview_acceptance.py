@@ -194,7 +194,7 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
                        check=True, timeout=120)
         assert agent_sdk.inspect(pending["id"])["state"] == "READY"
         assert agent_sdk.execute(pending["id"])["verification_state"] == "VERIFIED_SUCCESS"
-        result["qualified"].append("browser sign-in, registry, approval, incident and outcome evidence")
+        result["qualified"].append("browser sign-in, registry, approval, incident, SIEM download, administration and outcome evidence")
     if with_restore:
         result["restore"] = qualify_restore()
     if with_benchmark:
