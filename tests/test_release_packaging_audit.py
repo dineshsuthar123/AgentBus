@@ -57,7 +57,7 @@ def test_distribution_comparison_ignores_archive_timestamps(tmp_path):
 
 @pytest.mark.parametrize("extras", [
     ("all", "azure", "dev", "entra", "ide", "mcp"),
-    ("all", "azure", "dev", "entra", "ide", "mcp", "repair", "unexpected"),
+    ("all", "azure", "dev", "enterprise", "entra", "ide", "mcp", "repair", "unexpected"),
 ])
 def test_package_audit_rejects_missing_or_unexpected_extras(tmp_path, extras):
     wheel, sdist = _distributions(tmp_path, extras=extras)
@@ -134,7 +134,7 @@ def _metadata(*, extras: tuple[str, ...] | None = None) -> bytes:
         "Name: syndra",
         f"Version: {__version__}",
         "Requires-Python: >=3.11",
-        *(f"Provides-Extra: {extra}" for extra in (extras if extras is not None else ("all", "azure", "dev", "entra", "ide", "mcp", "repair"))),
+        *(f"Provides-Extra: {extra}" for extra in (extras if extras is not None else ("all", "azure", "dev", "enterprise", "entra", "ide", "mcp", "repair"))),
         'Requires-Dist: pytest>=8; extra == "dev"',
         "",
         "",

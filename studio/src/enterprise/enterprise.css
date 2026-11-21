@@ -78,7 +78,7 @@ summary { cursor: pointer; color: var(--text); font-weight: 580; }
 .ent-brand { display: inline-flex; align-items: center; gap: .65rem; }
 .ent-brand img { display: block; }
 .ent-brand strong, .ent-brand small { display: block; line-height: 1.1; }
-.ent-brand strong { font: 650 1.55rem/1 var(--display); }
+.ent-brand strong { color: var(--text); font: 650 1.55rem/1 var(--display); }
 .ent-brand small { margin-top: .25rem; color: var(--muted); font-size: .82rem; }
 .ent-icon { width: 44px; padding: 0; }
 .ent-accent { color: var(--accent); }
@@ -86,7 +86,7 @@ summary { cursor: pointer; color: var(--text); font-weight: 580; }
 .ent-entry > header { display: flex; justify-content: space-between; align-items: center; padding: 1rem clamp(1rem, 5vw, 4.7rem); border-bottom: 1px solid var(--line); }
 .ent-entry-grid { width: min(100%, 90rem); margin: auto; padding: clamp(1rem, 6vw, 6rem); display: grid; grid-template-columns: 1.25fr minmax(0, 1fr); align-items: center; gap: clamp(1rem, 7vw, 8rem); }
 .ent-entry-story { position: relative; min-width: 0; }
-.ent-entry-story h1 { font-size: clamp(3.1rem, 7vw, 7.2rem); letter-spacing: -.075em; margin: .55rem 0 1rem; }
+.ent-entry-story h1 { font-size: clamp(3.1rem, 7vw, 7.2rem); letter-spacing: -.055em; margin: .55rem 0 1rem; }
 .ent-entry-story h1 span { display: block; color: var(--accent); }
 .ent-entry-story p:not(.ent-caption) { color: var(--muted); font-size: clamp(1.1rem, 2vw, 1.45rem); max-width: 28rem; }
 .ent-caption { display: flex; align-items: center; gap: .55rem; color: var(--accent); font-size: .82rem; letter-spacing: .035em; }
@@ -98,9 +98,10 @@ summary { cursor: pointer; color: var(--text); font-weight: 580; }
 .ent-topography span:nth-child(5) { width: 82%; }
 .ent-topography > div { grid-area: 1 / 1; color: var(--accent); }
 .ent-connect { padding: clamp(1rem, 3.5vw, 2.4rem); min-width: 0; display: grid; gap: .85rem; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 7px; }
-.ent-connect h2 { margin: 0; }
+.ent-connect h2 { margin: 0; color: var(--text); }
 .ent-connect > p { color: var(--muted); }
-.ent-connect label { font-weight: 620; margin-top: .25rem; }
+.ent-connect label { color: var(--text); font-weight: 620; margin-top: .25rem; }
+.ent-connect input { color: var(--text); }
 .ent-connect button { margin-top: .35rem; }
 .ent-shell { min-height: 100dvh; display: grid; grid-template-columns: minmax(13rem, 15.5rem) minmax(0, 1fr); }
 .ent-sidebar { display: flex; flex-direction: column; min-width: 0; position: sticky; top: 0; align-self: start; height: 100dvh; overflow: auto; padding: 1.25rem .9rem .85rem; border-right: 1px solid var(--line); background: var(--surface); }

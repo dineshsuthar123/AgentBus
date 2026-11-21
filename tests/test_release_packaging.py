@@ -58,7 +58,7 @@ def test_dependency_extras_keep_product_and_development_concerns_separate():
     base = set(project["dependencies"])
     extras = project["optional-dependencies"]
 
-    assert set(extras) == {"all", "azure", "dev", "entra", "ide", "mcp", "repair"}
+    assert set(extras) == {"all", "azure", "dev", "enterprise", "entra", "ide", "mcp", "repair"}
     assert not base.intersection(extras["all"])
     assert not base.intersection(extras["dev"])
     assert "pytest>=8" not in extras["all"]

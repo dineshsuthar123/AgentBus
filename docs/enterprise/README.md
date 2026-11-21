@@ -1,0 +1,48 @@
+# Syndra Enterprise developer preview
+
+The enterprise service is a separate deployment from the loopback daemon. Guard, the preview worker, and Enterprise Studio share a tenant-scoped PostgreSQL database and a versioned HTTP API. The local Syndra CLI, SQLite state, local Studio, VS Code extension, managed tools, and offline replay keep their existing entry points.
+
+## Run the preview
+
+Install Docker with Compose, Python 3.11 or later, and Git. The source build downloads dependencies and container base images. Run from the enterprise worktree.
+
+```powershell
+python deploy/compose/dev.py up
+```
+
+The script generates disposable database credentials and prints short-lived owner tokens for two preview organizations. Open [Enterprise Studio](http://127.0.0.1:17880/enterprise/). Enter the token for the organization you want to inspect. Studio keeps it in memory until sign-out, reload, or revocation. Use `python deploy/compose/dev.py seed` to issue fresh preview owner tokens. Use [the local OpenAPI explorer](http://127.0.0.1:17880/docs) for the API. Compose binds Studio to numeric loopback, keeps the database off the host network, and shares no local daemon credential.
+
+To start a disposable MCP target alongside the preview, add the MCP override when running Compose.
+
+```powershell
+python deploy/compose/dev.py configure
+docker compose --env-file deploy/compose/.env -f deploy/compose/compose.yaml -f deploy/compose/mcp.override.yaml up -d --build --wait
+python deploy/compose/dev.py seed
+```
+
+Source-only development and the independently runnable clients are documented in [Studio](../../studio/ENTERPRISE.md) and [the MCP gateway guide](gateway.md).
+
+## Verify an owned state change
+
+Register an agent with capability `postgres.counter.set` and issue a short-lived agent credential. Publish a rule for this exact operation and resource, for example `counter:trial`. Use `REQUIRE_ADDITIONAL_VERIFICATION`, and add a distinct approval rule if review is required.
+
+The agent submits an action with `POST /v1/actions/submit`. For a new counter, set `arguments` to `{"expected_revision":0,"value":42}` and supply a stable idempotency key. A reviewer uses the action ID to inspect the exact arguments and approve an applicable stage. The agent calls `POST /v1/actions/{id}/execute` after authorization. PostgreSQL applies the conditional write and persists the dispatch in one transaction. A separate read checks both the expected revision and the action marker. Get the versioned receipt from `GET /v1/actions/{id}/receipt`.
+
+The counter is a reference business operation. A conflicting observed revision yields `CONFLICT`. A report from an ordinary external connector can yield `UNVERIFIABLE` or `UNCERTAIN`; only a trusted observer can record a verified outcome. This distinction also applies to MCP tool results.
+
+Two read-only reference observers support `git.ref.verify` with `{"ref":"refs/heads/main","commit":"<expected-object-id>"}` and `http.document.verify` with `{"sha256":"<canonical-json-digest>"}`. The operator sets `SYNDRA_ENTERPRISE_OBSERVERS` to a catalog JSON file containing `tenant`, `kind`, `name`, `location`, and optionally `revision` for each target. For Git, point `location` to a controlled absolute Git directory and install Git in the service environment. For HTTP, use a pinned numeric HTTPS URL. A private endpoint requires `allow_private`; plain HTTP additionally requires `development_http` and preview mode. A credential can be referenced with `credential_env`. Use a resource of `git:<name>` or `http:<name>` corresponding to the catalog. These observers verify observed state. The existing connected customer-repair integration retains its own domain transaction and verifier. [Customer-repair integration](../product/production-customer-repair.md)
+
+## Identity, jobs, and evidence
+
+- The API validates RS256 OAuth access JWTs with trusted issuer, audience, JWKS, scope, and tenant membership. Set `SYNDRA_ENTERPRISE_OIDC_ISSUER`, `SYNDRA_ENTERPRISE_OIDC_AUDIENCE`, and `SYNDRA_ENTERPRISE_OIDC_JWKS_URL`. Outside preview, bootstrap with `--without-token` and bind an owner to an IdP subject with `python -m agentbus.enterprise bind-oidc`. A human request needs the `syndra:api` scope and a `syndra_org` claim or a selected `X-Syndra-Organization` verified against persisted membership. OAuth MCP clients need the protected-resource audience and `mcp` scope. SCIM supports a bounded Users subset and requires `scim:write` on an authorized provisioning identity outside preview. [JWT access-token profile](https://www.rfc-editor.org/rfc/rfc9068) · [SCIM protocol](https://www.rfc-editor.org/rfc/rfc7644)
+- The runtime worker accepts the built-in `digest.verify.v1` operation with an input document and expected SHA-256. Its durable attempts record lease fences, cancellation and recovery. The preview worker executes a known calculation. Untrusted code execution is disabled.
+- Audit export validates a bounded chain of event digests to a tenant head. Compliance evidence records collection, review, applicability, and assurance status. The system does not hold an independent signing key. Export any evidence requiring independent retention to an organization-controlled destination.
+- Enable the Compose `telemetry` profile and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://telemetry:4318` to export request, policy, gateway, connector, and verification spans and HTTP duration metrics. The collector's preview exporter writes summaries to its logs.
+
+## Deployment
+
+The Helm chart references operator-provided images, database secrets, and network destinations. PostgreSQL, a trusted identity provider, TLS ingress, and any egress policy are supplied independently. Run `helm lint` and `helm template` with explicit values and validate the rendered output for the intended cluster. See the [release and qualification record](../enterprise-readiness/implementation-matrix.md) for tested scope.
+
+Before migration, make a PostgreSQL custom-format backup and preserve the role and secret configuration. Restore into a separate database first, compare tenant audit heads, and run the authorization and receipt checks. Binary rollback must use a schema compatible with the previous service. Recover from an incompatible migration with the verified backup in a separate restoration, followed by an operator-approved cutover.
+
+The public showcase is a static build served separately. It has searchable guides, a local installation Launchpad, and an illustrative walkthrough. It has no API connection to a visitor's daemon or enterprise service.

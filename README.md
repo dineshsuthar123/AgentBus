@@ -97,6 +97,14 @@ the connected VS Code extension can open that daemon's Studio securely.
 [Studio launch and security](docs/product/studio.md) describes ownership,
 development setup and the remaining workflow limitations.
 
+## Enterprise developer preview
+
+The separate enterprise service adds a tenant-scoped agent registry, policy
+and approvals, MCP enforcement, a durable worker preview, and verified action
+receipts. Enterprise Studio and the public showcase have separate entry points.
+Run the local stack and review its qualification scope in the
+[enterprise developer guide](docs/enterprise/README.md).
+
 ## Why Syndra
 
 - Durable SQLite-backed task graphs can resume without rerunning terminal

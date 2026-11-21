@@ -1,8 +1,9 @@
 {{- define "syndra.studioNginx" -}}
 pid /tmp/nginx.pid;
 error_log /dev/stderr warn;
-events { worker_connections 512; }
+events { worker_connections 2048; }
 http {
+  limit_conn_zone $server_addr zone=enterprise_backend:1m;
   include /etc/nginx/mime.types;
   default_type application/octet-stream;
   client_body_temp_path /tmp/client-body;
@@ -30,11 +31,20 @@ http {
         try_files $uri $uri/ /enterprise/index.html;
     }
     location ~ ^/(v1/|scim/v2/|mcp(?:/|$)|[.]well-known/oauth-protected-resource/v1/mcp/|docs$|openapi[.]json$) {
+      limit_conn enterprise_backend 128;
+      limit_conn_status 429;
+      error_page 429 = @enterprise_overloaded;
       proxy_pass http://{{ include "syndra.name" . }}-api:8080;
       proxy_http_version 1.1;
       proxy_set_header Connection "";
       proxy_buffering off;
       proxy_read_timeout 65s;
+    }
+    location @enterprise_overloaded {
+        default_type application/json;
+        add_header Retry-After 1 always;
+        add_header Cache-Control no-store always;
+        return 429 '{"jsonrpc":"2.0","id":null,"error":{"code":1004,"message":"Enterprise ingress is at capacity"},"detail":"Enterprise ingress is at capacity"}';
     }
     location / { return 404; }
   }

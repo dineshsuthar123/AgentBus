@@ -24,17 +24,22 @@ try {
     if (new URL(request.url()).origin !== origin) external.push(new URL(request.url()).origin);
   });
   async function check(state) {
+    await page.evaluate(async () => {
+      await globalThis.document.fonts.ready;
+      await new Promise((resolve) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve)));
+    });
     await page.evaluate(axe);
     const findings = await page.evaluate(async () => globalThis.axe.run(globalThis.document, {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
     }));
     const overflow = await page.evaluate(() => globalThis.document.documentElement.scrollWidth > globalThis.innerWidth + 1);
-    states.push({ state, overflow, violations: findings.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })) });
+    states.push({ state, overflow, violations: findings.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => ({ selector: node.target, details: node.any.map((item) => item.data) })) })) });
     await page.screenshot({ path: path.join(evidence, state + ".png"), fullPage: true });
   }
 
   const response = await page.goto(origin + "/enterprise/");
   if (!response?.ok() || !response.headers()["content-security-policy"]) throw new Error("Enterprise Studio CSP is missing.");
+  await page.getByRole("heading", { name: "Connect to your organization" }).waitFor();
   await check("sign-in");
   await page.getByLabel("Access token").fill(token);
   await page.getByRole("button", { name: "Connect" }).click();
