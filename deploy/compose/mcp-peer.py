@@ -1,0 +1,45 @@
+"""Disposable read-only MCP peer used by the local Compose gateway profile."""
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "2026-07-28"
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 8192 or self.path != "/mcp":
+                raise ValueError
+            request = json.loads(self.rfile.read(length))
+            method = request["method"]
+            params = request["params"]
+            if not (
+                request["jsonrpc"] == "2.0"
+                and self.headers.get("MCP-Protocol-Version") == VERSION
+                and self.headers.get("Mcp-Method") == method == "tools/call"
+                and self.headers.get("Mcp-Name") == params["name"] == "read_status"
+                and params.get("arguments") == {}
+            ):
+                raise ValueError
+            result = {
+                "content": [{"type": "text", "text": "The disposable MCP peer is ready."}],
+                "structuredContent": {"status": "ready"},
+            }
+            body = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode()
+        except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+            self.send_error(400)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", 8090), Fixture).serve_forever()

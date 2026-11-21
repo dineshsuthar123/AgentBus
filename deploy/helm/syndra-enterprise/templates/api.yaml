@@ -26,6 +26,7 @@ spec:
         {{- include "syndra.podSecurity" . | nindent 8 }}
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001
       containers:
         - name: api
           image: {{ required "api.image must specify an enterprise service image" .Values.api.image | quote }}

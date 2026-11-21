@@ -66,6 +66,7 @@ services:
       retries: 20
     networks: [data, proxy, integrations]
     stop_grace_period: 25s
+    restart: unless-stopped
 
   worker:
     <<: *service
@@ -78,6 +79,7 @@ services:
         condition: service_completed_successfully
     networks: [data]
     stop_grace_period: 25s
+    restart: unless-stopped
 
   studio:
     image: syndra-enterprise-studio:local

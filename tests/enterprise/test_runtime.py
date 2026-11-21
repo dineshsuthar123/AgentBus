@@ -1,0 +1,202 @@
+"""Real PostgreSQL and API tests against an explicitly disposable database."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+import pytest
+
+psycopg = pytest.importorskip("psycopg")
+pytest.importorskip("psycopg_pool")
+pytest.importorskip("jwt")
+from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
+
+from agentbus.enterprise.__main__ import bootstrap
+from agentbus.enterprise.app import create_app
+from agentbus.enterprise.config import Settings
+from agentbus.enterprise.db import migrate
+from agentbus.enterprise.runtime.models import digest
+from agentbus.enterprise.runtime.store import RuntimeStore
+
+
+@dataclass(frozen=True)
+class RuntimeFixture:
+    client: TestClient
+    create_tenant: object
+    dsn: str = field(repr=False)
+
+
+@pytest.fixture(scope="module")
+def enterprise_runtime():
+    admin_dsn = os.getenv("SYNDRA_ENTERPRISE_TEST_ADMIN_DSN")
+    service_dsn = os.getenv("SYNDRA_ENTERPRISE_TEST_DSN")
+    if not admin_dsn or not service_dsn:
+        pytest.skip("Set SYNDRA_ENTERPRISE_TEST_{ADMIN_DSN,DSN} to an isolated PostgreSQL database.")
+    migrate(admin_dsn)
+
+    def create_tenant():
+        tenant = f"runtime-{uuid4().hex}"
+        with psycopg.connect(admin_dsn, row_factory=dict_row, autocommit=True) as conn:
+            result = bootstrap(conn, tenant, "Runtime integration tenant", "owner", 3600)
+        return tenant, {"Authorization": f"Bearer {result['credential']['token']}"}
+
+    with TestClient(create_app(Settings(service_dsn, preview=True))) as client:
+        yield RuntimeFixture(client, create_tenant, service_dsn)
+
+
+def request_payload(key: str, *, document=None, priority=0, attempts=3):
+    document = {"shipment": "pune", "invoice": 1e20, "amount": 42.50, "approved": True} if document is None else document
+    return {
+        "kind": "digest.verify.v1",
+        "payload": {"document": document, "expected_sha256": digest(document)},
+        "idempotency_key": key,
+        "priority": priority,
+        "max_attempts": attempts,
+    }
+
+
+def submit(client, headers, key, **fields):
+    response = client.post("/v1/runtime/jobs", json=request_payload(key, **fields), headers=headers)
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+@contextmanager
+def worker_process(dsn, tenant, *, mode=None):
+    env = {
+        **os.environ,
+        "SYNDRA_ENTERPRISE_DSN": dsn,
+        "SYNDRA_ENTERPRISE_WORKER_TENANTS": tenant,
+    }
+    if mode == "claim_then_interrupt":
+        program = [
+            "-c",
+            "import os; from agentbus.enterprise.db import Database; "
+            "from agentbus.enterprise.runtime.store import RuntimeStore; "
+            "db=Database(os.environ['SYNDRA_ENTERPRISE_DSN']); db.open(); "
+            "assert RuntimeStore(db).claim(os.environ['SYNDRA_ENTERPRISE_WORKER_TENANTS'], 'interrupted-worker', 1); "
+            "os._exit(7)",
+        ]
+    else:
+        program = ["-m", "agentbus.enterprise.runtime.worker"]
+    with subprocess.Popen([sys.executable, *program], env=env) as process:
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(timeout=10)
+
+
+def wait_for_terminal(client, headers, job_id, timeout=12):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        response = client.get(f"/v1/runtime/jobs/{job_id}", headers=headers)
+        assert response.status_code == 200, response.text
+        row = response.json()
+        if row["status"] not in {"queued", "running"}:
+            return row
+        time.sleep(0.1)
+    pytest.fail("runtime job failed to reach a terminal state in time")
+
+
+def test_runtime_worker_process_recovery_and_tenant_isolation(enterprise_runtime):
+    client, create_tenant, dsn = enterprise_runtime.client, enterprise_runtime.create_tenant, enterprise_runtime.dsn
+    tenant, owner = create_tenant()
+    _, foreign = create_tenant()
+    capabilities = client.get("/v1/runtime/capabilities", headers=owner)
+    assert capabilities.status_code == 200
+    assert capabilities.json()["hosted_execution_available"] is False
+
+    job = submit(client, owner, "digest-retry-key")
+    assert client.get(f"/v1/runtime/jobs/{job['id']}", headers=foreign).status_code == 404
+    assert client.post(f"/v1/runtime/jobs/{job['id']}/cancel", headers=foreign).status_code == 404
+    assert client.get("/v1/runtime/jobs", headers=foreign).json() == {"items": []}
+
+    with worker_process(dsn, tenant, mode="claim_then_interrupt") as interrupted:
+        assert interrupted.wait(timeout=10) == 7
+    with worker_process(dsn, tenant):
+        outcome = wait_for_terminal(client, owner, job["id"])
+    assert outcome["status"] == "succeeded"
+    assert outcome["result"]["match"] is True
+    assert [row["status"] for row in outcome["attempts"]] == ["retry", "succeeded"]
+    assert [row["fence"] for row in outcome["attempts"]] == [1, 2]
+    assert outcome["attempts"][0]["error_code"] == "WORKER_LEASE_EXPIRED"
+    assert "payload" not in outcome
+
+
+def test_runtime_queue_concurrency_pause_and_priority(enterprise_runtime):
+    client, create_tenant = enterprise_runtime.client, enterprise_runtime.create_tenant
+    tenant, owner = create_tenant()
+    settings = {"paused": False, "max_queued": 2, "max_running": 1}
+    assert client.put("/v1/runtime/settings", json=settings, headers=owner).status_code == 200
+
+    def enqueue(_):
+        return client.post("/v1/runtime/jobs", json=request_payload("concurrent-key"), headers=owner)
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        responses = list(workers.map(enqueue, range(8)))
+    assert {response.status_code for response in responses} == {202}
+    low_id, = {response.json()["id"] for response in responses}
+
+    changed = client.post(
+        "/v1/runtime/jobs", json=request_payload("concurrent-key", document={}), headers=owner
+    )
+    assert changed.status_code == 409
+    assert changed.json()["detail"] == "JOB_IDEMPOTENCY_CONFLICT"
+    high = submit(client, owner, "priority-key", priority=100)
+    overflow = client.post("/v1/runtime/jobs", json=request_payload("overflow-key"), headers=owner)
+    assert overflow.status_code == 429
+
+    store = RuntimeStore(client.app.state.db)
+    claim = store.claim(tenant, "test-worker-1", 10)
+    assert claim is not None and claim.job_id == high["id"]
+    assert store.claim(tenant, "test-worker-2", 10) is None
+    assert store.heartbeat(claim, 10)
+
+    cancelled = client.post(f"/v1/runtime/jobs/{claim.job_id}/cancel", headers=owner)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["cancel_requested"] is True
+    assert not store.heartbeat(claim, 10)
+    assert store.finish(claim)
+    assert client.get(f"/v1/runtime/jobs/{claim.job_id}", headers=owner).json()["status"] == "cancelled"
+
+    settings["paused"] = True
+    assert client.put("/v1/runtime/settings", json=settings, headers=owner).status_code == 200
+    assert store.claim(tenant, "test-worker-3", 10) is None
+    duplicate = enqueue(0)
+    assert duplicate.status_code == 202 and duplicate.json()["id"] == low_id
+    paused = client.post("/v1/runtime/jobs", json=request_payload("paused-key-1"), headers=owner)
+    assert paused.status_code == 409 and paused.json()["detail"] == "RUNTIME_PAUSED"
+
+
+def test_runtime_uncertain_effect_is_never_replayed(enterprise_runtime):
+    client, create_tenant = enterprise_runtime.client, enterprise_runtime.create_tenant
+    tenant, owner = create_tenant()
+    job = submit(client, owner, "uncertain-job-key")
+    store = RuntimeStore(client.app.state.db)
+    claim = store.claim(tenant, "test-worker-1", 1)
+    assert claim is not None and claim.job_id == job["id"]
+    assert store.mark_effect_started(claim)
+    assert not store.mark_effect_started(claim)
+    time.sleep(1.15)
+    assert store.claim(tenant, "test-worker-2", 1) is None
+    assert not store.finish(claim, observed=True)
+    assert not store.heartbeat(claim, 1)
+    assert not store.mark_effect_started(claim)
+    assert store.claim(tenant, "test-worker-3", 1) is None
+    result = client.get(f"/v1/runtime/jobs/{job['id']}", headers=owner).json()
+    assert result["status"] == "uncertain"
+    assert [row["status"] for row in result["attempts"]] == ["uncertain"]
+
+    with client.app.state.db.transaction(tenant) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("UPDATE runtime_attempts SET status = 'succeeded' WHERE job_id = %s", (job["id"],))

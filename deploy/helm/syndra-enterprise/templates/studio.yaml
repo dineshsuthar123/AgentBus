@@ -33,6 +33,7 @@ spec:
         {{- include "syndra.podSecurity" . | nindent 8 }}
         runAsUser: 101
         runAsGroup: 101
+        fsGroup: 101
       containers:
         - name: studio
           image: {{ required "studio.image must specify an enterprise Studio image" .Values.studio.image | quote }}
