@@ -80,11 +80,12 @@ def main():
     args = parser.parse_args()
     if not 10 <= args.seconds <= 3600 or not 0.5 <= args.rate <= 20:
         parser.error("Select a duration of 10–3600 seconds and a rate of 0.5–20 requests per second")
+    source = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT, text=True).strip()
     owner = ControlPlaneClient(ORIGIN, bootstrap("preview-alpha", "alpha-owner"))
     agent = owner.register_agent("Sustained gateway qualification", capabilities=["tools/call"])
     credential = owner.issue_agent_credential(agent["id"])["token"]
     evidence = asyncio.run(steady(credential, args.seconds, args.rate))
-    evidence["source_commit"] = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT, text=True).strip()
+    evidence["source_commit"] = source
     args.output.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(evidence, indent=2, sort_keys=True))
 

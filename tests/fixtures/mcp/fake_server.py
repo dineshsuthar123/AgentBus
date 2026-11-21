@@ -19,6 +19,7 @@ def main() -> int:
             "normal",
             "oversized",
             "malformed",
+            "malformed-initialize",
             "hang",
             "unsupported",
             "boolean-id",
@@ -48,6 +49,12 @@ def main() -> int:
         time.sleep(30)
         return 0
 
+    if args.mode == "malformed":
+        sys.stdout.write("not-json\n")
+        sys.stdout.flush()
+        time.sleep(30)
+        return 0
+
     for raw in sys.stdin:
         message = json.loads(raw)
         if "id" not in message:
@@ -61,7 +68,7 @@ def main() -> int:
             sys.stderr.flush()
             return 19
         if method == "initialize":
-            if args.mode == "malformed":
+            if args.mode == "malformed-initialize":
                 sys.stdout.write("not-json\n")
                 sys.stdout.flush()
                 time.sleep(30)

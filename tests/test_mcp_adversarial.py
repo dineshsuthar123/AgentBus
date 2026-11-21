@@ -144,7 +144,7 @@ def assert_process_exits(pid: int, *, timeout_seconds: float = 3.0) -> None:
     ("mode", "error_type"),
     (
         ("hang", McpRequestTimeout),
-        ("malformed", McpProtocolError),
+        ("malformed-initialize", McpProtocolError),
         ("unsupported", McpUnsupportedProtocolVersion),
         ("boolean-id", McpProtocolError),
         ("wrong-id", McpProtocolError),
