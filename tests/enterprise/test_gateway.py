@@ -19,7 +19,7 @@ uvicorn = pytest.importorskip("uvicorn")
 pytest.importorskip("opentelemetry")
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from agentbus.enterprise.gateway import Connector, GatewayAction, GatewayIdentity, create_gateway_router
 from agentbus.enterprise.gateway.wire import META_CAPABILITIES, META_VERSION, VERSION
@@ -335,3 +335,36 @@ def test_official_mcp_sdk_across_independent_network_peers(json_response: bool):
         with serve(app) as gateway:
             anyio.run(use_official_client, gateway)
     assert effects == ["verified transport"]
+
+
+def test_upstream_connection_reuse_excludes_response_cookies():
+    upstream = FastAPI()
+    connections = []
+
+    @upstream.post("/mcp")
+    async def answer(request: Request):
+        body = await request.json()
+        connections.append((request.client.port, request.headers.get("cookie")))
+        return JSONResponse(
+            {
+                "jsonrpc": "2.0", "id": body["id"],
+                "result": {"resultType": "complete", "content": [{"type": "text", "text": "ready"}]},
+            },
+            headers={"Set-Cookie": "fixture=ignored; Path=/"},
+        )
+
+    with serve(upstream) as origin:
+        app = FastAPI()
+        app.include_router(create_gateway_router(Authority(), (
+            Connector(
+                tenant="team", name="pool", endpoint=origin + "/mcp", revision="1",
+                allow_private=True, allow_development_http=True,
+                tools=({"name": "status", "risk": "read_only", "revision": "1"},),
+            ),
+        )))
+        with serve(app) as gateway:
+            sdk = GatewayClient(gateway + "/v1/mcp/pool", "team-agent")
+            assert sdk.call_tool("status", {})["content"][0]["text"] == "ready"
+            assert sdk.call_tool("status", {})["content"][0]["text"] == "ready"
+    assert len(connections) == 2 and connections[0][0] == connections[1][0]
+    assert all(cookie is None for _, cookie in connections)

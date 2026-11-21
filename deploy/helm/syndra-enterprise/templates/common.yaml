@@ -16,3 +16,17 @@ data:
   SYNDRA_ENTERPRISE_OIDC_ISSUER: {{ required "oidc.issuer is required outside developer preview" .Values.oidc.issuer | quote }}
   SYNDRA_ENTERPRISE_OIDC_AUDIENCE: {{ required "oidc.audience is required outside developer preview" .Values.oidc.audience | quote }}
   SYNDRA_ENTERPRISE_OIDC_JWKS_URL: {{ required "oidc.jwksUrl is required outside developer preview" .Values.oidc.jwksUrl | quote }}
+  {{- with .Values.oidc.browser }}
+  {{- if .enabled }}
+  SYNDRA_ENTERPRISE_BROWSER_ORIGIN: {{ required "oidc.browser.origin is required" .origin | quote }}
+  SYNDRA_ENTERPRISE_BROWSER_CLIENT_ID: {{ required "oidc.browser.clientId is required" .clientId | quote }}
+  SYNDRA_ENTERPRISE_BROWSER_AUTHORIZATION_URL: {{ required "oidc.browser.authorizationUrl is required" .authorizationUrl | quote }}
+  SYNDRA_ENTERPRISE_BROWSER_TOKEN_URL: {{ required "oidc.browser.tokenUrl is required" .tokenUrl | quote }}
+  {{- if .keycloakIdpHint }}
+  SYNDRA_ENTERPRISE_BROWSER_KEYCLOAK_IDP_HINT: {{ .keycloakIdpHint | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- with .Values.mcp.publicBaseUrl }}
+  SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL: {{ . | quote }}
+  {{- end }}

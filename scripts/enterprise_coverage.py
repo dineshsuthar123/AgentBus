@@ -1,0 +1,120 @@
+"""Generate implementation coverage from a Git revision and executed test reports."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE_BASELINE = "a6bf56ea14fe8343c5c9a3d0824161bfea0bb5bf"
+PREVIEW_BASELINE = "013330143a30e049d7fa6baba7bdf3fb3a72672a"
+SOURCE = "agentbus/enterprise/"
+TEST = "tests/enterprise/"
+UI = "studio/src/enterprise/"
+
+FEATURES = (
+    ("OIDC PKCE session and deprovisioning boundary", (SOURCE + "browser_identity.py", SOURCE + "migrations/004_browser_identity.sql",
+      UI + "EnterpriseStudio.tsx", TEST + "test_browser_identity.py"),
+     ("/v1/browser/login", "/v1/browser/callback", "/v1/browser/logout"),
+     ("test_browser_code_flow_binds_membership_and_revokes_on_deprovision",)),
+    ("SCIM Users, Groups and delegated workload credentials", (SOURCE + "scim.py", SOURCE + "scim_storage.py",
+      SOURCE + "migrations/005_scim_directory.sql", UI + "DirectoryAdmin.tsx", TEST + "test_scim.py"),
+     ("/scim/v2/Users", "/scim/v2/Groups", "/v1/directory/credentials"),
+     ("test_scim_user_filters_projection_versioning_and_delete", "test_scim_group_memberships_are_versioned_atomic_and_tenant_scoped",
+      "test_scim_delegated_credential_binding_and_revocation")),
+    ("Project and environment restrictions on agents and approvals", (SOURCE + "scopes.py", SOURCE + "actions.py",
+      SOURCE + "migrations/009_project_access.sql", UI + "Enforcement.tsx", TEST + "test_project_access.py"),
+     ("/v1/members/{principal_id}/resource-scope", "/v1/agents", "/v1/actions/{action_id}/approvals"),
+     ("test_project_access_filters_actions_and_invalidates_moved_approver",)),
+    ("Conditional dispatch budget and emergency lockdown", (SOURCE + "enforcement.py", SOURCE + "migrations/008_dispatch_budgets.sql",
+      UI + "Enforcement.tsx", TEST + "test_action_recovery.py"),
+     ("/v1/dispatch-budgets", "/v1/security/lockdown"),
+     ("test_lockdown_and_intersecting_dispatch_budgets",)),
+    ("Verified PostgreSQL recovery and uncertainty handling", (SOURCE + "actions.py", SOURCE + "reconciliation.py",
+      SOURCE + "runtime/worker.py", SOURCE + "migrations/007_action_recovery.sql", TEST + "test_action_recovery.py"),
+     ("/v1/actions/{action_id}/receipt", "/v1/actions/{action_id}/execute"),
+     ("test_worker_reconciles_committed_counter_after_observer_failure", "test_overdue_unobserved_dispatch_stays_uncertain")),
+    ("Legal holds and independently signed audit checkpoints", (SOURCE + "audit_retention.py", SOURCE + "audit_witness.py",
+      SOURCE + "migrations/006_audit_retention.sql", UI + "AuditAdministration.tsx", TEST + "test_retention.py"),
+     ("/v1/audit/holds", "/v1/audit/anchor-challenge", "/v1/audit/anchors", "/v1/audit/retention/sweep"),
+     ("test_external_process_witness_retains_append_history_and_rejects_a_conflict",
+      "test_retirement_honors_legal_holds_and_preserves_verifiable_audit_exports", "test_retention_and_hold_race_has_a_single_winner")),
+    ("Subscription expiry, dispatch metering and agent entitlements", (SOURCE + "billing.py",
+      SOURCE + "migrations/010_dispatch_entitlements.sql", UI + "Enforcement.tsx", TEST + "test_dispatch_entitlements.py"),
+     ("/v1/billing",), ("test_subscription_blocks_expired_trials_and_meters_winning_dispatch",)),
+    ("MCP HTTP conformance, gated calls and connection pooling", (SOURCE + "gateway/__init__.py", SOURCE + "gateway/upstream.py",
+      SOURCE + "gateway_binding.py", TEST + "test_gateway.py"),
+     (), ("test_official_mcp_sdk_across_independent_network_peers", "test_real_mcp_gate_and_postgres_actions",
+          "test_upstream_connection_reuse_excludes_response_cookies")),
+    ("Persistent queue leases, priority, cancellation and recovery", (SOURCE + "runtime/store.py",
+      SOURCE + "runtime/worker.py", TEST + "test_runtime.py"),
+     ("/v1/runtime/jobs", "/v1/runtime/jobs/{job_id}/cancel"),
+     ("test_runtime_worker_process_recovery_and_tenant_isolation", "test_runtime_queue_concurrency_pause_and_priority",
+      "test_runtime_uncertain_effect_is_never_replayed")),
+)
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(("git", *args), cwd=ROOT, encoding="utf-8").strip()
+
+
+def load_report(path: Path):
+    data = path.read_bytes()
+    tree = ElementTree.fromstring(data)
+    cases = []
+    for case in tree.iter("testcase"):
+        status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+        cases.append((case.attrib["name"], status))
+    summary = {status: sum(actual == status for _, actual in cases) for status in ("passed", "failure", "error", "skipped")}
+    return {"name": path.name, "sha256": hashlib.sha256(data).hexdigest(), "cases": summary}, cases
+
+
+def generate(commit: str, reports: list[Path], identity_reports: list[Path]) -> dict:
+    source = git("rev-parse", "--verify", f"{commit}^{{commit}}")
+    tracked = {}
+    for line in git("ls-tree", "-r", source).splitlines():
+        prefix, filename = line.split("\t", 1)
+        tracked[filename] = prefix.split()[-1]
+    contract = json.loads(git("show", f"{source}:protocol/syndra-enterprise-v1.openapi.json"))["paths"]
+    test_reports, cases = [], []
+    for report in reports:
+        summary, read = load_report(report)
+        test_reports.append(summary)
+        cases.extend(read)
+    coverage = []
+    for title, files, paths, tests in FEATURES:
+        evidence = {
+            expected: [[name, status] for name, status in cases if name == expected or name.startswith(expected + "[")]
+            for expected in tests
+        }
+        artifacts = {name: tracked.get(name) for name in files}
+        api = {path: sorted(contract.get(path, {})) for path in paths}
+        passed = all(all(status == "passed" for _, status in matches) and matches for matches in evidence.values())
+        state = "IMPLEMENTED_AND_TESTED" if passed and all(artifacts.values()) and all(api.values()) else "PARTIAL"
+        coverage.append({"scope": title, "status": state, "git_blobs": artifacts, "openapi_paths": api, "tests": evidence})
+    browser = [json.loads(path.read_text(encoding="utf-8-sig")) for path in identity_reports]
+    return {
+        "source_commit": source, "release_baseline": RELEASE_BASELINE, "previous_preview": PREVIEW_BASELINE,
+        "diff_against_release": git("diff", "--shortstat", RELEASE_BASELINE, source),
+        "diff_since_preview": git("diff", "--shortstat", PREVIEW_BASELINE, source),
+        "test_reports": test_reports, "browser_evidence": browser, "verified_scopes": coverage,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--commit", default="HEAD")
+    parser.add_argument("--junit", type=Path, action="append", required=True)
+    parser.add_argument("--identity-report", type=Path, action="append", default=[])
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    report = generate(args.commit, args.junit, args.identity_report)
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

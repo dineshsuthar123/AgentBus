@@ -32,6 +32,17 @@ oidc:
   issuer: ""
   audience: ""
   jwksUrl: ""
+  browser:
+    enabled: false
+    origin: ""
+    clientId: ""
+    authorizationUrl: ""
+    tokenUrl: ""
+    keycloakIdpHint: ""
+    existingSecret: ""
+    clientSecretKey: client-secret
+mcp:
+  publicBaseUrl: ""
 network:
   databaseCIDR: ""
   databasePort: 5432

@@ -7,6 +7,8 @@ VERSION = "2026-07-28"
 
 
 class Fixture(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *_):
         pass
 

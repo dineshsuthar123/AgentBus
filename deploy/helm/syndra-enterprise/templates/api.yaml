@@ -38,6 +38,12 @@ spec:
           env:
             - name: SYNDRA_ENTERPRISE_DSN
               {{- include "syndra.secret" (dict "name" .Values.api.existingSecret "key" .Values.api.dsnKey) | nindent 14 }}
+            {{- with .Values.oidc.browser }}
+            {{- if and .enabled .existingSecret }}
+            - name: SYNDRA_ENTERPRISE_BROWSER_CLIENT_SECRET
+              {{- include "syndra.secret" (dict "name" .existingSecret "key" .clientSecretKey) | nindent 14 }}
+            {{- end }}
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "syndra.name" . }}-config

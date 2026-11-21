@@ -6,12 +6,14 @@ import hashlib
 import re
 import time
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import anyio
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from jsonschema import Draft202012Validator
@@ -20,7 +22,7 @@ from opentelemetry.propagate import inject
 from starlette.requests import ClientDisconnect
 
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
-from .upstream import UpstreamError, call_upstream
+from .upstream import UpstreamError, call_upstream, connector_transport
 from .wire import (
     ACCEPT_TYPES,
     MAX_REQUEST_BYTES,
@@ -92,6 +94,7 @@ class _Route:
     connector: Connector
     semaphore: anyio.Semaphore = field(init=False)
     fingerprint: str = field(init=False)
+    transport: httpx.AsyncHTTPTransport | None = field(default=None, init=False)
     used: int = 0
     window_start: float = field(default_factory=time.monotonic)
     failures: int = 0
@@ -100,6 +103,11 @@ class _Route:
     def __post_init__(self) -> None:
         self.semaphore = anyio.Semaphore(self.connector.max_inflight)
         self.fingerprint = self.connector.fingerprint
+
+    def connection_pool(self) -> httpx.AsyncHTTPTransport:
+        if self.transport is None:
+            self.transport = connector_transport(self.connector.max_inflight)
+        return self.transport
 
     def account(self) -> None:
         now = time.monotonic()
@@ -311,7 +319,7 @@ async def _forward(
                         carrier: dict[str, str] = {}
                         inject(carrier)
                         result = await call_upstream(
-                            route.connector, entry, message.method, name, arguments, mirrored,
+                            route.connection_pool(), route.connector, entry, message.method, name, arguments, mirrored,
                             forwarded_key, carrier.get("traceparent", message.traceparent),
                         )
                 except UpstreamError as error:
@@ -359,8 +367,19 @@ def create_gateway_router(
     if max_inflight < 1:
         raise ValueError("MCP concurrency must be positive")
     base_url = public_base_url.rstrip("/") if public_base_url else None
-    router = APIRouter()
     routes = {(row.tenant, row.name): _Route(row) for row in connectors}
+
+    @asynccontextmanager
+    async def lifespan(_):
+        try:
+            yield
+        finally:
+            for reviewed in routes.values():
+                if reviewed.transport is not None:
+                    await reviewed.transport.aclose()
+                    reviewed.transport = None
+
+    router = APIRouter(lifespan=lifespan)
     global_slots = anyio.Semaphore(max_inflight)
 
     @router.get("/.well-known/oauth-protected-resource/v1/mcp/{connector_name}", include_in_schema=False)

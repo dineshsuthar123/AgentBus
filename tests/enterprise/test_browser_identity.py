@@ -47,7 +47,7 @@ def test_browser_https_settings_require_explicit_trusted_profile():
             BrowserSettings(**{**options, field: value})
 
 
-def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants):
+def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants, tmp_path):
     (alpha, beta), base = tenants
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public_jwk = {**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key())), "kid": "browser-fixture"}
@@ -76,11 +76,17 @@ def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants):
 
     origin = "https://studio.example.test"
     flows: dict[str, dict] = {}
+    catalog = tmp_path / "connectors.json"
+    catalog.write_text(json.dumps([{
+        "tenant": alpha["tenant_id"], "name": "preview-peer", "revision": "1",
+        "endpoint": "http://127.0.0.1:8090/mcp", "allow_private": True, "allow_development_http": True,
+        "tools": [{"name": "read", "risk": "read_only", "revision": "1"}],
+    }]), encoding="utf-8")
     with network_app(identity) as issuer:
         signed_issuer = issuer
         configuration = replace(
             base, oidc_issuer=issuer, oidc_audience="api", oidc_jwks_url=issuer + "/jwks",
-            browser_origin=origin, browser_client_id="fixture-studio",
+            mcp_connectors=str(catalog), browser_origin=origin, browser_client_id="fixture-studio",
             browser_authorization_url=issuer + "/auth", browser_token_url=issuer + "/token",
         )
         app = create_app(configuration)

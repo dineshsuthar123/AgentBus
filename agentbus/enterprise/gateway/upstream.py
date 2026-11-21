@@ -155,7 +155,15 @@ def _response_envelope(document: Any, request_id: str) -> dict[str, Any]:
     return document
 
 
+def connector_transport(concurrency: int) -> httpx.AsyncHTTPTransport:
+    return httpx.AsyncHTTPTransport(
+        trust_env=False, retries=0,
+        limits=httpx.Limits(max_connections=concurrency, max_keepalive_connections=min(concurrency, 8), keepalive_expiry=10),
+    )
+
+
 async def call_upstream(
+    transport: httpx.AsyncHTTPTransport,
     connector: Connector,
     entry: Tool | Resource | Prompt,
     method: str,
@@ -193,16 +201,16 @@ async def call_upstream(
         credential = connector.credential()
         if credential is not None:
             headers["authorization"] = "Bearer " + credential.get_secret_value()
+        outgoing = httpx.Request("POST", connector.endpoint, content=json_bytes(outbound), headers=headers)
+        # The transport pools sockets only. Every request has independently constructed credentials and headers.
         with anyio.fail_after(connector.timeout_seconds):
-            async with httpx.AsyncClient(
-                trust_env=False, follow_redirects=False, timeout=connector.timeout_seconds
-            ) as client:
-                async with client.stream(
-                    "POST", connector.endpoint, content=json_bytes(outbound), headers=headers
-                ) as response:
-                    document = await _read_response(
-                        response, maximum=connector.max_response_bytes, request_id=request_id
-                    )
+            response = await transport.handle_async_request(outgoing)
+            response.request = outgoing
+            try:
+                document = await _read_response(response, maximum=connector.max_response_bytes, request_id=request_id)
+            finally:
+                with anyio.CancelScope(shield=True):
+                    await response.aclose()
         return _validate_result(document["result"], entry)
     except (TimeoutError, httpx.HTTPError, RecursionError, ValueError, UnicodeError) as error:
         raise UpstreamError("Upstream exchange could not be validated") from error

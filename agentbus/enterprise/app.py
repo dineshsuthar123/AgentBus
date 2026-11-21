@@ -594,6 +594,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         app.include_router(create_gateway_router(
             ControlPlaneGateway(auth, actions), connectors,
-            public_base_url=settings.mcp_public_base_url, oauth_issuer=settings.oidc_issuer,
+            public_base_url=settings.mcp_public_base_url,
+            oauth_issuer=settings.oidc_issuer if settings.mcp_public_base_url else None,
         ))
     return app
