@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from fastapi import HTTPException
+
 from .audit import digest_json, verify_events
 
 MAPPING_VERSION = "2026-11-21.1"
@@ -23,7 +25,24 @@ MAPPINGS = (
 def load_audit_page(conn, organization: dict, after: int, limit: int) -> dict:
     tenant = organization["id"]
     head = organization["audit_sequence"]
-    cursor = conn.execute("SELECT digest FROM audit_events WHERE sequence = %s", (after,)).fetchone() if after else None
+    requested_after = after
+    retention = conn.execute(
+        """
+        SELECT s.retired_through,s.retired_digest,a.receipt FROM audit_retention_state s
+        LEFT JOIN audit_retirement_batches b ON b.tenant_id = s.tenant_id AND b.last_sequence = s.retired_through
+        LEFT JOIN audit_anchors a ON (a.tenant_id,a.sequence,a.witness_id) = (b.tenant_id,b.last_sequence,b.witness_id)
+        WHERE s.tenant_id = %s
+        """,
+        (tenant,),
+    ).fetchone()
+    floor = retention["retired_through"] if retention else 0
+    if 0 < after < floor:
+        raise HTTPException(410, {"message": "Audit cursor has been retired", "retired_through": floor})
+    after = max(after, floor)
+    if after == floor and floor:
+        cursor = {"digest": retention["retired_digest"]}
+    else:
+        cursor = conn.execute("SELECT digest FROM audit_events WHERE sequence = %s", (after,)).fetchone() if after else None
     previous_digest = cursor["digest"] if cursor else ""
     events = conn.execute(
         "SELECT * FROM audit_events WHERE sequence > %s ORDER BY sequence LIMIT %s",
@@ -33,10 +52,17 @@ def load_audit_page(conn, organization: dict, after: int, limit: int) -> dict:
     complete = len(events) == expected_length
     if complete and after + expected_length == head:
         complete = (events[-1]["digest"] if events else previous_digest) == organization["audit_digest"]
+    anchored_boundary = not floor or (
+        retention["receipt"] is not None and retention["receipt"].get("tenant_id") == tenant
+        and retention["receipt"].get("sequence") == floor
+        and retention["receipt"].get("digest") == retention["retired_digest"]
+    )
     return {
-        "version": 1, "tenant_id": tenant, "after": after, "previous_digest": previous_digest,
+        "version": 1, "tenant_id": tenant, "after": after, "requested_after": requested_after,
+        "retired_through": floor, "retention_anchor": retention["receipt"] if floor else None,
+        "previous_digest": previous_digest,
         "head_sequence": head, "head_digest": organization["audit_digest"], "events": events,
-        "integrity_valid": complete and (after == 0 or cursor is not None)
+        "integrity_valid": complete and anchored_boundary and (after == 0 or cursor is not None)
             and verify_events(events, after=after, previous_digest=previous_digest),
     }
 
@@ -57,7 +83,8 @@ def compliance_package(page: dict) -> dict:
     payload = {
         "version": 1, "mapping_version": MAPPING_VERSION, "items": items,
         "audit_cursor": {key: page[key] for key in (
-            "tenant_id", "after", "head_sequence", "head_digest", "previous_digest", "integrity_valid",
+            "tenant_id", "after", "requested_after", "retired_through", "retention_anchor",
+            "head_sequence", "head_digest", "previous_digest", "integrity_valid",
         )},
     }
     return {"package": payload, "sha256": digest_json(payload), "integrity": "content-digest-v1"}
