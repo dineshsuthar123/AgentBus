@@ -148,7 +148,7 @@ function Console({ session, expire, themeControl, onDisconnect }: {
     setSelectedAction(action);
     setView(next);
     window.location.hash = next;
-    dialog.current?.close();
+    if (dialog.current?.open) dialog.current.close();
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
 

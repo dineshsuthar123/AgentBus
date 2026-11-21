@@ -16,7 +16,7 @@ function reply(body: unknown, status = 200) {
 }
 async function signIn(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Access token"), "dev-token");
-  await user.click(screen.getByRole("button", { name: "Connect", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
 }
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,7 +74,7 @@ describe("enterprise session", () => {
     expect(review.getByLabelText("Arguments")).toHaveTextContent("expected_revision");
     await user.type(review.getByLabelText("Decision reason"), "Reviewed revision 4");
     await user.click(review.getByLabelText(/I reviewed the exact operation/));
-    await user.click(review.getByRole("button", { name: "Approve", exact: true }));
+    await user.click(review.getByRole("button", { name: "Approve" }));
     expect(await review.findByRole("alert")).toHaveTextContent("This action is stale.");
     expect(screen.queryByText("Approval recorded.")).not.toBeInTheDocument();
   });
