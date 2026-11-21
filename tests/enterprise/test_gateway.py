@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -368,3 +369,29 @@ def test_upstream_connection_reuse_excludes_response_cookies():
             assert sdk.call_tool("status", {})["content"][0]["text"] == "ready"
     assert len(connections) == 2 and connections[0][0] == connections[1][0]
     assert all(cookie is None for _, cookie in connections)
+
+
+@pytest.mark.parametrize(("mode", "negotiated"), [("auto", VERSION), ("legacy", "2025-11-25")])
+def test_official_mcp_stdio_negotiates_and_calls_the_guarded_gateway(network, mode, negotiated):
+    mcp = pytest.importorskip("mcp")
+    import anyio
+    from mcp.client.stdio import StdioServerParameters
+
+    endpoint, authority, calls = network
+
+    async def request_tool():
+        server = StdioServerParameters(
+            command=sys.executable, args=["-m", "agentbus.enterprise.gateway.stdio"],
+            env={"SYNDRA_GATEWAY_URL": endpoint, "SYNDRA_GATEWAY_TOKEN": "team-agent"},
+        )
+        async with mcp.Client(server, mode=mode, read_timeout_seconds=10) as client:
+            assert client.protocol_version == negotiated
+            tools = await client.list_tools()
+            assert "echo" in {tool.name for tool in tools.tools}
+            assert "denied" not in {tool.name for tool in tools.tools}
+            result = await client.call_tool("echo", {"value": "verified stdio route"})
+            assert result.content[0].text == "verified stdio route"
+
+    anyio.run(request_tool)
+    assert calls == [("echo", "Bearer fixture-upstream")]
+    assert any(row["state"] == "UNVERIFIABLE" for row in authority.actions.values())

@@ -13,7 +13,7 @@ from .auth import IDENTIFIER_PATTERN, Principal, validate_current
 from .billing import meter_dispatch
 from .enforcement import reserve_dispatch_budget
 from .models import ActionInput, ApprovalInput, CounterInput, Outcome
-from .observations import OBSERVATION_OPERATIONS, GitExpectation, HttpExpectation, Target, observe
+from .observations import OBSERVATION_INPUTS, OBSERVATION_OPERATIONS, Target, observe
 from .policy import DeterministicPolicy, PolicyProvider, load_policy
 from .scopes import check_agent_scope
 from .reconciliation import complete_dispatch, counter_evidence, due_action, record_dispatch
@@ -63,7 +63,10 @@ def _fingerprint(
         "agent_revision": agent_revision, "policy_version": version,
     }
     if target is not None:
-        fields["observer_digest"] = digest_json(target.model_dump())
+        profile = target.model_dump()
+        if target.repair is None:
+            profile.pop("repair")
+        fields["observer_digest"] = digest_json(profile)
     return digest_json(fields)
 
 
@@ -418,7 +421,7 @@ class ActionService:
         target = self._observer(principal.tenant_id, operation, action["resource"])
         if target is None:
             raise HTTPException(404, "Observation target is unavailable")
-        expected = GitExpectation if target.kind == "git" else HttpExpectation
+        expected = OBSERVATION_INPUTS[target.kind]
         try:
             args = expected.model_validate(action["arguments"])
         except ValueError:

@@ -1,4 +1,4 @@
-"""Operator-registered reference observers for owned Git and HTTP resources."""
+"""Operator-registered reference observers for Git, HTTP and connected repair."""
 
 from __future__ import annotations
 
@@ -13,12 +13,19 @@ from typing import Annotated, Literal
 import httpx
 from pydantic import Field, model_validator
 
+from agentbus.repair.live.contracts import ConnectionManifest, OperationId
+from agentbus.repair.live.transport import ApplicationConnector, ConnectorError
+
 from .audit import digest_json
 from .db import TENANT_PATTERN
 from .gateway.catalog import Connector
 from .models import Identifier, Input, Outcome
 
-OBSERVATION_OPERATIONS = {"git.ref.verify": "git", "http.document.verify": "http"}
+OBSERVATION_OPERATIONS = {
+    "git.ref.verify": "git",
+    "http.document.verify": "http",
+    "repair.access.verify": "repair",
+}
 GitOid = Annotated[str, Field(pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")]
 
 
@@ -33,11 +40,19 @@ class HttpExpectation(Input):
     sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class RepairExpectation(Input):
+    operation_id: OperationId
+
+
+OBSERVATION_INPUTS = {"git": GitExpectation, "http": HttpExpectation, "repair": RepairExpectation}
+
+
 class Target(Input):
     tenant: Annotated[str, Field(pattern=f"^{TENANT_PATTERN}$")]
     name: Identifier
-    kind: Literal["git", "http"]
-    location: Annotated[str, Field(min_length=1, max_length=2000)]
+    kind: Literal["git", "http", "repair"]
+    location: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+    repair: ConnectionManifest | None = None
     revision: Identifier = "1"
     credential_env: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{0,127}$")] | None = None
     allow_private: bool = False
@@ -45,6 +60,13 @@ class Target(Input):
 
     @model_validator(mode="after")
     def check_destination(self):
+        if self.kind == "repair":
+            if (not self.repair or self.location or self.credential_env or self.allow_private or self.development_http
+                    or set(self.repair.permissions) != {"read", "verify"} or self.repair.stripe is not None):
+                raise ValueError("Repair observers require a read-and-verify correction manifest")
+            return self
+        if not self.location or self.repair is not None:
+            raise ValueError("Git and HTTP observers require an operator-managed location")
         if self.kind == "git":
             path = Path(self.location)
             if not path.is_absolute() or not path.is_dir() or self.credential_env:
@@ -72,16 +94,38 @@ def load_observers(path: str | None, *, preview: bool) -> dict[tuple[str, str, s
     for record in rows:
         target = Target.model_validate(record)
         key = (target.tenant, target.kind, target.name)
-        if key in targets or (target.development_http and not preview):
+        local_repair = target.repair is not None and target.repair.transport == "disposable_loopback"
+        if key in targets or ((target.development_http or local_repair) and not preview):
             raise ValueError("Duplicate or unavailable observation target")
         targets[key] = target
     return targets
 
 
-def observe(target: Target, args: GitExpectation | HttpExpectation) -> tuple[Outcome, dict]:
+def observe(target: Target, args: GitExpectation | HttpExpectation | RepairExpectation) -> tuple[Outcome, dict]:
     if isinstance(args, GitExpectation):
         return _observe_git(target, args)
-    return _observe_http(target, args)
+    if isinstance(args, HttpExpectation):
+        return _observe_http(target, args)
+    return _observe_repair(target, args)
+
+
+def _observe_repair(target: Target, args: RepairExpectation) -> tuple[Outcome, dict]:
+    source = "repair.normal_authorization"
+    try:
+        connection = ApplicationConnector(target.repair)
+        capabilities = connection.capabilities()
+        if not capabilities.normal_access_verification or set(capabilities.permissions) != {"read", "verify"}:
+            return "UNCERTAIN", {"source": source, "reason": "verification capabilities unavailable"}
+        proof = connection.verify(args.operation_id)
+        if proof.operation_id != args.operation_id:
+            return "UNCERTAIN", {"source": source, "reason": "observation does not match the requested operation"}
+    except ConnectorError:
+        return "UNCERTAIN", {"source": source, "reason": "application access could not be observed"}
+    states = {"passed": "VERIFIED_SUCCESS", "failed": "VERIFIED_FAILURE", "superseded": "CONFLICT", "pending": "UNCERTAIN"}
+    return states[proof.status], {
+        "source": source, "operation_id": proof.operation_id, "status": proof.status,
+        "revision": proof.revision, "allowed": proof.allowed, "application_observed_at": proof.observed_at.isoformat(),
+    }
 
 
 def _observe_git(target: Target, args: GitExpectation) -> tuple[Outcome, dict]:
