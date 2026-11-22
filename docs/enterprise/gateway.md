@@ -4,11 +4,20 @@ The gateway serves `POST /v1/mcp/{connector}` through the enterprise service. It
 
 ## Wire contract
 
-The gateway speaks MCP `2026-07-28` over Streamable HTTP. It implements `server/discover`, `ping`, reviewed catalog lists, `tools/call`, `resources/read`, and `prompts/get`. It validates the declared version, method and name against the request body and binds reviewed `Mcp-Param-*` fields to the corresponding arguments. Clients send the standard per-request metadata and both JSON and SSE in `Accept`. The gateway accepts bounded JSON or request-scoped SSE from the upstream and returns a validated JSON-RPC reply. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+The gateway speaks MCP `2026-07-28` over Streamable HTTP. It implements `server/discover`, `ping`, reviewed catalog lists, `tools/call`, `resources/read`, and `prompts/get`. It validates the declared version, method and name against the request body and binds reviewed `Mcp-Param-*` fields to the corresponding arguments. Clients send the standard per-request metadata and both JSON and SSE in `Accept`. The gateway accepts bounded JSON or request-scoped SSE from the upstream and returns a validated JSON-RPC result. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
 The HTTP gateway advertises `2026-07-28`. The client-side stdio bridge also supports `2025-11-25` for reviewed tools, resources and prompts. Both paths enforce the gateway's configured catalog. Streaming subscriptions, extension negotiation, and multi-round-trip interactions remain outside the tested surface. [MCP versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 
 To launch the bridge, configure the local MCP client to execute `python -m agentbus.enterprise.gateway.stdio`. Set `SYNDRA_GATEWAY_URL` to the reviewed HTTP connector URI and `SYNDRA_GATEWAY_TOKEN` to its scoped agent credential in the process environment. The bridge negotiates with the client over standard streams and makes bounded requests to that fixed endpoint. The MCP client sends `com.syndra/idempotencyKey` in tool-call metadata for consequential operations. Use the normal approval workflow before retrying a pending action with the same key. [MCP stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
+
+
+### Live progress
+
+To request live progress for a reviewed tool, resource read, or prompt, supply a string or integer at `params._meta.progressToken`. Choose a unique token for each active call. The gateway uses an independent token upstream, checks it against each progress notification, and sends strictly increasing numeric progress and an optional numeric total downstream with the original client token. Upstream messages, unrelated notifications, and invalid progress are omitted. The gateway sends at most 64 progress notifications and then one validated JSON-RPC result or error. It also accepts JSON upstreams for progress-opted calls. [MCP progress specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress)
+
+Calls without a progress token retain the JSON response. Before any stream event, authentication, quota, policy, and approval failures retain their HTTP error status. Once SSE starts, later errors are final JSON-RPC messages on that stream. The connector's response byte and wall-clock limits continue to apply. The gateway also bounds downstream writes and holds concurrency slots until the response closes.
+
+Closing the response stream cancels the in-flight HTTP exchange. If the gateway already dispatched the action and has no validated result, it records `UNCERTAIN` and prevents a second dispatch of the same action. Closing the connection alone provides no evidence of what changed upstream. [MCP cancellation specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation)
 
 ## Connector inventory
 

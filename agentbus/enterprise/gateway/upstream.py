@@ -11,6 +11,7 @@ import httpx
 from jsonschema import Draft202012Validator
 
 from .catalog import Connector, Prompt, Resource, Tool
+from .stream import ProgressRelay
 from .wire import ACCEPT_TYPES, META_CAPABILITIES, META_CLIENT, META_VERSION, VERSION, encode_header, json_bytes, parse_json
 
 
@@ -121,7 +122,7 @@ async def _events(chunks: AsyncIterator[bytes]) -> AsyncIterator[Any]:
 
 
 async def _read_response(
-    response: httpx.Response, *, maximum: int, request_id: str
+    response: httpx.Response, *, maximum: int, request_id: str, progress: ProgressRelay | None,
 ) -> dict[str, Any]:
     media = response.headers.get("content-type", "").split(";", 1)[0].lower().strip()
     if response.status_code != 200 or media not in ACCEPT_TYPES:
@@ -136,7 +137,11 @@ async def _read_response(
         return _response_envelope(parse_json(body), request_id)
     async for event in _events(chunks):
         if isinstance(event, dict) and event.get("jsonrpc") == "2.0" and "id" not in event:
-            if event.get("method") in ("notifications/progress", "notifications/message"):
+            if event.get("method") == "notifications/progress":
+                if progress is not None:
+                    await progress.relay(event)
+                continue
+            if event.get("method") == "notifications/message":
                 continue
         return _response_envelope(event, request_id)
     raise UpstreamError("Upstream stream closed before its final response")
@@ -172,6 +177,7 @@ async def call_upstream(
     mirrored: dict[str, str],
     idempotency_key: str,
     traceparent: str | None,
+    progress: ProgressRelay | None = None,
 ) -> dict[str, Any]:
     request_id = uuid4().hex
     meta = {
@@ -181,6 +187,8 @@ async def call_upstream(
     }
     if traceparent:
         meta["traceparent"] = traceparent
+    if progress is not None:
+        meta["progressToken"] = progress.upstream_token
     params: dict[str, Any] = {"_meta": meta}
     if isinstance(entry, Resource):
         params["uri"] = name
@@ -209,7 +217,9 @@ async def call_upstream(
             response = await transport.handle_async_request(outgoing)
             response.request = outgoing
             try:
-                document = await _read_response(response, maximum=connector.max_response_bytes, request_id=request_id)
+                document = await _read_response(
+                    response, maximum=connector.max_response_bytes, request_id=request_id, progress=progress,
+                )
             finally:
                 with anyio.CancelScope(shield=True):
                     await response.aclose()

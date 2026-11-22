@@ -14,7 +14,7 @@ from uuid import uuid4
 import anyio
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from jsonschema import Draft202012Validator
 from opentelemetry import trace
 from starlette.requests import ClientDisconnect
@@ -22,6 +22,7 @@ from starlette.requests import ClientDisconnect
 from ..telemetry import trace_context
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
 from .circuit import CircuitOpen, UpstreamAttempt, UpstreamCircuit
+from .stream import DownstreamInterrupted, ProgressRelay, ProgressResponse
 from .upstream import UpstreamError, call_upstream, connector_transport
 from .wire import (
     ACCEPT_TYPES,
@@ -210,11 +211,16 @@ async def _read_body(request: Request) -> bytes:
     media_type = request.headers.get("content-type", "").split(";", 1)[0].lower().strip()
     if media_type != "application/json" or request.headers.get("content-encoding", "identity").lower() != "identity":
         raise GatewayError(415, -32600, "Expected an uncompressed JSON request")
-    accepted = {
-        item.split(";", 1)[0].strip().lower()
-        for value in request.headers.getlist("accept")
-        for item in value.split(",")
-    }
+    accepted = set()
+    for value in request.headers.getlist("accept"):
+        for item in value.split(","):
+            media, *parameters = item.split(";")
+            quality = next((part.strip()[2:] for part in parameters if part.strip().lower().startswith("q=")), "1")
+            try:
+                if 0 < float(quality) <= 1:
+                    accepted.add(media.strip().lower())
+            except ValueError:
+                continue
     if not all(item in accepted for item in ACCEPT_TYPES):
         raise GatewayError(406, -32600, "MCP clients must accept JSON and event streams")
     body = bytearray()
@@ -259,6 +265,7 @@ async def _forward(
     route: _Route,
     message: Message,
     entry: Tool | Resource | Prompt,
+    progress: ProgressRelay | None = None,
 ) -> dict[str, Any]:
     arguments = _expected_arguments(message, entry)
     bindings = parameter_headers(entry.input_schema) if isinstance(entry, Tool) else {}
@@ -275,7 +282,9 @@ async def _forward(
         raise GatewayError(503, 1006, "MCP upstream credential unavailable") from error
     try:
         with route.circuit.admit() as attempt:
-            return await _dispatch_to_upstream(request, authority, peer, route, message, entry, action, mirrored, attempt)
+            return await _dispatch_to_upstream(
+                request, authority, peer, route, message, entry, action, mirrored, attempt, progress,
+            )
     except CircuitOpen as error:
         raise GatewayError(503, 1006, str(error), retry_after=error.retry_after) from error
 
@@ -290,6 +299,7 @@ async def _dispatch_to_upstream(
     action: GatewayAction,
     mirrored: dict[str, str],
     attempt: UpstreamAttempt,
+    progress: ProgressRelay | None,
 ) -> dict[str, Any]:
     stored = await _authority_call(authority.submit, peer.bearer, action, peer.audience)
     action_id = stored.get("id")
@@ -321,12 +331,14 @@ async def _dispatch_to_upstream(
                         result = await call_upstream(
                             route.connection_pool(), route.connector, entry, message.method, _access_name(entry),
                             action.arguments["input"], mirrored,
-                            forwarded_key, carrier.get("traceparent", message.traceparent),
+                            forwarded_key, carrier.get("traceparent", message.traceparent), progress,
                         )
-                except UpstreamError as error:
+                except (UpstreamError, DownstreamInterrupted) as error:
                     response_error = error
                 finally:
                     group.cancel_scope.cancel()
+        if isinstance(response_error, DownstreamInterrupted):
+            raise response_error
         if response_error is not None:
             attempt.healthy = False
             raise GatewayError(
@@ -395,7 +407,7 @@ def create_gateway_router(
         })
 
     @router.post("/v1/mcp/{connector_name}")
-    async def mcp(connector_name: str, request: Request) -> JSONResponse:
+    async def mcp(connector_name: str, request: Request) -> Response:
         if not _CONNECTOR.fullmatch(connector_name):
             return JSONResponse(
                 GatewayError(404, 1002, "MCP connector not found").message(), status_code=404,
@@ -405,7 +417,29 @@ def create_gateway_router(
         request_id = None
         global_slot_acquired = False
         route_slot_acquired = False
-        response_headers = {"cache-control": "no-store"}
+        delegated_slots = False
+
+        def release_slots() -> None:
+            if route_slot_acquired:
+                route.semaphore.release()
+            if global_slot_acquired:
+                global_slots.release()
+
+        def render_error(error: GatewayError) -> JSONResponse:
+            if error.request_id is None:
+                error.request_id = request_id
+            headers = {"cache-control": "no-store"}
+            if error.status == 401:
+                challenge = "Bearer"
+                if base_url:
+                    challenge += f' resource_metadata="{base_url}/.well-known/oauth-protected-resource/v1/mcp/{connector_name}", scope="mcp"'
+                headers["www-authenticate"] = challenge
+            elif error.retry_after is not None:
+                headers["retry-after"] = str(error.retry_after)
+            elif error.status == 429:
+                headers["retry-after"] = "1"
+            return JSONResponse(error.message(), status_code=error.status, headers=headers)
+
         try:
             try:
                 global_slots.acquire_nowait()
@@ -473,28 +507,24 @@ def create_gateway_router(
                     parent = trace_context.extract({"traceparent": message.traceparent}) if message.traceparent else None
                 elif trace.get_current_span().get_span_context().trace_id == transport_span.trace_id:
                     parent = None
-                with tracer.start_as_current_span("syndra.mcp.action", context=parent):
-                    result = await _forward(request, authority, peer, route, message, entry)
+                async def execute(progress: ProgressRelay | None = None) -> dict[str, Any]:
+                    with tracer.start_as_current_span("syndra.mcp.action", context=parent):
+                        return await _forward(request, authority, peer, route, message, entry, progress)
+
+                if message.progress_token is not None:
+                    stream = ProgressResponse(
+                        message.request_id, message.progress_token, execute, render_error, release_slots,
+                    )
+                    delegated_slots = True
+                    return stream
+                result = await execute()
             else:
                 raise GatewayError(404, -32601, "MCP method not found")
-            return JSONResponse(rpc_result(request_id, result), headers=response_headers)
+            return JSONResponse(rpc_result(request_id, result), headers={"cache-control": "no-store"})
         except GatewayError as error:
-            if error.request_id is None:
-                error.request_id = request_id
-            if error.status == 401:
-                challenge = "Bearer"
-                if base_url:
-                    challenge += f' resource_metadata="{base_url}/.well-known/oauth-protected-resource/v1/mcp/{connector_name}", scope="mcp"'
-                response_headers["www-authenticate"] = challenge
-            elif error.retry_after is not None:
-                response_headers["retry-after"] = str(error.retry_after)
-            elif error.status == 429:
-                response_headers["retry-after"] = "1"
-            return JSONResponse(error.message(), status_code=error.status, headers=response_headers)
+            return render_error(error)
         finally:
-            if route_slot_acquired:
-                route.semaphore.release()
-            if global_slot_acquired:
-                global_slots.release()
+            if not delegated_slots:
+                release_slots()
 
     return router

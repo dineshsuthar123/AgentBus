@@ -60,6 +60,7 @@ class Message:
     params: dict[str, Any]
     traceparent: str | None
     idempotency_key: str | None
+    progress_token: str | int | None
 
 
 def _pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -190,10 +191,13 @@ def parse_request(body: bytes, headers: Headers) -> Message:
     key = meta.get("com.syndra/idempotencyKey")
     if key is not None and not isinstance(key, str):
         raise GatewayError(400, -32602, "Invalid MCP idempotency metadata", request_id=request_id)
+    token = meta.get("progressToken")
+    if "progressToken" in meta and (type(token) not in (str, int) or (isinstance(token, str) and len(token) > 128)):
+        raise GatewayError(400, -32602, "Invalid MCP progress token", request_id=request_id)
     return Message(
         request_id, method, name,
         {key: item for key, item in params.items() if key != "_meta"},
-        traceparent, key,
+        traceparent, key, token,
     )
 
 
