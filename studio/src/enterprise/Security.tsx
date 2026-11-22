@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { DispatchControls } from "./Enforcement";
 import { DirectoryAdmin } from "./DirectoryAdmin";
+import { SiemDelivery } from "./SiemDelivery";
 import { dateLabel, requestPath, titleCase, type AuditEvent, type Client, type Principal } from "./client";
 import { Collection, Empty, Feedback, Status } from "./shared";
 import { field, useDetail, useMutation, useRecords } from "./hooks";
@@ -82,6 +83,7 @@ export function Investigations({ client, role, openAction }: { client: Client; r
       </section>
     </div>
     {(canRespond || role === "auditor") && <IncidentRecords client={client} canRespond={canRespond} alertId={alert?.id ?? ""} />}
+    <SiemDelivery client={client} role={role} />
   </div>;
 }
 
