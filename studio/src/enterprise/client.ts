@@ -140,7 +140,7 @@ export function createClient(credentials: string | BrowserCredentials, onUnauthe
   async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal, options?: MutationOptions): Promise<T> {
     const queryStart = path.indexOf("?");
     const pathname = queryStart < 0 ? path : path.slice(0, queryStart);
-    if (!/^\/v1\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pathname) || /[\x00-\x20\x7f]/.test(path)) {
+    if (!/^\/v1\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pathname) || !/^[!-~]+$/.test(path)) {
       throw new Error("Invalid enterprise API path.");
     }
     if (queryStart >= 0) {

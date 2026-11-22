@@ -194,7 +194,18 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
                        check=True, timeout=120)
         assert agent_sdk.inspect(pending["id"])["state"] == "READY"
         assert agent_sdk.execute(pending["id"])["verification_state"] == "VERIFIED_SUCCESS"
+        reviewer_id = key + "-approver"
+        with httpx.Client(base_url=ORIGIN, headers={"Authorization": "Bearer " + owner_token}, trust_env=False) as http:
+            http.post("/v1/members", json={"id": reviewer_id, "role": "approver"}).raise_for_status()
+            reviewer = http.post(f"/v1/members/{reviewer_id}/preview-credentials", json={
+                "ttl_seconds": 900,
+            }).raise_for_status().json()["token"]
+        subprocess.run(("node", "studio/scripts/enterprise-workflow-smoke.mjs"), cwd=ROOT,
+                       env={**os.environ, "SYNDRA_WORKFLOW_OWNER": owner_token,
+                            "SYNDRA_WORKFLOW_REVIEWER": reviewer, "SYNDRA_WORKFLOW_FIXTURE": key},
+                       check=True, timeout=120)
         result["qualified"].append("browser sign-in, registry, approval, incident, SIEM download, administration and outcome evidence")
+        result["qualified"].append("two browser identities published, ran and reviewed an exact workflow approval")
     if with_restore:
         result["restore"] = qualify_restore()
     if with_benchmark:

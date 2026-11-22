@@ -1,6 +1,7 @@
 """Independent A2A SDK and durable runtime qualification over TCP."""
 
 from contextlib import contextmanager
+from dataclasses import replace
 from hashlib import sha256
 import socket
 import threading
@@ -15,7 +16,7 @@ psycopg = pytest.importorskip("psycopg")
 
 from test_control_plane import add_agent, client, success, tenants  # noqa: F401
 
-from agentbus.enterprise.a2a_inbound import OPERATION, RESOURCE, create_a2a_router
+from agentbus.enterprise.a2a_inbound import OPERATION, RESOURCE
 from agentbus.enterprise.app import create_app
 from agentbus.enterprise.db import Database, scoped_transaction
 from agentbus.enterprise.runtime.models import digest
@@ -28,8 +29,7 @@ def _peer(settings):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         address = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        app = create_app(settings)
-        app.include_router(create_a2a_router(address + "/v1/a2a", preview=True))
+        app = create_app(replace(settings, a2a_public_endpoint=address + "/v1/a2a"))
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
