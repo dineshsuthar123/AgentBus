@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { asObject, dateLabel, requestPath, type Client, type Job, type Principal, type RuntimeCapabilities } from "./client";
 import { Collection, Empty, Feedback, JsonBlock, Status } from "./shared";
 import { field, useDetail, useMutation, useRecords } from "./hooks";
+import { WorkflowAdministration } from "./WorkflowAdministration";
 
 export function RuntimeView({ client, principal }: { client: Client; principal: Principal }) {
   const records = useRecords<Job>(client, "/v1/runtime/jobs");
@@ -78,9 +79,10 @@ export function RuntimeView({ client, principal }: { client: Client; principal: 
             {job.error_code && <p className="ent-error">{job.error_code}</p>}
             {job.result !== null && job.result !== undefined && <JsonBlock label="Workflow result" value={job.result} />}
             {job.attempts && <JsonBlock label="Attempt history" value={job.attempts} />}
-            {(canOperate || (canSubmit && job.requested_by === principal.id)) && /^(queued|running)$/i.test(job.status) && !job.cancel_requested && <button type="button" className="ent-danger" disabled={mutation.pending} onClick={() => cancel(job.id)}>Request cancellation</button>}
+            {!job.workflow_run_id && (canOperate || (canSubmit && job.requester_id === principal.id)) && /^(queued|running)$/i.test(job.status) && !job.cancel_requested && <button type="button" className="ent-danger" disabled={mutation.pending} onClick={() => cancel(job.id)}>Request cancellation</button>}
           </div> : <p className="ent-loading" role="status">Loading job…</p>}
       </section>
     </div>
+    {principal.role !== "viewer" && <WorkflowAdministration client={client} principal={principal} />}
   </div>;
 }

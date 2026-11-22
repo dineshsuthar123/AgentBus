@@ -1,0 +1,48 @@
+x-load-peer: &load-peer
+  image: syndra-enterprise-service:local
+  entrypoint: ["python", "/fixtures/mcp-peer.py"]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 128m
+  pids_limit: 64
+  volumes:
+    - ./mcp-peer.py:/fixtures/mcp-peer.py:ro
+
+services:
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_MCP_CONNECTORS: /fixtures/mixed-load-connectors.json
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry:4318
+    volumes:
+      - ./mixed-load-connectors.json:/fixtures/mixed-load-connectors.json:ro
+    networks:
+      load-peer: {}
+    depends_on:
+      load-east: {condition: service_started}
+      load-west: {condition: service_started}
+
+  worker:
+    environment:
+      SYNDRA_ENTERPRISE_WORKER_TENANTS: benchmark-alpha,benchmark-beta
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry:4318
+
+  load-east:
+    <<: *load-peer
+    networks:
+      load-peer:
+        ipv4_address: 172.30.236.11
+
+  load-west:
+    <<: *load-peer
+    networks:
+      load-peer:
+        ipv4_address: 172.30.236.12
+
+networks:
+  load-peer:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.236.0/24

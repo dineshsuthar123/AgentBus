@@ -17,7 +17,7 @@ from psycopg_pool import PoolTimeout
 from .actions import COUNTER_PREFIX, ActionService, action_row, agent_row, reviewable_action
 from .audit import append_event, digest_json, lock_organization
 from .audit_retention import create_retention_router
-from .billing import create_billing_router
+from .billing import create_billing_router, is_seat_limit_exceeded
 from .browser_identity import install_browser_identity
 from .auth import Authentication, Principal, new_credential, require_principal, validate_current
 from .config import Settings
@@ -152,6 +152,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(psycopg.Error)
     @app.exception_handler(PoolTimeout)
     async def database_unavailable(request: Request, error: Exception):
+        if is_seat_limit_exceeded(error):
+            detail = "Plan human seat limit is exhausted"
+            if request.url.path.startswith("/scim/v2/"):
+                return JSONResponse(
+                    {"schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"], "status": "429", "detail": detail},
+                    status_code=429, media_type="application/scim+json",
+                )
+            return JSONResponse({"detail": detail}, status_code=429)
         return JSONResponse({"detail": "Enterprise storage is unavailable or busy"}, status_code=503)
 
     @app.get("/healthz")
@@ -564,9 +572,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_billing_router())
     app.include_router(create_scope_router())
     app.include_router(create_retention_router())
+    from .siem_delivery import create_siem_router, load_siem_collectors
+    app.include_router(create_siem_router(load_siem_collectors(settings.preview)))
+    from .workload_credentials import create_workload_credential_router
+    app.include_router(create_workload_credential_router())
     install_browser_identity(app, settings, db)
     from .runtime import router as runtime_router
+    from .runtime.workflows import router as workflow_router
     app.include_router(runtime_router)
+    app.include_router(workflow_router)
     from .scim import create_scim_router
     app.include_router(create_scim_router())
     from .gateway import load_connectors

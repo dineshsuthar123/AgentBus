@@ -60,8 +60,8 @@ class Definition(Input):
             TopologicalSorter(graph).prepare()
         except CycleError as exc:
             raise ValueError("workflow dependencies must be acyclic") from exc
-        if len(canonical_bytes(self.model_dump(mode="json"))) > 768 * 1024:
-            raise ValueError("workflow definition exceeds the 768 KiB limit")
+        if len(canonical_bytes(self.model_dump(mode="json"))) > 240 * 1024:
+            raise ValueError("workflow definition exceeds the 240 KiB limit")
         return self
 
 

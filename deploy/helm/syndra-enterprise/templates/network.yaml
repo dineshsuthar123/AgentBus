@@ -41,7 +41,7 @@ spec:
     matchLabels:
       {{- include "syndra.commonLabels" . | nindent 6 }}
     matchExpressions:
-      - {key: app.kubernetes.io/component, operator: In, values: [api, worker, migration]}
+      - {key: app.kubernetes.io/component, operator: In, values: [api, worker, workflow-pool, migration, siem]}
   policyTypes: [Egress]
   egress:
     - to:
@@ -49,6 +49,26 @@ spec:
             cidr: {{ required "network.databaseCIDR must specify the owned PostgreSQL destination" .Values.network.databaseCIDR | quote }}
       ports:
         - {port: {{ .Values.network.databasePort }}, protocol: TCP}
+{{- if .Values.siem.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "syndra.name" . }}-siem-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: siem
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ required "network.siemCIDR must specify the approved collector destination" .Values.network.siemCIDR | quote }}
+      ports:
+        - {port: {{ .Values.network.siemPort }}, protocol: TCP}
+{{- end }}
 {{- if .Values.network.identityCIDR }}
 ---
 apiVersion: networking.k8s.io/v1

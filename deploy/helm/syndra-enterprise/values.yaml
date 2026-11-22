@@ -15,6 +15,18 @@ worker:
   enabled: false
   replicas: 1
   tenants: ""
+  pool: default
+  additionalPools: {}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: "1", memory: 384Mi}
+siem:
+  enabled: false
+  replicas: 1
+  tenants: ""
+  existingConfigSecret: ""
+  configKey: collectors.json
+  existingTokenSecret: ""
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: "1", memory: 384Mi}
@@ -43,11 +55,15 @@ oidc:
     clientSecretKey: client-secret
 mcp:
   publicBaseUrl: ""
+a2a:
+  publicEndpoint: ""
 network:
   databaseCIDR: ""
   databasePort: 5432
   identityCIDR: ""
   identityPort: 443
+  siemCIDR: ""
+  siemPort: 443
   dnsNamespace: kube-system
   dnsPodLabels:
     k8s-app: kube-dns

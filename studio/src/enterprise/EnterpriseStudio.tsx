@@ -13,7 +13,7 @@ const destinations = [
   { id: "agents", name: "Agent registry", summary: "Agent identities and capabilities", icon: GitBranch },
   { id: "policies", name: "Policy studio", summary: "Rules, versions and simulation", icon: ShieldCheck },
   { id: "gateway", name: "Gateway activity", summary: "Governed MCP requests", icon: Server },
-  { id: "runtime", name: "Runtime", summary: "Durable jobs and attempts", icon: Workflow },
+  { id: "runtime", name: "Runtime", summary: "Workflows, workers, and job attempts", icon: Workflow },
   { id: "approvals", name: "Approvals", summary: "Exact operation review", icon: ListChecks },
   { id: "actions", name: "Actions", summary: "Policy decisions and dispatch records", icon: Activity },
   { id: "verification", name: "Verification", summary: "Observed action outcomes", icon: CheckCheck },

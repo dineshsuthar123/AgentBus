@@ -38,6 +38,10 @@ spec:
           env:
             - name: SYNDRA_ENTERPRISE_DSN
               {{- include "syndra.secret" (dict "name" .Values.api.existingSecret "key" .Values.api.dsnKey) | nindent 14 }}
+            {{- if .Values.siem.enabled }}
+            - name: SYNDRA_ENTERPRISE_SIEM_COLLECTORS_FILE
+              value: /etc/syndra/siem/collectors.json
+            {{- end }}
             {{- with .Values.oidc.browser }}
             {{- if and .enabled .existingSecret }}
             - name: SYNDRA_ENTERPRISE_BROWSER_CLIENT_SECRET
@@ -58,9 +62,15 @@ spec:
             {{- toYaml .Values.api.resources | nindent 12 }}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            {{- if .Values.siem.enabled }}
+            - {name: siem-config, mountPath: /etc/syndra/siem, readOnly: true}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {medium: Memory, sizeLimit: 16Mi}
+        {{- if .Values.siem.enabled }}
+        {{- include "syndra.siemConfigVolume" . | nindent 8 }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

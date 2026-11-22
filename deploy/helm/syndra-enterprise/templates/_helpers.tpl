@@ -2,6 +2,15 @@
 {{- printf "%s-syndra" .Release.Name | trunc 45 | trimSuffix "-" -}}
 {{- end -}}
 
+{{- define "syndra.siemConfigVolume" -}}
+- name: siem-config
+  secret:
+    secretName: {{ required "siem.existingConfigSecret must contain reviewed collector configuration" .Values.siem.existingConfigSecret | quote }}
+    items:
+      - key: {{ .Values.siem.configKey | quote }}
+        path: collectors.json
+{{- end -}}
+
 {{- define "syndra.commonLabels" -}}
 app.kubernetes.io/name: syndra-enterprise
 app.kubernetes.io/instance: {{ .Release.Name }}

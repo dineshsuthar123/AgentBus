@@ -30,3 +30,6 @@ data:
   {{- with .Values.mcp.publicBaseUrl }}
   SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL: {{ . | quote }}
   {{- end }}
+  {{- with .Values.a2a.publicEndpoint }}
+  SYNDRA_ENTERPRISE_A2A_PUBLIC_ENDPOINT: {{ . | quote }}
+  {{- end }}

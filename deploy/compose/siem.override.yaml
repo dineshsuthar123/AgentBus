@@ -1,0 +1,32 @@
+services:
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_SIEM_COLLECTORS_FILE: /etc/syndra/siem/collectors.json
+    volumes:
+      - ${SYNDRA_SIEM_COLLECTORS_FILE:?Set a local reviewed collector JSON file}:/etc/syndra/siem/collectors.json:ro
+
+  siem:
+    image: syndra-enterprise-service:local
+    command: ["agentbus.enterprise.siem_worker"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 384m
+    cpus: 1
+    pids_limit: 64
+    env_file:
+      - ${SYNDRA_SIEM_TOKENS_FILE:?Set a local collector token environment file}
+    environment:
+      SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/syndra
+      SYNDRA_ENTERPRISE_PREVIEW: "1"
+      SYNDRA_ENTERPRISE_SIEM_TENANTS: ${SYNDRA_ENTERPRISE_SIEM_TENANTS:?List the disposable tenant IDs}
+      SYNDRA_ENTERPRISE_SIEM_COLLECTORS_FILE: /etc/syndra/siem/collectors.json
+    volumes:
+      - ${SYNDRA_SIEM_COLLECTORS_FILE:?Set a local reviewed collector JSON file}:/etc/syndra/siem/collectors.json:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, integrations]
+    stop_grace_period: 25s
+    restart: unless-stopped

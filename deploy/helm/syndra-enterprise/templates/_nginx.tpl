@@ -30,7 +30,7 @@ http {
         add_header Cache-Control no-store always;
         try_files $uri $uri/ /enterprise/index.html;
     }
-    location ~ ^/(v1/|scim/v2/|mcp(?:/|$)|[.]well-known/oauth-protected-resource/v1/mcp/|docs$|openapi[.]json$) {
+    location ~ ^/(v1/|scim/v2/|mcp(?:/|$)|[.]well-known/(?:agent-card[.]json$|oauth-protected-resource/v1/mcp/)|docs$|openapi[.]json$) {
       limit_conn enterprise_backend 128;
       limit_conn_status 429;
       error_page 429 = @enterprise_overloaded;

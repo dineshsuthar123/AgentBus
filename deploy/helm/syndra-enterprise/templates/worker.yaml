@@ -1,39 +1,70 @@
-{{- if .Values.worker.enabled }}
-apiVersion: apps/v1
-kind: Deployment
+{{- if or .Values.worker.enabled .Values.worker.additionalPools }}
+apiVersion: v1
+kind: ServiceAccount
 metadata:
   name: {{ include "syndra.name" . }}-worker
   namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if .Values.worker.enabled }}
+---
+{{- include "syndra.workerDeployment" (dict "root" . "config" .Values.worker "pool" .Values.worker.pool "suffix" "") }}
+{{- end }}
+{{- range $name, $config := .Values.worker.additionalPools }}
+{{- if not (regexMatch "^[a-z]([a-z0-9-]{0,8}[a-z0-9])?$" $name) }}
+{{- fail "Named worker pools must be 1 to 10 lowercase DNS label characters" }}
+{{- end }}
+{{- if and $.Values.worker.enabled (eq $name $.Values.worker.pool) }}
+{{- fail "Named worker pools must be distinct from worker.pool" }}
+{{- end }}
+---
+{{- include "syndra.workerDeployment" (dict "root" $ "config" $config "pool" $name "suffix" (printf "-%s" $name)) }}
+{{- end }}
+
+{{- define "syndra.workerDeployment" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "syndra.name" .root }}-worker{{ .suffix }}
+  namespace: {{ .root.Release.Namespace }}
 spec:
-  replicas: {{ .Values.worker.replicas }}
+  replicas: {{ .config.replicas | default 1 }}
   selector:
     matchLabels:
-      {{- include "syndra.commonLabels" . | nindent 6 }}
-      app.kubernetes.io/component: worker
+      {{- include "syndra.commonLabels" .root | nindent 6 }}
+      app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
+      {{- if .suffix }}
+      syndra.dev/worker-group: {{ .pool | quote }}
+      {{- end }}
   template:
     metadata:
       labels:
-        {{- include "syndra.commonLabels" . | nindent 8 }}
-        app.kubernetes.io/component: worker
+        {{- include "syndra.commonLabels" .root | nindent 8 }}
+        app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
+        {{- if .suffix }}
+        syndra.dev/worker-group: {{ .pool | quote }}
+        {{- end }}
     spec:
-      serviceAccountName: {{ include "syndra.name" . }}
+      serviceAccountName: {{ include "syndra.name" .root }}-worker
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       securityContext:
-        {{- include "syndra.podSecurity" . | nindent 8 }}
+        {{- include "syndra.podSecurity" .root | nindent 8 }}
         runAsUser: 10001
         runAsGroup: 10001
       containers:
         - name: worker
-          image: {{ required "api.image must specify an enterprise service image" .Values.api.image | quote }}
+          image: {{ required "api.image must specify an enterprise service image" .root.Values.api.image | quote }}
           args: ["agentbus.enterprise.runtime.worker"]
           securityContext:
-            {{- include "syndra.containerSecurity" . | nindent 12 }}
+            {{- include "syndra.containerSecurity" .root | nindent 12 }}
           env:
             - name: SYNDRA_ENTERPRISE_DSN
-              {{- include "syndra.secret" (dict "name" .Values.api.existingSecret "key" .Values.api.dsnKey) | nindent 14 }}
+              {{- include "syndra.secret" (dict "name" .root.Values.api.existingSecret "key" .root.Values.api.dsnKey) | nindent 14 }}
             - name: SYNDRA_ENTERPRISE_WORKER_TENANTS
-              value: {{ required "worker.tenants must explicitly list permitted organizations" .Values.worker.tenants | quote }}
+              value: {{ required "Each worker pool must explicitly list permitted organizations" .config.tenants | quote }}
+            - name: SYNDRA_ENTERPRISE_WORKER_POOL
+              value: {{ .pool | quote }}
           resources:
-            {{- toYaml .Values.worker.resources | nindent 12 }}
+            {{- default .root.Values.worker.resources .config.resources | toYaml | nindent 12 }}
 {{- end }}
