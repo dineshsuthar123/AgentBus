@@ -3,6 +3,7 @@ import { CirclePlus } from "lucide-react";
 import { dateLabel, requestPath, type Agent, type Client, type Principal } from "./client";
 import { Collection, Empty, Feedback, SearchRecords, Status } from "./shared";
 import { field, searchIncludes, useMutation, useRecords } from "./hooks";
+import { WorkloadCredentials } from "./WorkloadCredentials";
 
 export function AgentsView({ client, principal }: { client: Client; principal: Principal }) {
   const records = useRecords<Agent>(client, "/v1/agents");
@@ -10,13 +11,17 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const mutation = useMutation();
-  const credentials = useMutation();
-  const [issued, setIssued] = useState<{ agent: string; token: string; expires_at: string } | null>(null);
   const canRegister = !principal.scope && ["owner", "admin", "developer"].includes(principal.role);
   const canAdminister = ["owner", "admin", "security_admin"].includes(principal.role);
   const agents = records.data?.filter((agent) => searchIncludes(search, [agent.name, agent.id, agent.project, agent.environment, agent.framework, agent.provider, agent.owner_id, ...agent.capabilities])) ?? [];
   const current = records.data?.find((agent) => agent.id === selected);
-  const canEdit = !principal.scope && (canAdminister || (principal.role === "developer" && current?.owner_id === principal.id));
+  const ownsAgent = principal.role === "developer" && current?.owner_id === principal.id;
+  const matchesScope = !principal.scope || (
+    principal.scope.project === current?.project &&
+    (!principal.scope.environment || principal.scope.environment === current?.environment)
+  );
+  const canEdit = !principal.scope && (canAdminister || ownsAgent);
+  const canManageCredentials = matchesScope && (canAdminister || ownsAgent);
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,12 +51,6 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
     }, "Agent updated.");
   }
 
-  function issue(agentId: string) {
-    void credentials.run(async () => {
-      const response = await client.mutate<{ token: string; expires_at: string }>(requestPath("agents", agentId, "/credentials"), "POST", { ttl_seconds: 3600 });
-      setIssued({ ...response, agent: agentId });
-    }, "Credential issued.");
-  }
   return <div className="ent-view">
     <div className="ent-controls">
       <SearchRecords label="Find an agent" value={search} onChange={setSearch} />
@@ -80,7 +79,7 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
             <div className="ent-table-scroll" tabIndex={0} aria-label="Agents table">
               <table><thead><tr><th scope="col">Agent</th><th scope="col">Scope</th><th scope="col">State</th></tr></thead>
                 <tbody>{agents.map((agent) => <tr key={agent.id}>
-                  <td><button type="button" className="ent-item-link" onClick={() => { setIssued(null); setSelected(agent.id); }} aria-pressed={agent.id === selected}>{agent.name}</button><small>{agent.framework || "—"}</small></td>
+                  <td><button type="button" className="ent-item-link" onClick={() => setSelected(agent.id)} aria-pressed={agent.id === selected}>{agent.name}</button><small>{agent.framework || "—"}</small></td>
                   <td>{agent.project}<small>{agent.environment}</small></td>
                   <td><Status value={agent.enabled ? "enabled" : "disabled"} /></td>
                 </tr>)}</tbody></table>
@@ -100,15 +99,10 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
             {canAdminister && <label>Agent state<select name="enabled" defaultValue={String(current.enabled)}><option value="true">Enabled</option><option value="false">Disabled</option></select></label>}
             <button type="submit" disabled={mutation.pending}>Save agent profile</button>
           </form>}
-          {canEdit && current.enabled && <details>
-            <summary>Agent credential</summary>
-            {issued?.agent === current.id ? <div className="ent-form">
-              <p>Copy the one-time credential to your approved secret storage. It expires {dateLabel(issued.expires_at)}.</p>
-              <label>Issued token<input type="text" readOnly value={issued.token} spellCheck={false} autoComplete="off" /></label>
-              <button type="button" onClick={() => setIssued(null)}>Hide credential</button>
-            </div> : <button type="button" disabled={credentials.pending} onClick={() => issue(current.id)}>Issue one-hour credential</button>}
-            <Feedback {...credentials} />
-          </details>}
+          {canManageCredentials && <WorkloadCredentials
+            key={JSON.stringify([principal.tenant_id, principal.id, principal.role, principal.scope, current.enabled])}
+            client={client} agentId={current.id} enabled={current.enabled} organizationWide={!principal.scope}
+          />}
         </div> : <Empty>Select an agent to inspect its profile.</Empty>}
       </section>
     </div>
