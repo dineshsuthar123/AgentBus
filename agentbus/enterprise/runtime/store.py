@@ -15,7 +15,8 @@ from ..auth import Principal, validate_current
 from ..db import Database
 from ..telemetry import trace_context
 from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
-from .workflow_state import cancel_pending, prerequisite_results, settle_workflow
+from .workflow_models import WORKFLOW_START_ROLES
+from .workflow_state import cancel_pending, prerequisite_results, settle_workflow, stop_ineligible_workflows
 
 JOB_COLUMNS = """
     id, kind, status, priority, attempt, fence, available_at, created_at,
@@ -229,6 +230,7 @@ class RuntimeStore:
             if organization is None:
                 return None
             settings = self._settings(conn, tenant_id)
+            stop_ineligible_workflows(conn, tenant_id, worker_id)
             expired = conn.execute(
                 """
                 SELECT id FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'
@@ -259,8 +261,19 @@ class RuntimeStore:
                         AND j.available_at <= clock_timestamp()
                         AND (j.workflow_run_id IS NULL OR EXISTS (
                             SELECT 1 FROM runtime_workflow_runs r
+                            JOIN principals requester ON requester.tenant_id = r.tenant_id
+                                AND requester.id = r.requester_id
+                            LEFT JOIN agents workload ON workload.tenant_id = r.tenant_id
+                                AND workload.id = r.requester_agent_id
+                            LEFT JOIN principal_resource_scopes access ON access.tenant_id = r.tenant_id
+                                AND access.principal_id = requester.id
                             WHERE r.tenant_id = j.tenant_id AND r.id = j.workflow_run_id
                                 AND r.status = 'running' AND NOT r.paused AND NOT r.cancel_requested
+                                AND r.deadline_at > clock_timestamp()
+                                AND requester.enabled AND requester.role = ANY(%s)
+                                AND ((requester.role = 'service_agent' AND workload.enabled)
+                                    OR (requester.role <> 'service_agent' AND r.requester_agent_id IS NULL))
+                                AND access.principal_id IS NULL
                         ))
                         AND NOT EXISTS (
                             SELECT 1 FROM runtime_workflow_dependencies d
@@ -289,7 +302,7 @@ class RuntimeStore:
                 RETURNING j.id, j.kind, j.payload, j.attempt, j.fence, j.traceparent,
                     j.workflow_run_id, j.workflow_step
                 """,
-                (tenant_id, pool, worker_id, lease_seconds),
+                (tenant_id, pool, list(WORKFLOW_START_ROLES), worker_id, lease_seconds),
             ).fetchone()
             if row is None:
                 return None

@@ -25,6 +25,8 @@ type Run = {
   status: string;
   paused: boolean;
   cancel_requested: boolean;
+  deadline_at: string;
+  stop_reason: string | null;
   steps: Step[];
 };
 type Worker = { id: string; pool: string; last_seen_at: string };
@@ -99,6 +101,7 @@ export function WorkflowAdministration({ client, principal }: { client: Client; 
         revision: Number(definitionRevision),
         idempotency_key: field(data, "idempotency_key"),
         attempt_budget: Number(field(data, "attempt_budget")),
+        deadline_seconds: Number(field(data, "deadline_seconds")),
       });
       selectRun(started.id);
       refresh();
@@ -158,6 +161,7 @@ export function WorkflowAdministration({ client, principal }: { client: Client; 
             </select></label>
             <label>Run idempotency key<input name="idempotency_key" minLength={8} maxLength={150} required /></label>
             <label>Attempt budget<input name="attempt_budget" type="number" min={1} max={160} defaultValue={32} required /></label>
+            <label>Deadline in seconds<input name="deadline_seconds" type="number" min={1} max={86400} defaultValue={3600} required /></label>
           </div>
           <button className="ent-primary" type="submit" disabled={mutation.pending}>Queue workflow</button>
         </form>
@@ -186,6 +190,9 @@ export function WorkflowAdministration({ client, principal }: { client: Client; 
         {detail?.error && <Feedback error={detail.error} />}
         {selected && !detail && <p role="status">Loading workflow run…</p>}
         {run && <div className="ent-view">
+          <dl className="ent-definitions"><dt>Deadline</dt><dd>{dateLabel(run.deadline_at)}</dd>
+            {run.stop_reason && <><dt>Stop reason</dt><dd>{run.stop_reason === "deadline_exceeded" ? "Deadline exceeded" : "Requester access revoked"}</dd></>}
+          </dl>
           <button type="button" onClick={refresh}>Refresh run</button>
           {pendingRun && canManage && <button type="button" disabled={mutation.pending}
             onClick={() => control(run.paused ? "resume" : "pause")}>{run.paused ? "Resume run" : "Pause run"}</button>}

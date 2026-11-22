@@ -11,6 +11,7 @@ from .models import DigestPayload, canonical_bytes
 
 DEFAULT_POOL = "default"
 DIGEST_HANDLERS = ("digest.verify.v1", "digest.verify_dependencies.v1")
+WORKFLOW_START_ROLES = ("owner", "admin", "operator", "developer", "service_agent")
 Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
@@ -94,6 +95,7 @@ class Launch(Input):
     revision: int = Field(ge=1, le=2_147_483_647, strict=True)
     idempotency_key: str = Field(min_length=8, max_length=150, pattern=r"^[A-Za-z0-9_.:-]+$")
     attempt_budget: int = Field(ge=1, le=160, strict=True)
+    deadline_seconds: int = Field(default=3600, ge=1, le=86400, strict=True)
 
 
 class Run(Input):
@@ -102,6 +104,9 @@ class Run(Input):
     revision: int
     requester_id: str
     attempt_budget: int
+    deadline_seconds: int
+    deadline_at: datetime
+    stop_reason: Literal["deadline_exceeded", "requester_revoked"] | None
     status: Literal["running", "succeeded", "failed", "cancelled", "uncertain"]
     paused: bool
     cancel_requested: bool

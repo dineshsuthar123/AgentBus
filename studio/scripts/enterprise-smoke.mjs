@@ -23,7 +23,8 @@ try {
   const external = [];
   page.on("pageerror", (error) => errors.push(error.name));
   context.on("request", (request) => {
-    if (new URL(request.url()).origin !== origin) external.push(new URL(request.url()).origin);
+    const url = new URL(request.url());
+    if (["http:", "https:", "ws:", "wss:"].includes(url.protocol) && url.origin !== origin) external.push(url.origin);
   });
   async function check(state) {
     await page.evaluate(async () => {

@@ -94,15 +94,27 @@ def qualify_restore() -> dict:
     start = time.perf_counter()
     before = compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", "syndra", "-A", "-t", "-c", query)
     compose("exec", "-T", "db", "createdb", "-U", "syndra_preview_admin", "-T", "template0", name)
-    compose(
-        "exec", "-T", "db", "sh", "-ec",
-        'pg_dump -U syndra_preview_admin -d syndra -Fc -f "/tmp/$1.dump" && '
-        'pg_restore -U syndra_preview_admin --exit-on-error -d "$1" "/tmp/$1.dump"',
-        "backup-restore", name,
-    )
-    after = compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", name, "-A", "-t", "-c", query)
-    assert before and before == after
-    return {"matching_organization_audit_heads": len(after.splitlines()), "elapsed_seconds": round(time.perf_counter() - start, 3)}
+    try:
+        compose(
+            "exec", "-T", "db", "sh", "-ec",
+            'pg_dump -U syndra_preview_admin -d syndra -Fc -f "/tmp/$1.dump" && '
+            'pg_restore -U syndra_preview_admin --exit-on-error -d "$1" "/tmp/$1.dump"',
+            "backup-restore", name,
+        )
+        after = compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", name, "-A", "-t", "-c", query)
+        assert before and before == after
+        return {"matching_organization_audit_heads": len(after.splitlines()), "elapsed_seconds": round(time.perf_counter() - start, 3)}
+    finally:
+        compose("exec", "-T", "db", "dropdb", "-U", "syndra_preview_admin", "--if-exists", name)
+        compose("exec", "-T", "db", "rm", "-f", "--", f"/tmp/{name}.dump")
+
+
+def service_revision(service: str) -> dict:
+    container = compose("ps", "-q", service)
+    image = subprocess.check_output(("docker", "inspect", container, "--format", "{{.Image}}"), text=True).strip()
+    output = subprocess.check_output(("docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}"), text=True)
+    labels = json.loads(output) or {}
+    return {"image": image, "revision": labels.get("org.opencontainers.image.revision")}
 
 
 def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = False) -> dict:
@@ -171,7 +183,9 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         assert http.get("/v1/audit/export").json()["integrity_valid"]
 
     result = {
-        "source_commit": subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT, text=True).strip(),
+        "harness_commit": subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT, text=True).strip(),
+        "source_commit": service_revision("api")["revision"],
+        "studio": service_revision("studio"),
         "qualified": ["studio asset and CSP", "two organizations", "default denial and an allowed MCP read",
                       "independent PostgreSQL verification", "separate runtime worker", "audit chain"],
     }

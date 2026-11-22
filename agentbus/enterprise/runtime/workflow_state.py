@@ -1,6 +1,38 @@
 """Shared workflow transitions inside the durable runtime transaction."""
 
 from ..audit import append_event
+from .workflow_models import WORKFLOW_START_ROLES
+
+
+def stop_ineligible_workflows(conn, tenant_id: str, worker_id: str) -> None:
+    stopped = conn.execute(
+        """
+        WITH ineligible AS (
+            SELECT r.id, CASE WHEN r.deadline_at <= statement_timestamp()
+                             THEN 'deadline_exceeded' ELSE 'requester_revoked' END AS reason
+            FROM runtime_workflow_runs r
+            LEFT JOIN principals p ON p.tenant_id = r.tenant_id AND p.id = r.requester_id
+            LEFT JOIN agents a ON a.tenant_id = r.tenant_id AND a.id = r.requester_agent_id
+            LEFT JOIN principal_resource_scopes s ON s.tenant_id = p.tenant_id AND s.principal_id = p.id
+            WHERE r.tenant_id = %s AND r.status = 'running' AND NOT r.cancel_requested
+                AND (r.deadline_at <= statement_timestamp() OR p.enabled IS NOT TRUE
+                     OR p.role <> ALL(%s) OR ((p.role = 'service_agent') <> (r.requester_agent_id IS NOT NULL))
+                     OR (r.requester_agent_id IS NOT NULL AND a.enabled IS NOT TRUE)
+                     OR s.principal_id IS NOT NULL)
+            ORDER BY r.deadline_at, r.id LIMIT 32
+        )
+        UPDATE runtime_workflow_runs r SET cancel_requested = true, stop_reason = i.reason,
+            paused = false, updated_at = clock_timestamp()
+        FROM ineligible i WHERE r.tenant_id = %s AND r.id = i.id
+        RETURNING r.id, r.stop_reason
+        """,
+        (tenant_id, list(WORKFLOW_START_ROLES), tenant_id),
+    ).fetchall()
+    for run in stopped:
+        append_event(conn, tenant_id, worker_id, "runtime.workflow.stop_requested", run["id"],
+                     {"reason": run["stop_reason"]})
+        cancel_pending(conn, tenant_id, run["id"])
+        settle_workflow(conn, tenant_id, run["id"], worker_id)
 
 
 def cancel_pending(conn, tenant_id: str, run_id: str) -> None:

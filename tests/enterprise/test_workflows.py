@@ -29,11 +29,11 @@ def definition(client, owner, steps, revision=0):
     )
 
 
-def launch(client, owner, *, key="workflow-key", revision=1, attempts=8):
+def launch(client, owner, *, key="workflow-key", revision=1, attempts=8, deadline=3600):
     return client.post(
         f"{RUNTIME}/workflow-runs", headers=owner,
         json={"definition_id": "supply", "revision": revision, "idempotency_key": key,
-              "attempt_budget": attempts},
+              "attempt_budget": attempts, "deadline_seconds": deadline},
     )
 
 
@@ -178,3 +178,24 @@ def test_workflow_claim_rechecks_live_approval_and_isolates_fingerprints(enterpr
     claim = store.claim(tenant, "workflow-test-worker", 10)
     assert claim is not None and claim.workflow_run_id == first["id"]
     assert store.finish(claim, result={"match": True})
+
+
+def test_workflows_stop_after_deadline_and_live_authority_changes(enterprise_runtime):
+    client = enterprise_runtime.client
+    tenant, owner = enterprise_runtime.create_tenant()
+    requester = member(client, owner, "requester", "developer")
+    assert definition(client, owner, [step("gate", approval_role="approver")]).status_code == 201
+    expiring = launch(client, owner, deadline=1).json()
+    assert launch(client, owner, deadline=2).status_code == 409
+    assert client.post(f"{RUNTIME}/workflow-runs/{expiring['id']}/control/pause", headers=owner).status_code == 200
+    revoked = launch(client, requester, key="revoked-workflow").json()
+    assert client.put("/v1/members/requester/resource-scope", headers=owner, json={
+        "project": "unrelated",
+    }).status_code == 200
+    store = RuntimeStore(client.app.state.db)
+    with worker_process(enterprise_runtime.dsn, tenant):
+        expired = wait_for_run(client, owner, expiring["id"], lambda row: row["status"] == "cancelled")
+        stopped = wait_for_run(client, owner, revoked["id"], lambda row: row["status"] == "cancelled")
+    assert expired["stop_reason"] == "deadline_exceeded" and expired["steps"][0]["attempt"] == 0
+    assert stopped["stop_reason"] == "requester_revoked" and stopped["steps"][0]["attempt"] == 0
+    assert store.claim(tenant, "remaining-worker", 10) is None

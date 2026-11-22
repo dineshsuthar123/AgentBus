@@ -124,7 +124,7 @@ def evidence(response: httpx.Response) -> dict:
             category = "connector_quota"
         elif rpc_message in ("MCP gateway concurrency limit reached", "MCP connector concurrency limit reached"):
             category = "gateway_backpressure"
-        elif "limit" in reason.lower() or "budget" in reason.lower():
+        elif rpc_message == "MCP quota exhausted" or "limit" in reason.lower() or "budget" in reason.lower():
             category = "policy_quota"
         else:
             category = "rate_limited"

@@ -22,13 +22,16 @@ automountServiceAccountToken: false
 {{- end }}
 
 {{- define "syndra.workerDeployment" }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" .pool) }}
+{{- fail "worker.pool must be a valid runtime identifier" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "syndra.name" .root }}-worker{{ .suffix }}
   namespace: {{ .root.Release.Namespace }}
 spec:
-  replicas: {{ .config.replicas | default 1 }}
+  replicas: {{ if hasKey .config "replicas" }}{{ .config.replicas }}{{ else }}1{{ end }}
   selector:
     matchLabels:
       {{- include "syndra.commonLabels" .root | nindent 6 }}

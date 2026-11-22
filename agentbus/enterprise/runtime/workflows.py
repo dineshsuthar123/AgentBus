@@ -16,7 +16,7 @@ from .models import canonical_bytes, digest
 from .store import RuntimeErrorResponse, RuntimeStore
 from .workflow_models import (
     DefinitionPage, DefinitionRevision, DefinitionWrite, Launch, Run, RunDetail,
-    RunPage, Vote, WorkerPage,
+    RunPage, Vote, WorkerPage, WORKFLOW_START_ROLES,
 )
 from .workflow_state import cancel_pending, prerequisite_results, settle_workflow
 
@@ -28,11 +28,11 @@ Revision = Annotated[int, Path(ge=1, le=2_147_483_647)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0, le=10000)]
 AUTHOR_ROLES = ("owner", "admin", "operator")
-START_ROLES = (*AUTHOR_ROLES, "developer", "service_agent")
+START_ROLES = WORKFLOW_START_ROLES
 READ_ROLES = (*START_ROLES, "security_admin", "policy_admin", "auditor", "approver")
 RUN_FIELDS = """
     id, definition_id, revision, requester_id, attempt_budget, status, paused,
-    cancel_requested, created_at, updated_at
+    cancel_requested, created_at, updated_at, deadline_seconds, deadline_at, stop_reason
 """
 
 
@@ -170,7 +170,9 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
             (actor.id, form.idempotency_key),
         ).fetchone()
         if previous:
-            if any(previous[key] != getattr(form, key) for key in ("definition_id", "revision", "attempt_budget")):
+            if any(previous[key] != getattr(form, key) for key in (
+                "definition_id", "revision", "attempt_budget", "deadline_seconds",
+            )):
                 raise HTTPException(409, "WORKFLOW_IDEMPOTENCY_CONFLICT")
             return _detail(conn, previous, actor)
         definition = _definition(conn, form.definition_id, form.revision)
@@ -182,11 +184,13 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
         row = conn.execute(
             f"""
             INSERT INTO runtime_workflow_runs
-                (tenant_id, id, definition_id, revision, requester_id, idempotency_key, attempt_budget)
-            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {RUN_FIELDS}
+                (tenant_id, id, definition_id, revision, requester_id, requester_agent_id, idempotency_key,
+                 attempt_budget, deadline_seconds, deadline_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, clock_timestamp() + make_interval(secs => %s))
+            RETURNING {RUN_FIELDS}
             """,
-            (tenant_id, run_id, form.definition_id, form.revision, actor.id, form.idempotency_key,
-             form.attempt_budget),
+            (tenant_id, run_id, form.definition_id, form.revision, actor.id, actor.agent_id, form.idempotency_key,
+             form.attempt_budget, form.deadline_seconds, form.deadline_seconds),
         ).fetchone()
         job_ids = {step["id"]: uuid.uuid4().hex for step in steps}
         with conn.cursor() as cursor:
@@ -220,7 +224,8 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
             )
         append_event(conn, tenant_id, actor.id, "runtime.workflow.queued", run_id,
                      {"definition_id": form.definition_id, "revision": form.revision,
-                      "attempt_budget": form.attempt_budget, "steps": len(steps)})
+                      "attempt_budget": form.attempt_budget, "deadline_seconds": form.deadline_seconds,
+                      "steps": len(steps)})
         return _detail(conn, row, actor)
 
 
