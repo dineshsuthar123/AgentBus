@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import threading
+import time
 import uuid
 
 import psycopg
@@ -14,17 +15,21 @@ from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 
 from ..actions import ActionService
+from ..auth import IDENTIFIER_PATTERN
 from ..db import Database, TENANT_PATTERN
 from ..telemetry import configure_telemetry, trace_context
 from .models import digest
 from .store import RuntimeStore
+from .workflow_models import DEFAULT_POOL, DIGEST_HANDLERS
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("syndra.enterprise.runtime")
 
 
-def work_once(runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_seconds: int) -> bool:
-    claim = runtime.claim(tenant_id, worker_id, lease_seconds)
+def work_once(
+    runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = DEFAULT_POOL,
+) -> bool:
+    claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool)
     if claim is None:
         return False
     carrier = {"traceparent": claim.traceparent} if claim.traceparent else {}
@@ -32,7 +37,10 @@ def work_once(runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_secon
         "syndra.runtime.execute", context=trace_context.extract(carrier), kind=SpanKind.CONSUMER,
     ) as span:
         span.set_attribute("syndra.runtime.kind", claim.kind)
-        if claim.kind != "digest.verify.v1":
+        if claim.workflow_run_id is not None and claim.workflow_step is not None:
+            span.set_attribute("syndra.runtime.workflow.id", claim.workflow_run_id)
+            span.set_attribute("syndra.runtime.workflow.step", claim.workflow_step)
+        if claim.kind not in DIGEST_HANDLERS:
             runtime.finish(claim, error_code="UNSUPPORTED_WORKFLOW")
             return True
 
@@ -62,11 +70,16 @@ def main() -> int:
     if not dsn:
         logger.error("Configure SYNDRA_ENTERPRISE_DSN.")
         return 2
+    pool = os.environ.get("SYNDRA_ENTERPRISE_WORKER_POOL", DEFAULT_POOL)
+    if re.fullmatch(IDENTIFIER_PATTERN, pool) is None:
+        logger.error("Configure a valid SYNDRA_ENTERPRISE_WORKER_POOL identifier.")
+        return 2
     db = Database(dsn, max_size=2)
     runtime = RuntimeStore(db)
     actions = ActionService(db)
     configure_telemetry(service_name="syndra-enterprise-worker")
     worker_id = f"worker-{uuid.uuid4().hex}"
+    next_registration = dict.fromkeys(tenants, 0.0)
     stop = threading.Event()
 
     def request_stop(*_) -> None:
@@ -77,15 +90,19 @@ def main() -> int:
     try:
         db.open()
         db.check()
-        logger.info("Worker ready for %d configured tenants.", len(tenants))
+        logger.info("Worker ready in pool %s for %d configured tenants.", pool, len(tenants))
         while not stop.is_set():
             processed = False
             for tenant_id in tenants:
                 if stop.is_set():
                     break
                 try:
+                    now = time.monotonic()
+                    if now >= next_registration[tenant_id]:
+                        runtime.register_worker(tenant_id, worker_id, pool)
+                        next_registration[tenant_id] = now + 10
                     processed = actions.reconcile_due(tenant_id) or processed
-                    processed = work_once(runtime, tenant_id, worker_id, lease_seconds=30) or processed
+                    processed = work_once(runtime, tenant_id, worker_id, lease_seconds=30, pool=pool) or processed
                 except psycopg.Error as exc:
                     # DSNs, connection details, and payload fragments are kept out of worker logs.
                     logger.warning("Worker database operation unavailable (%s).", type(exc).__name__)

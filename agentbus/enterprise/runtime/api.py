@@ -29,6 +29,7 @@ class Job(BaseModel):
     cancel_requested: bool
     result: dict[str, JsonValue] | None
     error_code: str | None
+    workflow_run_id: str | None = None
 
 
 class Attempt(BaseModel):

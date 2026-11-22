@@ -13,10 +13,11 @@ from ..auth import Principal, validate_current
 from ..db import Database
 from ..telemetry import trace_context
 from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
+from .workflow_state import cancel_pending, prerequisite_results, settle_workflow
 
 JOB_COLUMNS = """
     id, kind, status, priority, attempt, fence, available_at, created_at,
-    updated_at, lease_expires_at, cancel_requested, result, error_code
+    updated_at, lease_expires_at, cancel_requested, result, error_code, workflow_run_id
 """
 
 
@@ -36,6 +37,8 @@ class Claim:
     kind: str
     payload: dict[str, Any]
     traceparent: str | None = None
+    workflow_run_id: str | None = None
+    workflow_step: str | None = None
 
 
 class RuntimeStore:
@@ -52,6 +55,17 @@ class RuntimeStore:
     def settings(self, tenant_id: str) -> dict[str, Any]:
         with self.db.transaction(tenant_id) as conn:
             return self._settings(conn, tenant_id)
+
+    def reserve_queue(self, conn, tenant_id: str, count: int) -> None:
+        settings = self._settings(conn, tenant_id)
+        if settings["paused"]:
+            raise RuntimeErrorResponse(409, "RUNTIME_PAUSED")
+        queued = conn.execute(
+            "SELECT count(*) AS total FROM runtime_jobs WHERE tenant_id = %s AND status = 'queued'",
+            (tenant_id,),
+        ).fetchone()["total"]
+        if queued + count > settings["max_queued"]:
+            raise RuntimeErrorResponse(429, "RUNTIME_QUEUE_FULL")
 
     def configure(self, actor: Principal, settings: RuntimeSettings) -> dict[str, Any]:
         tenant_id = actor.tenant_id
@@ -80,11 +94,11 @@ class RuntimeStore:
         with self.db.transaction(tenant_id) as conn:
             lock_organization(conn, tenant_id)
             validate_current(conn, actor)
-            settings = self._settings(conn, tenant_id)
             existing = conn.execute(
                 f"""
                 SELECT {JOB_COLUMNS}, input_hash FROM runtime_jobs
                 WHERE tenant_id = %s AND requester_id = %s AND idempotency_key = %s
+                    AND workflow_run_id IS NULL
                 """,
                 (tenant_id, actor.id, job.idempotency_key),
             ).fetchone()
@@ -92,14 +106,7 @@ class RuntimeStore:
                 if existing.pop("input_hash") != input_hash:
                     raise RuntimeErrorResponse(409, "JOB_IDEMPOTENCY_CONFLICT")
                 return existing
-            if settings["paused"]:
-                raise RuntimeErrorResponse(409, "RUNTIME_PAUSED")
-            queued = conn.execute(
-                "SELECT count(*) AS total FROM runtime_jobs WHERE tenant_id = %s AND status = 'queued'",
-                (tenant_id,),
-            ).fetchone()["total"]
-            if queued >= settings["max_queued"]:
-                raise RuntimeErrorResponse(429, "RUNTIME_QUEUE_FULL")
+            self.reserve_queue(conn, tenant_id, 1)
             row = conn.execute(
                 f"""
                 INSERT INTO runtime_jobs (
@@ -168,6 +175,8 @@ class RuntimeStore:
             lock_organization(conn, tenant_id)
             validate_current(conn, actor)
             row = self._find_job(conn, tenant_id, job_id, requester_id, lock=True)
+            if row["workflow_run_id"] is not None:
+                raise RuntimeErrorResponse(409, "CANCEL_WORKFLOW_RUN")
             if row["cancel_requested"] or row["status"] == "cancelled":
                 return row
             if row["status"] not in {"queued", "running"}:
@@ -185,7 +194,20 @@ class RuntimeStore:
                 (status, tenant_id, job_id),
             ).fetchone()
 
-    def claim(self, tenant_id: str, worker_id: str, lease_seconds: int) -> Claim | None:
+    def register_worker(self, tenant_id: str, worker_id: str, pool: str) -> None:
+        with self.db.transaction(tenant_id) as conn:
+            conn.execute(
+                """
+                INSERT INTO runtime_workers (tenant_id, id, pool)
+                SELECT id, %s, %s FROM organizations WHERE id = %s AND enabled
+                ON CONFLICT (tenant_id, id) DO UPDATE SET last_seen_at = clock_timestamp()
+                """,
+                (worker_id, pool, tenant_id),
+            )
+
+    def claim(
+        self, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = "default"
+    ) -> Claim | None:
         if not 1 <= lease_seconds <= 300:
             raise ValueError("lease duration must be between 1 and 300 seconds")
         with self.db.transaction(tenant_id) as conn:
@@ -195,13 +217,17 @@ class RuntimeStore:
             settings = self._settings(conn, tenant_id)
             expired = conn.execute(
                 """
-                SELECT * FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'
+                SELECT id FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'
                 AND lease_expires_at <= clock_timestamp()
                 ORDER BY lease_expires_at LIMIT 32 FOR UPDATE SKIP LOCKED
                 """,
                 (tenant_id,),
             ).fetchall()
-            for row in expired:
+            for job in expired:
+                row = conn.execute(
+                    "SELECT * FROM runtime_jobs WHERE tenant_id = %s AND id = %s",
+                    (tenant_id, job["id"]),
+                ).fetchone()
                 self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
             if settings["paused"] or not organization["enabled"]:
                 return None
@@ -214,17 +240,42 @@ class RuntimeStore:
             row = conn.execute(
                 """
                 WITH next_job AS (
-                    SELECT tenant_id, id FROM runtime_jobs
-                    WHERE tenant_id = %s AND status = 'queued' AND available_at <= clock_timestamp()
-                    ORDER BY priority DESC, available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+                    SELECT j.tenant_id, j.id FROM runtime_jobs j
+                    WHERE j.tenant_id = %s AND j.worker_pool = %s AND j.status = 'queued'
+                        AND j.available_at <= clock_timestamp()
+                        AND (j.workflow_run_id IS NULL OR EXISTS (
+                            SELECT 1 FROM runtime_workflow_runs r
+                            WHERE r.tenant_id = j.tenant_id AND r.id = j.workflow_run_id
+                                AND r.status = 'running' AND NOT r.paused AND NOT r.cancel_requested
+                        ))
+                        AND NOT EXISTS (
+                            SELECT 1 FROM runtime_workflow_dependencies d
+                            JOIN runtime_jobs parent ON parent.tenant_id = d.tenant_id
+                                AND parent.id = d.prerequisite_job_id
+                            WHERE d.tenant_id = j.tenant_id AND d.job_id = j.id AND parent.status <> 'succeeded'
+                        )
+                        AND (j.workflow_approval_role IS NULL OR EXISTS (
+                            SELECT 1 FROM runtime_workflow_approvals a
+                            JOIN principals p ON p.tenant_id = a.tenant_id AND p.id = a.approver_id
+                            WHERE a.tenant_id = j.tenant_id AND a.job_id = j.id
+                                AND a.fingerprint = j.workflow_approval_hash AND a.decision = 'approve'
+                                AND p.enabled AND p.role = j.workflow_approval_role AND p.id <> j.requester_id
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM principal_resource_scopes s
+                                    WHERE s.tenant_id = p.tenant_id AND s.principal_id = p.id
+                                )
+                        ))
+                    ORDER BY j.priority DESC, j.available_at, j.id
+                    LIMIT 1 FOR UPDATE OF j SKIP LOCKED
                 )
                 UPDATE runtime_jobs j SET status = 'running', attempt = attempt + 1, fence = fence + 1,
                     worker_id = %s, lease_expires_at = clock_timestamp() + make_interval(secs => %s),
                     heartbeat_at = clock_timestamp(), updated_at = clock_timestamp()
                 FROM next_job n WHERE j.tenant_id = n.tenant_id AND j.id = n.id
-                RETURNING j.id, j.kind, j.payload, j.attempt, j.fence, j.traceparent
+                RETURNING j.id, j.kind, j.payload, j.attempt, j.fence, j.traceparent,
+                    j.workflow_run_id, j.workflow_step
                 """,
-                (tenant_id, worker_id, lease_seconds),
+                (tenant_id, pool, worker_id, lease_seconds),
             ).fetchone()
             if row is None:
                 return None
@@ -232,9 +283,12 @@ class RuntimeStore:
                 conn, tenant_id, worker_id, "runtime.job.claimed", row["id"],
                 {"attempt": row["attempt"], "fence": row["fence"]},
             )
+            payload = json.loads(row["payload"])
+            if row["kind"] == "digest.verify_dependencies.v1":
+                payload["document"] = prerequisite_results(conn, tenant_id, row["id"])
             return Claim(
-                tenant_id, row["id"], worker_id, row["fence"], row["kind"],
-                json.loads(row["payload"]), row["traceparent"],
+                tenant_id, row["id"], worker_id, row["fence"], row["kind"], payload,
+                row["traceparent"], row["workflow_run_id"], row["workflow_step"],
             )
 
     @staticmethod
@@ -346,3 +400,8 @@ class RuntimeStore:
             conn, row["tenant_id"], row["worker_id"], f"runtime.job.{attempt_status}", row["id"],
             {"attempt": row["attempt"], "fence": row["fence"], "error_code": error_code},
         )
+        run_id = row["workflow_run_id"]
+        if run_id is not None and status != "queued":
+            if status in {"cancelled", "failed", "uncertain"}:
+                cancel_pending(conn, row["tenant_id"], run_id)
+            settle_workflow(conn, row["tenant_id"], run_id, row["worker_id"])

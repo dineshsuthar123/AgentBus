@@ -72,11 +72,12 @@ def submit(client, headers, key, **fields):
 
 
 @contextmanager
-def worker_process(dsn, tenant, *, mode=None, trace_endpoint=None):
+def worker_process(dsn, tenant, *, mode=None, trace_endpoint=None, pool="default"):
     env = {
         **os.environ,
         "SYNDRA_ENTERPRISE_DSN": dsn,
         "SYNDRA_ENTERPRISE_WORKER_TENANTS": tenant,
+        "SYNDRA_ENTERPRISE_WORKER_POOL": pool,
     }
     if trace_endpoint:
         env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = trace_endpoint
@@ -88,7 +89,8 @@ def worker_process(dsn, tenant, *, mode=None, trace_endpoint=None):
             "import os; from agentbus.enterprise.db import Database; "
             "from agentbus.enterprise.runtime.store import RuntimeStore; "
             "db=Database(os.environ['SYNDRA_ENTERPRISE_DSN']); db.open(); "
-            "assert RuntimeStore(db).claim(os.environ['SYNDRA_ENTERPRISE_WORKER_TENANTS'], 'interrupted-worker', 1); "
+            "assert RuntimeStore(db).claim(os.environ['SYNDRA_ENTERPRISE_WORKER_TENANTS'], "
+            "'interrupted-worker', 1, pool=os.environ['SYNDRA_ENTERPRISE_WORKER_POOL']); "
             "os._exit(7)",
         ]
     else:

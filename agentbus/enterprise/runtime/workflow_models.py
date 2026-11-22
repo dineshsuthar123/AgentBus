@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+from datetime import datetime
+from graphlib import CycleError, TopologicalSorter
+from typing import Annotated, Literal
+
+from pydantic import Field, JsonValue, model_validator
+
+from ..models import ApprovalRole, Identifier, Input
+from .models import DigestPayload, canonical_bytes
+
+DEFAULT_POOL = "default"
+DIGEST_HANDLERS = ("digest.verify.v1", "digest.verify_dependencies.v1")
+Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class Step(Input):
+    id: Identifier
+    depends_on: list[Identifier] = Field(default_factory=list, max_length=31)
+    pool: Identifier = DEFAULT_POOL
+    priority: int = Field(default=0, ge=-100, le=100, strict=True)
+    max_attempts: int = Field(default=3, ge=1, le=5, strict=True)
+    approval_role: ApprovalRole | None = None
+
+
+class DigestStep(Step):
+    kind: Literal["digest.verify.v1"]
+    payload: DigestPayload
+
+
+class DependencyPayload(Input):
+    expected_sha256: Fingerprint
+
+
+class DependencyDigestStep(Step):
+    kind: Literal["digest.verify_dependencies.v1"]
+    payload: DependencyPayload
+
+
+class Definition(Input):
+    name: str = Field(min_length=1, max_length=120)
+    steps: list[Annotated[DigestStep | DependencyDigestStep, Field(discriminator="kind")]] = Field(
+        min_length=1, max_length=32
+    )
+
+    @model_validator(mode="after")
+    def validate_graph(self) -> Definition:
+        known = {step.id for step in self.steps}
+        if len(known) != len(self.steps):
+            raise ValueError("step IDs must be unique")
+        graph = {}
+        for step in self.steps:
+            dependencies = set(step.depends_on)
+            if len(dependencies) != len(step.depends_on) or not dependencies <= known:
+                raise ValueError("dependencies must be distinct workflow step IDs")
+            if isinstance(step, DependencyDigestStep) and not dependencies:
+                raise ValueError("dependency digests require at least one prerequisite")
+            graph[step.id] = step.depends_on
+        try:
+            TopologicalSorter(graph).prepare()
+        except CycleError as exc:
+            raise ValueError("workflow dependencies must be acyclic") from exc
+        if len(canonical_bytes(self.model_dump(mode="json"))) > 768 * 1024:
+            raise ValueError("workflow definition exceeds the 768 KiB limit")
+        return self
+
+
+class DefinitionWrite(Definition):
+    expected_revision: int = Field(ge=0, lt=2_147_483_647, strict=True)
+
+
+class DefinitionRevision(Input):
+    id: str
+    revision: int
+    fingerprint: str
+    created_at: datetime
+    definition: Definition
+
+
+class DefinitionSummary(Input):
+    id: str
+    revision: int
+    name: str
+    fingerprint: str
+    created_at: datetime
+
+
+class DefinitionPage(Input):
+    items: list[DefinitionSummary]
+
+
+class Launch(Input):
+    definition_id: Identifier
+    revision: int = Field(ge=1, le=2_147_483_647, strict=True)
+    idempotency_key: str = Field(min_length=8, max_length=150, pattern=r"^[A-Za-z0-9_.:-]+$")
+    attempt_budget: int = Field(ge=1, le=160, strict=True)
+
+
+class Run(Input):
+    id: str
+    definition_id: str
+    revision: int
+    requester_id: str
+    attempt_budget: int
+    status: Literal["running", "succeeded", "failed", "cancelled", "uncertain"]
+    paused: bool
+    cancel_requested: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class StepStatus(Input):
+    id: str
+    workflow_step: str
+    worker_pool: str
+    kind: str
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled", "uncertain"]
+    attempt: int
+    fence: int
+    approval_role: ApprovalRole | None
+    approval_fingerprint: str | None
+    result: dict[str, JsonValue] | None
+    error_code: str | None
+
+
+class RunDetail(Run):
+    steps: list[StepStatus]
+
+
+class RunPage(Input):
+    items: list[Run]
+
+
+class Vote(Input):
+    fingerprint: Fingerprint
+    decision: Literal["approve", "reject"]
+
+
+class WorkerRecord(Input):
+    id: str
+    pool: str
+    registered_at: datetime
+    last_seen_at: datetime
+
+
+class WorkerPage(Input):
+    items: list[WorkerRecord]
