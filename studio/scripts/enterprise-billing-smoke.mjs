@@ -2,6 +2,7 @@ import { chromium, expect } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { URL } from "node:url";
 
 const origin = new URL(process.env.SYNDRA_ENTERPRISE_BILLING_BROWSER_ORIGIN ?? "http://127.0.0.1:4174");
 const token = process.env.SYNDRA_ENTERPRISE_BILLING_BROWSER_TOKEN;
@@ -42,7 +43,7 @@ try {
   await mkdir(evidence, { recursive: true });
   await invoice.screenshot({ path: path.join(evidence, "test-paid-invoice.png") });
   await writeFile(path.join(evidence, "result.json"), JSON.stringify({ month, dispatches: 7, status: "test_paid" }) + "\n");
-  console.log("Enterprise Studio closed-month test invoice journey passed.");
+  process.stdout.write("Enterprise Studio closed-month test invoice journey passed.\n");
 } finally {
   await browser.close();
 }
