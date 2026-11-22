@@ -291,8 +291,6 @@ class _NativeTasks:
 
     def list(self, params: _List) -> dict:
         native = next((status for status, protocol in _NATIVE_STATUS.items() if protocol == params.status), "")
-        if params.status and not native:
-            return {"tasks": [], "pageSize": params.pageSize, "nextPageToken": "", "totalSize": 0}
         try:
             after = _parse_timestamp(params.statusTimestampAfter) if params.statusTimestampAfter else None
             cursor_key = sha256(json_bytes([
@@ -308,7 +306,8 @@ class _NativeTasks:
         """
         filters = (
             self.actor.tenant_id, self.actor.id, params.contextId, params.contextId,
-            native or None, native or None, after, after,
+            native or ("unsupported" if params.status else None),
+            native or ("unsupported" if params.status else None), after, after,
         )
         with self.db.transaction(self.actor.tenant_id) as conn:
             self._subject(conn)
@@ -485,7 +484,10 @@ def create_a2a_router(public_endpoint: str, *, preview: bool = False, max_inflig
                 _require_organization(task_form.tenant, actor)
                 operation = service.get if method == "GetTask" else service.cancel
                 result = await anyio.to_thread.run_sync(operation, task_form.id)
-            elif method.startswith(("CreateTaskPush", "GetTaskPush", "ListTaskPush", "DeleteTaskPush")):
+            elif method in (
+                "CreateTaskPushNotificationConfig", "GetTaskPushNotificationConfig",
+                "ListTaskPushNotificationConfigs", "DeleteTaskPushNotificationConfig",
+            ):
                 raise _ProtocolError(-32003, "Push notification delivery is unsupported")
             elif method in ("SendStreamingMessage", "SubscribeToTask", "GetExtendedAgentCard"):
                 raise _unsupported()
