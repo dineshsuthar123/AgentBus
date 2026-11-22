@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import datetime, timezone
 import json
 import os
 import threading
@@ -10,9 +9,9 @@ import time
 
 import pytest
 
-pytest.importorskip("psycopg")
+psycopg = pytest.importorskip("psycopg")
+pytest.importorskip("fastapi")
 from fastapi import FastAPI, Request
-import psycopg
 
 from test_control_plane import add_agent, client, network_app, success, tenants  # noqa: F401
 
@@ -89,7 +88,8 @@ def test_shared_quota_survives_restart_and_partitions_by_tenant_and_connector(te
 
             # Keep the concurrency and restart phases inside one real database
             # minute, including when the test starts just before a rollover.
-            seconds = datetime.now(timezone.utc).second
+            with psycopg.connect(defaults.dsn) as database:
+                seconds = float(database.execute("SELECT EXTRACT(SECOND FROM clock_timestamp())").fetchone()[0])
             if seconds >= 48:
                 time.sleep(60 - seconds)
 
