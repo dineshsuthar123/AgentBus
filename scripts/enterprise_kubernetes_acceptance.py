@@ -134,24 +134,38 @@ finally:
 
 
 def verify_policy(image):
-    pod_name = "unlabelled-check-" + uuid4().hex[:8]
+    suffix = uuid4().hex[:8]
+    pod_name = "unlabelled-check-" + suffix
+    receiver = "unlabelled-receiver-" + suffix
     service = kubedata("get", "svc", DEPLOYMENT + "-api")["spec"]["clusterIP"]
     probe = """
 import sys, urllib.request
-try:
-    urllib.request.urlopen("http://" + sys.argv[1] + ":8080/healthz", timeout=3)
-except (TimeoutError, urllib.error.URLError):
-    print("denied")
-else:
-    raise SystemExit("unexpected access")
+for url, expected in zip(sys.argv[1::2], sys.argv[2::2]):
+    try:
+        with urllib.request.urlopen(url, timeout=3) as response:
+            assert response.status == 200
+        actual = "allowed"
+    except (TimeoutError, urllib.error.URLError):
+        actual = "denied"
+    if actual != expected:
+        raise SystemExit("unexpected network policy result")
+    print(actual)
 """
     try:
+        kube("run", receiver, "--image", image, "--image-pull-policy", "Never", "--restart=Never",
+             "--command", "--", "python", "-m", "http.server", "8090", "--directory", "/tmp")
+        kube("wait", "--for=condition=Ready", f"pod/{receiver}", "--timeout=45s", timeout=50)
+        peer = kubedata("get", "pod", receiver)["status"]["podIP"]
+        peer_url = f"http://{peer}:8090/"
         output = kube("run", pod_name, "--image", image, "--image-pull-policy", "Never",
                       "--restart=Never", "--attach=true", "--pod-running-timeout=45s",
-                      "--command", "--", "python", "-c", probe, service, timeout=55)
-        assert b"denied" in output
+                      "--command", "--", "python", "-c", probe, peer_url, "allowed",
+                      f"http://{service}:8080/healthz", "denied", timeout=55)
+        assert b"allowed" in output and b"denied" in output
+        blocked = kube("exec", f"deployment/{DEPLOYMENT}-api", "--", "python", "-c", probe, peer_url, "denied")
+        assert b"denied" in blocked
     finally:
-        kube("delete", "pod", pod_name, "--ignore-not-found=true", "--wait=false")
+        kube("delete", "pod", pod_name, receiver, "--ignore-not-found=true", "--wait=false")
 
 
 def restore(admin):
@@ -245,7 +259,8 @@ except psycopg.OperationalError:
         "source_commit": revision, "kubernetes": nodes[0]["status"]["nodeInfo"]["kubeletVersion"],
         "database_migrations": int(migrations), "api_replicas_after_rollout": 2,
         "worker_replicas_after_recovery": 2, "second_worker_pool": "check",
-        "unlabelled_api_ingress": "blocked", "runtime_classes": len(kubedata("get", "runtimeclasses")["items"]),
+        "unlabelled_api_ingress": "blocked", "unlabelled_api_egress": "blocked",
+        "runtime_classes": len(kubedata("get", "runtimeclasses")["items"]),
         "service_role": "restricted", "service_tokens_automounted": False,
         "old_database_secret_rejected": True, "verified_workload_survived_restarts": True,
         "restore": restore(admin),

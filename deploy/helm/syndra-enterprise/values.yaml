@@ -57,13 +57,17 @@ mcp:
   publicBaseUrl: ""
 a2a:
   publicEndpoint: ""
+telemetry:
+  otlpEndpoint: ""
 network:
   databaseCIDR: ""
   databasePort: 5432
   identityCIDR: ""
   identityPort: 443
-  siemCIDR: ""
+  siemCIDRs: []
   siemPort: 443
+  telemetryCIDR: ""
+  telemetryPort: 4318
   dnsNamespace: kube-system
   dnsPodLabels:
     k8s-app: kube-dns

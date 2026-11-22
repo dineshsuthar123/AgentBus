@@ -190,6 +190,54 @@
         "title": "AgentPatch",
         "type": "object"
       },
+      "AlertEscalationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "AlertEscalationInput",
+        "type": "object"
+      },
+      "AlertEscalationResult": {
+        "properties": {
+          "escalation": {
+            "$ref": "#/components/schemas/EscalationRecord"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/IncidentRecord"
+          }
+        },
+        "required": [
+          "incident",
+          "escalation"
+        ],
+        "title": "AlertEscalationResult",
+        "type": "object"
+      },
       "AnchorReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -1055,6 +1103,57 @@
         "title": "DigestStep",
         "type": "object"
       },
+      "EscalationRecord": {
+        "properties": {
+          "alert_id": {
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "audit_digest": {
+            "title": "Audit Digest",
+            "type": "string"
+          },
+          "audit_sequence": {
+            "title": "Audit Sequence",
+            "type": "integer"
+          },
+          "escalated_at": {
+            "format": "date-time",
+            "title": "Escalated At",
+            "type": "string"
+          },
+          "escalated_by": {
+            "title": "Escalated By",
+            "type": "string"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "alert_id",
+          "incident_id",
+          "escalated_by",
+          "escalated_at",
+          "audit_sequence",
+          "audit_digest",
+          "trace_id"
+        ],
+        "title": "EscalationRecord",
+        "type": "object"
+      },
       "GroupInput": {
         "additionalProperties": false,
         "properties": {
@@ -1153,6 +1252,58 @@
           "title"
         ],
         "title": "IncidentInput",
+        "type": "object"
+      },
+      "IncidentRecord": {
+        "properties": {
+          "assignee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "OPEN",
+              "INVESTIGATING",
+              "RESOLVED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "assignee_id",
+          "state",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "IncidentRecord",
         "type": "object"
       },
       "IncidentUpdate": {
@@ -1627,6 +1778,13 @@
             "maximum": 160.0,
             "minimum": 1.0,
             "title": "Attempt Budget",
+            "type": "integer"
+          },
+          "deadline_seconds": {
+            "default": 3600,
+            "maximum": 86400.0,
+            "minimum": 1.0,
+            "title": "Deadline Seconds",
             "type": "integer"
           },
           "definition_id": {
@@ -2117,6 +2275,15 @@
             "title": "Created At",
             "type": "string"
           },
+          "deadline_at": {
+            "format": "date-time",
+            "title": "Deadline At",
+            "type": "string"
+          },
+          "deadline_seconds": {
+            "title": "Deadline Seconds",
+            "type": "integer"
+          },
           "definition_id": {
             "title": "Definition Id",
             "type": "string"
@@ -2148,6 +2315,21 @@
             "title": "Status",
             "type": "string"
           },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deadline_exceeded",
+                  "requester_revoked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -2160,6 +2342,9 @@
           "revision",
           "requester_id",
           "attempt_budget",
+          "deadline_seconds",
+          "deadline_at",
+          "stop_reason",
           "status",
           "paused",
           "cancel_requested",
@@ -2184,6 +2369,15 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "deadline_at": {
+            "format": "date-time",
+            "title": "Deadline At",
+            "type": "string"
+          },
+          "deadline_seconds": {
+            "title": "Deadline Seconds",
+            "type": "integer"
           },
           "definition_id": {
             "title": "Definition Id",
@@ -2223,6 +2417,21 @@
             "title": "Steps",
             "type": "array"
           },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deadline_exceeded",
+                  "requester_revoked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -2235,6 +2444,9 @@
           "revision",
           "requester_id",
           "attempt_budget",
+          "deadline_seconds",
+          "deadline_at",
+          "stop_reason",
           "status",
           "paused",
           "cancel_requested",
@@ -8217,6 +8429,129 @@
           }
         ],
         "summary": "Acknowledge"
+      }
+    },
+    "/v1/security/alerts/{alert_id}/escalate": {
+      "post": {
+        "operationId": "escalate_alert_v1_security_alerts__alert_id__escalate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertEscalationInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Form"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertEscalationResult"
+                }
+              }
+            },
+            "description": "Existing escalation"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertEscalationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Escalate Alert",
+        "tags": [
+          "Operations"
+        ]
+      }
+    },
+    "/v1/security/alerts/{alert_id}/escalation": {
+      "get": {
+        "operationId": "get_alert_escalation_v1_security_alerts__alert_id__escalation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertEscalationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Alert Escalation",
+        "tags": [
+          "Operations"
+        ]
       }
     },
     "/v1/security/incidents": {

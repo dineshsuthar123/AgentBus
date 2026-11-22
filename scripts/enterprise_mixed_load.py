@@ -232,7 +232,9 @@ def telemetry_entries(since: str) -> dict:
     }
 
 
-async def run(clients: int, duration: int, think_seconds: float, interrupt_at: int | None) -> dict:
+async def run(
+    clients: int, duration: int, think_seconds: float, interrupt_at: int | None, progress_path: Path,
+) -> dict:
     tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in TENANTS))
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
@@ -250,23 +252,33 @@ async def run(clients: int, duration: int, think_seconds: float, interrupt_at: i
         "security_read", "policy_evaluate", "counter_approve_and_verify", "workflow_execute", "security_read",
     )
 
+    def save_progress():
+        snapshot = {
+            "started_at": start_stamp, "observed_seconds": round(time.monotonic() - start, 3),
+            "requested_seconds": duration, "clients": clients, "complete": False,
+            "outcomes": dict(sum(outcomes.values(), Counter())), "network_events": events,
+            "sampling_errors": failures, "latest_resources": samples[-1],
+        }
+        temp = progress_path.with_suffix(".pending")
+        temp.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        temp.replace(progress_path)
+
     async def collect():
-        try:
-            while True:
+        while not deadline.is_set():
+            try:
                 await asyncio.wait_for(deadline.wait(), timeout=20)
                 return
-        except TimeoutError:
-            pass
-        while not deadline.is_set():
+            except TimeoutError:
+                pass
             try:
                 samples.append({"elapsed_seconds": round(time.monotonic() - start, 3),
                                 **await asyncio.to_thread(connection_resources)})
             except (ValueError, OSError, subprocess.SubprocessError) as exc:
                 failures.append("sampling:" + type(exc).__name__)
             try:
-                await asyncio.wait_for(deadline.wait(), timeout=20)
-            except TimeoutError:
-                continue
+                save_progress()
+            except OSError as exc:
+                failures.append("progress:" + type(exc).__name__)
 
     async def supervise():
         if interrupt_at is None:
@@ -318,6 +330,7 @@ async def run(clients: int, duration: int, think_seconds: float, interrupt_at: i
             operation += 1
             await asyncio.sleep(think_seconds)
 
+    save_progress()
     async with httpx.AsyncClient(
         base_url=ORIGIN, trust_env=False, timeout=12,
         limits=httpx.Limits(max_connections=clients, max_keepalive_connections=min(clients, 128)),
@@ -365,11 +378,14 @@ def main() -> None:
     api_id = compose("ps", "-q", "api")
     image = command("docker", "inspect", api_id, "--format", "{{.Image}}")
     labels = json.loads(command("docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}")) or {}
-    report = asyncio.run(run(args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at))
+    progress = args.output.with_suffix(".progress.json")
+    report = asyncio.run(run(args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at, progress))
+    report["complete"] = True
     report["harness_commit"] = source
     report["service_commit"] = labels.get("org.opencontainers.image.revision")
     report["service_image"] = image
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    progress.unlink(missing_ok=True)
     print(json.dumps({k: v for k, v in report.items() if k not in {"segments", "samples"}}, indent=2, sort_keys=True))
 
 

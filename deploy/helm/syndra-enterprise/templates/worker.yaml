@@ -41,6 +41,10 @@ spec:
       {{- end }}
   template:
     metadata:
+      {{- if .root.Values.telemetry.otlpEndpoint }}
+      annotations:
+        checksum/config: {{ include (print .root.Template.BasePath "/common.yaml") .root | sha256sum }}
+      {{- end }}
       labels:
         {{- include "syndra.commonLabels" .root | nindent 8 }}
         app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
@@ -68,6 +72,13 @@ spec:
               value: {{ required "Each worker pool must explicitly list permitted organizations" .config.tenants | quote }}
             - name: SYNDRA_ENTERPRISE_WORKER_POOL
               value: {{ .pool | quote }}
+            {{- if .root.Values.telemetry.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "syndra.name" .root }}-config
+                  key: OTEL_EXPORTER_OTLP_ENDPOINT
+            {{- end }}
           resources:
             {{- default .root.Values.worker.resources .config.resources | toYaml | nindent 12 }}
 {{- end }}

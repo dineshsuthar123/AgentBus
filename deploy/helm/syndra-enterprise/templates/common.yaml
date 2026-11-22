@@ -33,3 +33,6 @@ data:
   {{- with .Values.a2a.publicEndpoint }}
   SYNDRA_ENTERPRISE_A2A_PUBLIC_ENDPOINT: {{ . | quote }}
   {{- end }}
+  {{- with .Values.telemetry.otlpEndpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ . | quote }}
+  {{- end }}

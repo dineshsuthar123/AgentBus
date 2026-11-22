@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_BASELINE = "a6bf56ea14fe8343c5c9a3d0824161bfea0bb5bf"
 PREVIEW_BASELINE = "013330143a30e049d7fa6baba7bdf3fb3a72672a"
+COMPLETION_START = "b5577f8b6e02fcec10ac62eb4a25b32b775b69fb"
 SOURCE = "agentbus/enterprise/"
 TEST = "tests/enterprise/"
 UI = "studio/src/enterprise/"
@@ -78,6 +79,57 @@ FEATURES = (
     ("A2A 1.0 JSON-RPC message dispatch through tenant approvals", (SOURCE + "a2a.py", SOURCE + "sdk.py",
       TEST + "test_a2a.py"), ("/v1/actions/{action_id}/dispatch", "/v1/actions/{action_id}/complete"),
      ("test_official_a2a_peer_is_gated_by_approval_and_records_only_hashes",)),
+    ("Versioned DAGs, worker pools, exact approvals and requester revalidation",
+     (SOURCE + "runtime/workflows.py", SOURCE + "runtime/workflow_state.py", SOURCE + "runtime/store.py",
+      SOURCE + "migrations/012_workflows.sql", SOURCE + "migrations/019_workflow_authority.sql",
+      UI + "WorkflowAdministration.tsx", TEST + "test_workflows.py"),
+     ("/v1/runtime/workflow-definitions/{definition_id}", "/v1/runtime/workflow-runs/{run_id}",
+      "/v1/runtime/workflow-runs/{run_id}/steps/{step_id}/approval", "/v1/runtime/workers"),
+     ("test_two_worker_pools_recover_interrupted_dag_and_pin_revision",
+      "test_workflow_admission_failure_and_propagated_cancellation",
+      "test_workflow_claim_rechecks_live_approval_and_isolates_fingerprints",
+      "test_workflows_stop_after_deadline_and_live_authority_changes")),
+    ("Distributed MCP quota and bounded backpressure",
+     (SOURCE + "gateway/circuit.py", SOURCE + "gateway_binding.py",
+      SOURCE + "migrations/013_gateway_request_windows.sql", TEST + "test_gateway_scaling.py",
+      TEST + "test_gateway_load.py", "scripts/enterprise_mixed_load.py"),
+     ("/v1/gateway/connectors",),
+     ("test_shared_quota_survives_restart_and_partitions_by_tenant_and_connector",
+      "test_quota_uses_stricter_limit_until_window_rolls")),
+    ("SIEM delivery, dead letters and tenant incident escalation",
+     (SOURCE + "siem_delivery.py", SOURCE + "siem_worker.py", SOURCE + "operations.py",
+      SOURCE + "migrations/014_siem_delivery.sql", SOURCE + "migrations/018_alert_escalations.sql",
+      UI + "SiemDelivery.tsx", TEST + "test_siem_delivery.py", TEST + "test_alert_escalation.py"),
+     ("/v1/security/alerts/{alert_id}/escalate", "/v1/security/siem/collectors",
+      "/v1/security/siem/collectors/{collector_id}/deliveries/{sequence}/retry"),
+     ("test_siem_isolation_atomic_enqueue_retry_and_dead_letter",
+      "test_siem_concurrent_claim_fencing_and_exhausted_recovery",
+      "test_standalone_worker_drains_to_a_real_collector")),
+    ("Key rotation and atomic workload credential lifecycle",
+     (SOURCE + "jwks.py", SOURCE + "workload_credentials.py", SOURCE + "migrations/015_workload_credential_lifecycle.sql",
+      UI + "WorkloadCredentials.tsx", TEST + "test_signing_keys.py", TEST + "test_workload_credentials.py"),
+     ("/v1/agents/{agent_id}/credentials", "/v1/agents/{agent_id}/credentials/{credential_id}/rotate"),
+     ("test_refresh_rotates_keys_and_closes_after_cache_expiry",
+      "test_signed_organization_cannot_be_replaced_by_header",
+      "test_scoped_credential_rotation_and_disable_are_revocable")),
+    ("Seat controls, metered invoices and synthetic payments",
+     (SOURCE + "billing.py", SOURCE + "commercial.py", SOURCE + "migrations/016_commercial_invoices.sql",
+      UI + "Billing.tsx", TEST + "test_commercial_billing.py"),
+     ("/v1/billing/usage/{month}", "/v1/billing/invoices/{month}", "/v1/billing/invoices/{month}/test-payment"),
+     ("test_closed_month_invoices_and_test_payment_are_tenant_scoped_and_idempotent",
+      "test_test_billing_fails_closed_without_preview",
+      "test_seat_limit_spans_normal_members_and_scim_provisioning", "test_seat_limit_serializes_restricted_database_writers")),
+    ("Inbound A2A task interoperability and durable cancellation",
+     (SOURCE + "a2a_inbound.py", SOURCE + "migrations/017_a2a_tasks.sql", TEST + "test_a2a_inbound.py"),
+     ("/.well-known/agent-card.json", "/v1/a2a"),
+     ("test_official_a2a_sdk_scoped_runtime_deduplication_and_cancellation",
+      "test_blocking_a2a_send_returns_native_result_or_recoverable_deadline")),
+    ("Fixed-ABI local WebAssembly execution",
+     (SOURCE + "isolation.py", SOURCE + "_windows_isolation.py", TEST + "test_isolation.py"),
+     ("/v1/runtime/capabilities",),
+     ("test_real_compute_uses_fresh_sandbox_state", "test_unavailable_ambient_capabilities",
+      "test_hosted_lifecycle_stays_disabled_without_reviewed_dependency", "test_memory_cap_and_bounds",
+      "test_parent_kills_timed_out_process_and_cleans_directory")),
 )
 
 
@@ -120,8 +172,11 @@ def generate(commit: str, reports: list[Path], fixture_reports: list[Path]) -> d
         state = "IMPLEMENTED_AND_TESTED" if passed and all(artifacts.values()) and all(api.values()) else "PARTIAL"
         coverage.append({"scope": title, "status": state, "git_blobs": artifacts, "openapi_paths": api, "tests": evidence})
     fixtures = {path.name: json.loads(path.read_text(encoding="utf-8-sig")) for path in fixture_reports}
+    changed = git("diff", "--no-renames", "--name-only", "-z", COMPLETION_START, source)
+    inventory = {path: tracked.get(path) for path in changed.split("\0") if path}
     return {
         "source_commit": source, "release_baseline": RELEASE_BASELINE, "previous_preview": PREVIEW_BASELINE,
+        "completion_start": COMPLETION_START, "changes_since_completion_start": inventory,
         "diff_against_release": git("diff", "--shortstat", RELEASE_BASELINE, source),
         "diff_since_preview": git("diff", "--shortstat", PREVIEW_BASELINE, source),
         "test_reports": test_reports, "fixture_evidence": fixtures, "verified_scopes": coverage,
