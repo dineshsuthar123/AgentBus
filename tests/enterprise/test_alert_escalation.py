@@ -180,7 +180,7 @@ def test_failed_escalation_rolls_back_incident_audit_and_outbox(tenants, monkeyp
         path = f"/v1/security/alerts/{alert['id']}"
         with monkeypatch.context() as injected_failure:
             injected_failure.setattr(operations, "append_event", append_then_fail)
-            assert owner.post(path + "/escalate").status_code == 500
+            assert owner.post(path + "/escalate", headers={"Connection": "close"}).status_code == 500
         assert owner.get(path + "/escalation").status_code == 404
         assert success(owner.get("/v1/security/incidents"))["items"] == []
         with app.state.db.transaction(tenant_id) as conn:
