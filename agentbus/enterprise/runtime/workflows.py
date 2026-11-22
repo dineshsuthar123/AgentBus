@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from contextlib import contextmanager
 from typing import Annotated, Literal
@@ -62,6 +63,8 @@ def _definition(conn, definition_id: str, revision: int) -> dict:
     ).fetchone()
     if row is None:
         raise HTTPException(404, "WORKFLOW_DEFINITION_NOT_FOUND")
+    if isinstance(row["definition"], str):
+        row["definition"] = json.loads(row["definition"])
     return row
 
 
@@ -123,14 +126,17 @@ def publish_definition(definition_id: Identifier, form: DefinitionWrite, actor: 
         if latest != form.expected_revision:
             raise HTTPException(409, "WORKFLOW_REVISION_CONFLICT")
         fingerprint = digest(value)
+        # A JSON string preserves the canonical numeric representation across a JSONB round trip.
+        stored_definition = Jsonb(canonical_bytes(value).decode("utf-8"))
         row = conn.execute(
             """
             INSERT INTO runtime_workflow_definitions (tenant_id, id, revision, name, definition, fingerprint)
             VALUES (%s, %s, %s, %s, %s, %s)
             RETURNING id, revision, fingerprint, definition, created_at
             """,
-            (actor.tenant_id, definition_id, latest + 1, form.name, Jsonb(value), fingerprint),
+            (actor.tenant_id, definition_id, latest + 1, form.name, stored_definition, fingerprint),
         ).fetchone()
+        row["definition"] = value
         append_event(conn, actor.tenant_id, actor.id, "runtime.definition.published", definition_id,
                      {"revision": row["revision"], "fingerprint": fingerprint})
         return row

@@ -199,3 +199,18 @@ def test_workflows_stop_after_deadline_and_live_authority_changes(enterprise_run
     assert expired["stop_reason"] == "deadline_exceeded" and expired["steps"][0]["attempt"] == 0
     assert stopped["stop_reason"] == "requester_revoked" and stopped["steps"][0]["attempt"] == 0
     assert store.claim(tenant, "remaining-worker", 10) is None
+
+
+def test_pinned_workflow_preserves_the_canonical_number_representation(enterprise_runtime):
+    client = enterprise_runtime.client
+    tenant, owner = enterprise_runtime.create_tenant()
+    value = {"scientific": 1e20, "negative_zero": -0.0, "ordinary": 4.5}
+    published = definition(client, owner, [step("exact-numbers", document=value)])
+    assert published.status_code == 201, published.text
+    pinned = client.get(f"{RUNTIME}/workflow-definitions/supply/1", headers=owner).json()
+    assert pinned["fingerprint"] == published.json()["fingerprint"]
+    assert digest(pinned["definition"]["steps"][0]["payload"]["document"]) == digest(value)
+    queued = launch(client, owner).json()
+    with worker_process(enterprise_runtime.dsn, tenant):
+        result = wait_for_run(client, owner, queued["id"], lambda row: row["status"] == "succeeded")
+    assert result["steps"][0]["result"]["observed_sha256"] == digest(value)
