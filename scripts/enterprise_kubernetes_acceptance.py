@@ -9,7 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import secrets
+from secrets import token_urlsafe
 import subprocess
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -193,7 +193,7 @@ def qualify(helm, revision):
     dsn_service_obj, service = get_dsn("syndra-service-db")
     assert service.username == "syndra_enterprise_service"
     replace_dsn(dsn_admin_obj, admin, host)
-    password = secrets.token_urlsafe(32)
+    password = token_urlsafe(32)
     psql(admin, f"ALTER ROLE syndra_enterprise_service PASSWORD '{password}';")
     fresh_dsn = replace_dsn(dsn_service_obj, service, host, password)
     api = f"syndra-enterprise-service:qual-{revision[:8]}"
