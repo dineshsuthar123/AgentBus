@@ -25,6 +25,8 @@ from fastapi.responses import StreamingResponse
 from test_control_plane import add_agent, client, network_app, success, tenants  # noqa: F401
 from test_gateway_scaling import _catalog, _wire
 
+from agentbus.enterprise import gateway
+
 
 def _peak_working_set() -> int:
     if os.name == "nt":
@@ -50,12 +52,30 @@ def _percentile(samples: list[float], percentile: float) -> float:
     not os.getenv("SYNDRA_GATEWAY_LOAD_REPORT"),
     reason="Set SYNDRA_GATEWAY_LOAD_REPORT to run the optional network load profile",
 )
-def test_gateway_two_replica_network_load(tenants, tmp_path):
+def test_gateway_two_replica_network_load(tenants, tmp_path, monkeypatch):
     (organization, _), defaults = tenants
     tenant = organization["tenant_id"]
     counters = {"active": 0, "peak_active": 0}
     connections: set[tuple[str, int]] = set()
     counter_lock = threading.Lock()
+
+    authority_errors: Counter[tuple[str, str]] = Counter()
+    authority_call = gateway._authority_call
+
+    async def observed_authority_call(method, *args):
+        try:
+            return await authority_call(method, *args)
+        except gateway.GatewayError as error:
+            if error.status >= 500:
+                # Emit only a phase and exception class. Inputs and credentials
+                # are intentionally absent from benchmark artifacts.
+                phase = method.__name__
+                kind = type(error.__cause__).__name__
+                with counter_lock:
+                    authority_errors[phase, kind] += 1
+            raise
+
+    monkeypatch.setattr(gateway, "_authority_call", observed_authority_call)
 
     def upstream(endpoint: str, stream: bool) -> FastAPI:
         app = FastAPI()
@@ -126,6 +146,7 @@ def test_gateway_two_replica_network_load(tenants, tmp_path):
                     with counter_lock:
                         connections.clear()
                         counters["peak_active"] = 0
+                        authority_errors.clear()
                     begin_cpu, begin = time.process_time(), time.perf_counter()
                     for batch in range(3):
                         async with anyio.create_task_group() as group:
@@ -138,6 +159,10 @@ def test_gateway_two_replica_network_load(tenants, tmp_path):
                     with counter_lock:
                         observed_connections = len(connections)
                         peak_upstream = counters["peak_active"]
+                        failures = [
+                            {"phase": phase, "exception_class": kind, "count": count}
+                            for (phase, kind), count in sorted(authority_errors.items())
+                        ]
                     return {
                         "concurrency": concurrency, "requests": len(samples), "statuses": statuses,
                         "elapsed_seconds": round(elapsed, 3), "requests_per_second": round(len(samples) / elapsed, 2),
@@ -149,6 +174,7 @@ def test_gateway_two_replica_network_load(tenants, tmp_path):
                         "test_process_peak_working_set_bytes": _peak_working_set(),
                         "distinct_upstream_socket_pairs": observed_connections,
                         "peak_simultaneous_upstream_handlers": peak_upstream,
+                        "authority_failures": failures,
                     }
 
             with psycopg.connect(settings.dsn) as database:
