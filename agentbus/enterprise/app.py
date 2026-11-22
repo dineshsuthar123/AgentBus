@@ -576,6 +576,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_siem_router(load_siem_collectors(settings.preview)))
     from .workload_credentials import create_workload_credential_router
     app.include_router(create_workload_credential_router())
+    if settings.a2a_public_endpoint:
+        from .a2a_inbound import create_a2a_router
+        app.include_router(create_a2a_router(settings.a2a_public_endpoint, preview=settings.preview))
     install_browser_identity(app, settings, db)
     from .runtime import router as runtime_router
     from .runtime.workflows import router as workflow_router

@@ -81,7 +81,9 @@ def main() -> None:
         from .app import create_app
         from .config import Settings
 
-        schema = create_app(Settings("unused", preview=True)).openapi()
+        schema = create_app(Settings(
+            "unused", preview=True, a2a_public_endpoint="http://127.0.0.1:8080/v1/a2a"
+        )).openapi()
         Path(args.output).write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return
     if args.command == "bootstrap":
