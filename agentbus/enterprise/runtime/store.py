@@ -4,7 +4,9 @@ import json
 import secrets
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
+
+from psycopg import Connection
 
 from psycopg.types.json import Jsonb
 
@@ -39,6 +41,10 @@ class Claim:
     traceparent: str | None = None
     workflow_run_id: str | None = None
     workflow_step: str | None = None
+
+
+class JobAdmission(Protocol):
+    def __call__(self, connection: Connection, job: dict[str, Any], *, created: bool) -> None: ...
 
 
 class RuntimeStore:
@@ -85,7 +91,11 @@ class RuntimeStore:
             append_event(conn, tenant_id, actor.id, "runtime.settings.updated", tenant_id, row)
             return row
 
-    def submit(self, actor: Principal, job: JobSubmission) -> dict[str, Any]:
+    def submit(
+        self, actor: Principal, job: JobSubmission, *, on_admitted: JobAdmission | None = None,
+    ) -> dict[str, Any]:
+        if on_admitted is None and job.idempotency_key.startswith("a2a:"):
+            raise RuntimeErrorResponse(422, "RESERVED_JOB_IDEMPOTENCY_NAMESPACE")
         tenant_id = actor.tenant_id
         values = job.model_dump(exclude={"idempotency_key"}, mode="json")
         input_hash = digest(values)
@@ -105,6 +115,8 @@ class RuntimeStore:
             if existing:
                 if existing.pop("input_hash") != input_hash:
                     raise RuntimeErrorResponse(409, "JOB_IDEMPOTENCY_CONFLICT")
+                if on_admitted is not None:
+                    on_admitted(conn, existing, created=False)
                 return existing
             self.reserve_queue(conn, tenant_id, 1)
             row = conn.execute(
@@ -124,6 +136,8 @@ class RuntimeStore:
             append_event(
                 conn, tenant_id, actor.id, "runtime.job.queued", row["id"], {"kind": job.kind}
             )
+            if on_admitted is not None:
+                on_admitted(conn, row, created=True)
             return row
 
     def list_jobs(
