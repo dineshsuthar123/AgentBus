@@ -8,6 +8,7 @@ import hmac
 import json
 import re
 import secrets
+import time
 from dataclasses import dataclass, field
 from urllib.parse import urlencode, urlsplit
 
@@ -18,8 +19,9 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from .audit import append_event, lock_organization
 from .auth import Principal, token_digest, unauthorized, validate_current
-from .scopes import bind_resource_scope
 from .db import TENANT_PATTERN
+from .jwks import SigningKeys, check_token_lifetime, key_id
+from .scopes import bind_resource_scope
 
 _FLOW_PATH = "/v1/browser"
 _CALLBACK_PATH = _FLOW_PATH + "/callback"
@@ -73,10 +75,10 @@ class BrowserSettings:
 
 
 class BrowserIdentity:
-    def __init__(self, settings: BrowserSettings, db):
+    def __init__(self, settings: BrowserSettings, db, keys: SigningKeys | None = None):
         self.settings = settings
         self.db = db
-        self.jwks = jwt.PyJWKClient(settings.jwks_url, timeout=4, lifespan=120)
+        self.jwks = keys if keys is not None else SigningKeys(settings.jwks_url)
         prefix = "__Host-" if settings.secure else ""
         self.flow_path = "/" if settings.secure else _FLOW_PATH
         self.session_path = "/" if settings.secure else "/v1"
@@ -188,17 +190,14 @@ class BrowserIdentity:
             or any(len(request.query_params.getlist(key)) > 1 for key in ("state", "iss", "error", "code"))
         ):
             return self.failure()
-        subject = self._exchange(code, pending["verifier"], pending["nonce"])
-        if subject is None:
+        proof = self._exchange(code, pending["verifier"], pending["nonce"])
+        if proof is None:
             return self.failure()
+        subject, expires = proof
         session_cookie = f"bs1.{tenant}.{secrets.token_urlsafe(32)}"
         digest = token_digest(session_cookie)
         previous = request.cookies.get(self.session_cookie, "")
         previous_match = _SESSION_COOKIE.fullmatch(previous)
-        if previous_match and previous_match[1] != tenant:
-            # Tenant switches revoke the prior session without cross-tenant row access.
-            with self.db.transaction(previous_match[1]) as conn:
-                conn.execute("DELETE FROM oidc_browser_sessions WHERE session_digest=%s", (token_digest(previous),))
         with self.db.transaction(tenant) as conn:
             organization = lock_organization(conn, tenant)
             row = conn.execute(
@@ -207,7 +206,9 @@ class BrowserIdentity:
                 """,
                 (self.settings.issuer, subject),
             ).fetchone()
-            if not row or not organization or not organization["enabled"]:
+            now = time.time()
+            expires = min(expires, int(now) + _SESSION_SECONDS)
+            if not row or not organization or not organization["enabled"] or expires - now < 1:
                 return self.failure()
             conn.execute("DELETE FROM oidc_browser_sessions WHERE expires_at <= clock_timestamp()")
             if previous_match and previous_match[1] == tenant:
@@ -215,15 +216,19 @@ class BrowserIdentity:
             conn.execute(
                 """
                 INSERT INTO oidc_browser_sessions (tenant_id,session_digest,principal_id,issuer,subject,expires_at)
-                VALUES (%s,%s,%s,%s,%s,clock_timestamp() + make_interval(secs => %s))
+                VALUES (%s,%s,%s,%s,%s,to_timestamp(%s))
                 """,
-                (tenant, digest, row["id"], self.settings.issuer, subject, _SESSION_SECONDS),
+                (tenant, digest, row["id"], self.settings.issuer, subject, expires),
             )
             append_event(conn, tenant, row["id"], "identity.browser_signed_in", row["id"], {})
+        if previous_match and previous_match[1] != tenant:
+            # Tenant switches revoke the prior session without cross-tenant row access.
+            with self.db.transaction(previous_match[1]) as conn:
+                conn.execute("DELETE FROM oidc_browser_sessions WHERE session_digest=%s", (token_digest(previous),))
         response = self.redirect(self.settings.origin + "/enterprise/")
         self._clear_flow(response)
         response.set_cookie(
-            self.session_cookie, session_cookie, max_age=_SESSION_SECONDS, path=self.session_path,
+            self.session_cookie, session_cookie, max_age=max(0, int(expires - time.time())), path=self.session_path,
             httponly=True, samesite="lax", secure=self.settings.secure,
         )
         return response
@@ -243,7 +248,7 @@ class BrowserIdentity:
         )
         return response
 
-    def _exchange(self, code: str, verifier: str, nonce: str) -> str | None:
+    def _exchange(self, code: str, verifier: str, nonce: str) -> tuple[str, int] | None:
         data = {
             "grant_type": "authorization_code",
             "code": code,
@@ -257,6 +262,7 @@ class BrowserIdentity:
             data["client_id"] = self.settings.client_id
         try:
             payload = bytearray()
+            deadline = time.monotonic() + 5
             with httpx.Client(timeout=5, follow_redirects=False, trust_env=False) as http:
                 with http.stream(
                     "POST", self.settings.token_url, data=data, auth=auth,
@@ -267,24 +273,25 @@ class BrowserIdentity:
                         return None
                     if response.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
                         return None
-                    for chunk in response.iter_raw(chunk_size=32 * 1024):
-                        payload.extend(chunk)
-                        if len(payload) > 256 * 1024:
+                    for chunk in response.iter_raw():
+                        if len(payload) + len(chunk) > 256 * 1024 or time.monotonic() > deadline:
                             return None
+                        payload.extend(chunk)
             document = json.loads(payload)
             token = document.get("id_token") if isinstance(document, dict) else None
             if not isinstance(token, str) or not token.isascii() or len(token) > 16384:
                 return None
             header = jwt.get_unverified_header(token)
-            if header.get("alg") != "RS256" or header.get("typ", "JWT") != "JWT":
+            if header.get("alg") != "RS256" or header.get("typ", "JWT") != "JWT" or "crit" in header:
                 return None
-            if not isinstance(header.get("kid"), str) or not 1 <= len(header["kid"]) <= 256:
+            if not key_id(header.get("kid")):
                 return None
-            key = self.jwks.get_signing_key_from_jwt(token)
+            key = self.jwks.key(header["kid"])
             claims = jwt.decode(
-                token, key.key, algorithms=["RS256"], issuer=self.settings.issuer, audience=self.settings.client_id,
+                token, key, algorithms=["RS256"], issuer=self.settings.issuer, audience=self.settings.client_id,
                 options={"require": ["iss", "sub", "aud", "exp", "iat", "nonce"]},
             )
+            check_token_lifetime(claims)
             azp = claims.get("azp")
             audiences = claims["aud"]
             if (isinstance(audiences, list) and len(audiences) != 1 or azp is not None) and azp != self.settings.client_id:
@@ -297,8 +304,8 @@ class BrowserIdentity:
                 or not isinstance(subject, str) or not 1 <= len(subject) <= 500
             ):
                 return None
-            return subject
-        except (httpx.HTTPError, jwt.PyJWTError, UnicodeError, ValueError, TypeError, RecursionError, OSError):
+            return subject, claims["exp"]
+        except (httpx.HTTPError, jwt.PyJWTError, UnicodeError, ValueError, TypeError, RecursionError, OSError, OverflowError):
             return None
 
     @staticmethod
@@ -316,7 +323,9 @@ class BrowserIdentity:
 
 def install_browser_identity(app: FastAPI, settings, db) -> None:
     config = settings.browser()
-    identity = BrowserIdentity(config, db) if config is not None else None
+    oauth = getattr(getattr(app.state, "auth", None), "oauth", None)
+    shared = oauth.jwks if config is not None and oauth is not None and oauth.jwks.url == config.jwks_url else None
+    identity = BrowserIdentity(config, db, shared) if config is not None else None
     app.state.browser_identity = identity
     router = APIRouter(prefix=_FLOW_PATH, tags=["Browser identity"])
 

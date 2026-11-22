@@ -12,7 +12,7 @@ from .models import Identifier, Input
 SCOPED_ROLES = ("developer", "approver", "operator", "auditor", "viewer")
 SCOPED_ROUTES = frozenset({
     "me", "agents", "agent_detail", "agent_revisions", "list_actions", "action_detail", "receipt",
-    "evaluate", "approve", "cancel_action",
+    "evaluate", "approve", "cancel_action", "list_workload_credentials", "rotate_workload_credential",
 })
 Actor = Annotated[Principal, Depends(require_principal)]
 

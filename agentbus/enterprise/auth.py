@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request, Security
 from fastapi.security import HTTPBearer
 
 from .db import TENANT_PATTERN
+from .jwks import SigningKeys, check_token_lifetime, key_id
 
 ROLES = (
     "owner", "admin", "security_admin", "policy_admin", "developer",
@@ -79,27 +80,26 @@ class OAuthVerifier:
             raise ValueError("OAuth audience is required")
         self.issuer = issuer
         self.audience = audience
-        self.jwks = jwt.PyJWKClient(jwks_url, timeout=3, lifespan=120)
+        self.jwks = SigningKeys(jwks_url)
 
     def claims(self, token: str, *, audience: str | None = None) -> dict:
         try:
             header = jwt.get_unverified_header(token)
-            if header.get("typ") not in ("at+jwt", "application/at+jwt") or header.get("alg") != "RS256":
+            if header.get("typ") not in ("at+jwt", "application/at+jwt") or header.get("alg") != "RS256" or "crit" in header:
                 raise unauthorized()
-            if not isinstance(header.get("kid"), str) or not 1 <= len(header["kid"]) <= 256:
+            if not key_id(header.get("kid")):
                 raise unauthorized()
-            key = self.jwks.get_signing_key_from_jwt(token)
+            key = self.jwks.key(header["kid"])
             claims = jwt.decode(
-                token, key.key, algorithms=["RS256"], issuer=self.issuer,
+                token, key, algorithms=["RS256"], issuer=self.issuer,
                 audience=audience or self.audience,
                 options={"require": ["iss", "aud", "sub", "exp", "iat", "jti", "client_id"]},
             )
-            if any(not isinstance(claims[key], str) or not claims[key] for key in ("sub", "jti", "client_id")):
+            if any(not isinstance(claims[key], str) or not 1 <= len(claims[key]) <= 500 for key in ("sub", "jti", "client_id")):
                 raise unauthorized()
-            if claims["exp"] - claims["iat"] > 3600 or claims["iat"] > claims["exp"]:
-                raise unauthorized()
+            check_token_lifetime(claims)
             return claims
-        except (jwt.PyJWTError, TypeError, ValueError, OSError, RecursionError):
+        except (jwt.PyJWTError, TypeError, ValueError, OSError, RecursionError, OverflowError):
             raise unauthorized() from None
 
 
@@ -137,7 +137,10 @@ class Authentication:
                 return Principal(tenant_id=tenant, **row)
         elif self.oauth and not opaque:
             claims = self.oauth.claims(token, audience=audience)
-            tenant = organization or claims.get("syndra_org")
+            signed_organization = claims.get("syndra_org")
+            if organization is not None and signed_organization is not None and organization != signed_organization:
+                raise unauthorized()
+            tenant = organization if organization is not None else signed_organization
             if not isinstance(tenant, str) or not re.fullmatch(TENANT_PATTERN, tenant):
                 raise unauthorized()
             scope_string = claims.get("scope", "")

@@ -53,6 +53,7 @@ def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants, 
     public_jwk = {**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key())), "kid": "browser-fixture"}
     identity = FastAPI()
     calls = []
+    token_expiries = {}
     allowed_subject = "browser-fixture-subject"
     signed_issuer = None
 
@@ -69,9 +70,12 @@ def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants, 
         assert challenge == flow["code_challenge"][0]
         assert form["redirect_uri"] == [origin + "/v1/browser/callback"]
         assert form["client_id"] == ["fixture-studio"]
+        now = int(time.time())
+        expiry = now + 120 if form["code"][0] != "expired" else now - 1
+        token_expiries[form["code"][0]] = expiry
         return {"id_token": jwt.encode({
             "iss": signed_issuer, "aud": "fixture-studio", "sub": allowed_subject,
-            "iat": int(time.time()), "exp": int(time.time()) + 120, "nonce": flow["nonce"][0],
+            "iat": now - 10, "exp": expiry, "nonce": flow["nonce"][0],
         }, key, algorithm="RS256", headers={"kid": "browser-fixture"})}
 
     origin = "https://studio.example.test"
@@ -93,6 +97,7 @@ def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants, 
         # This supports the same router in tests and the standalone service factory.
         if not hasattr(app.state, "browser_identity"):
             install_browser_identity(app, configuration, app.state.db)
+        assert app.state.browser_identity.jwks is app.state.auth.oauth.jwks
         with TestClient(app, base_url=origin) as browser:
             owner = {"Authorization": f"Bearer {alpha['credential']['token']}"}
             success(browser.post("/v1/members", headers=owner, json={
@@ -137,6 +142,11 @@ def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants, 
             assert result.headers["location"] == origin + "/enterprise/"
             assert "oidc" not in result.headers["location"]
             assert result.headers["referrer-policy"] == "no-referrer"
+            with app.state.db.transaction(alpha["tenant_id"]) as conn:
+                assert conn.execute(
+                    "SELECT extract(epoch from expires_at)::bigint AS expiry FROM oidc_browser_sessions "
+                    "WHERE principal_id='browser-member'"
+                ).fetchone()["expiry"] == token_expiries["accept-once"]
             session = success(browser.get("/v1/browser/session"))["session"]
             csrf = {"X-Syndra-CSRF": session["csrf_token"]}
             assert session["principal"]["id"] == "browser-member"
@@ -163,3 +173,8 @@ def test_browser_code_flow_binds_membership_and_revokes_on_deprovision(tenants, 
                 ).fetchone()["count"] == 0
                 conn.execute("UPDATE principals SET enabled=true WHERE id='browser-member'")
             assert browser.get("/v1/me", headers=csrf).status_code == 401
+
+            proof = begin(alpha["tenant_id"], "expired")
+            result = browser.get("/v1/browser/callback", params=proof, follow_redirects=False)
+            assert result.headers["location"].endswith("?sign_in=failed")
+            assert success(browser.get("/v1/browser/session"))["session"] is None
