@@ -155,6 +155,8 @@ class WasmtimeComputeProvider:
             creationflags=subprocess.CREATE_NO_WINDOW if windows else 0,
         ) as process:
             try:
+                if time.monotonic() >= deadline:
+                    return IsolationResult(IsolationStatus.DEADLINE_EXCEEDED)
                 job = nullcontext()
                 if windows:
                     from ._windows_isolation import bound_job
