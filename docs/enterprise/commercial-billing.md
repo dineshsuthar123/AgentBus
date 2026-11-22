@@ -4,6 +4,8 @@ The existing `configure-subscription` operator command assigns an evaluation or 
 
 `GET /v1/billing` shows the current subscription, account quotas, and human seat usage. Owners, admins, and auditors with organization-wide access can query `GET /v1/billing/usage/{month}` for a particular UTC month. Use the first calendar day as `month`, such as `2026-07-01`. The count measures dispatch permits granted by the existing action service. A dispatch counts in the same transaction that records its permit. The count describes granted permits even when the external attempt later fails.
 
+In Studio, the Organization view includes seat occupancy and a UTC month picker for the usage report. The same view shows the local invoice controls when the API reports that test billing is enabled.
+
 ## Local test invoices
 
 Enable the existing Enterprise preview setting `SYNDRA_ENTERPRISE_PREVIEW=1` to use the local invoice API. The test tariff is 2 USD minor units per metered dispatch. An invoice copies the closed month's count at creation. The database protects the stored quantity, currency, unit rate, and computed total from service updates. The test ledger accepts a zero-usage month. All invoices and receipts in this API are synthetic.
@@ -20,3 +22,5 @@ Enable the existing Enterprise preview setting `SYNDRA_ENTERPRISE_PREVIEW=1` to 
 For a test payment, send `{"provider":"local-test"}` and an `Idempotency-Key` header. Repeating the same key for that invoice returns its original receipt. Reusing it for another invoice in the organization returns HTTP 409. The adapter computes its reference locally and uses zero merchant credentials. Finalization and voiding are retry-safe. The existing organization audit chain records each state change once, including the synthetic receipt reference when present.
 
 This slice covers dispatch-based monthly usage and invoice simulation. Additional usage metrics, negotiated rates, tax, refunds, merchant settlement, and production invoice processing remain open.
+
+The targeted Studio component checks run from `studio` with `npm test -- src/enterprise/Billing.test.tsx`. For a real browser smoke, start Studio and the API on the same loopback origin. Use a fresh preview organization with an evaluation subscription, one owner seat, and seven metered dispatches in a closed month. From `studio`, run `node scripts/enterprise-billing-smoke.mjs` with `SYNDRA_ENTERPRISE_BILLING_BROWSER_ORIGIN`, `SYNDRA_ENTERPRISE_BILLING_BROWSER_TOKEN` and `SYNDRA_ENTERPRISE_BILLING_BROWSER_MONTH` set for that disposable fixture.

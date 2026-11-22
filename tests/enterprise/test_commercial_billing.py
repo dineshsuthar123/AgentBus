@@ -3,7 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import os
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 
@@ -16,7 +16,7 @@ from agentbus.enterprise import commercial
 from agentbus.enterprise.app import create_app
 from agentbus.enterprise.billing import configure_subscription, is_seat_limit_exceeded
 from agentbus.enterprise.db import scoped_transaction
-from agentbus.enterprise.scim_protocol import USER
+from agentbus.enterprise.scim_protocol import GROUP, USER
 
 
 def _admin():
@@ -149,6 +149,7 @@ def test_test_billing_fails_closed_without_preview(tenants):
     app.state.settings = replace(settings, preview=False)
     token = alpha["credential"]["token"]
     with network_app(app) as url, client(url, token) as owner:
+        assert success(owner.get("/v1/billing"))["test_invoices_enabled"] is False
         assert owner.put(_invoice_path("2000-01-01")).status_code == 404
         assert owner.get("/v1/billing/invoices").status_code == 404
         assert _test_payment(owner, _invoice_path("2000-01-01"), "preview-disabled").status_code == 404
@@ -169,7 +170,9 @@ def test_seat_limit_spans_normal_members_and_scim_provisioning(tenants):
                 "schemas": [USER], "userName": "inactive", "active": False,
             }), 201)
             add_agent(owner, "external.update")
-            assert success(owner.get("/v1/billing"))["seats"] == {"active_humans": 4, "limit": 5}
+            billing = success(owner.get("/v1/billing"))
+            assert billing["test_invoices_enabled"] is True
+            assert billing["seats"] == {"active_humans": 4, "limit": 5}
             with ThreadPoolExecutor(max_workers=2) as pool:
                 directory_activation = pool.submit(owner.patch, f"/scim/v2/Users/{inactive['id']}", json={
                     "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
@@ -211,11 +214,11 @@ def test_seat_limit_serializes_restricted_database_writers(tenants):
 
     start = Barrier(2)
 
-    def claim_seat(member):
+    def claim_seat(member, synchronize):
         with psycopg.connect(settings.dsn, autocommit=True) as db:
             try:
                 with scoped_transaction(db, tenant):
-                    start.wait(timeout=5)
+                    synchronize()
                     db.execute("INSERT INTO principals (tenant_id,id,role) VALUES (%s,%s,'viewer')", (tenant, member))
             except psycopg.errors.CheckViolation as error:
                 assert is_seat_limit_exceeded(error)
@@ -223,4 +226,50 @@ def test_seat_limit_serializes_restricted_database_writers(tenants):
         return True
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(claim_seat, ("contender-one", "contender-two"))) == [False, True]
+        contenders = [
+            pool.submit(claim_seat, member, lambda: start.wait(timeout=5))
+            for member in ("contender-one", "contender-two")
+        ]
+        assert sorted(contender.result() for contender in contenders) == [False, True]
+
+    with _admin() as db, scoped_transaction(db, tenant):
+        configure_subscription(db, tenant, "business", "active", None)
+
+    started = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with _admin() as db, scoped_transaction(db, tenant):
+            configure_subscription(db, tenant, "evaluation", "active", None)
+            attempted = pool.submit(claim_seat, "after-plan-change", started.set)
+            assert started.wait(timeout=5)
+        assert attempted.result() is False
+
+
+
+def test_downgrade_preserves_existing_users_and_group_relationships(tenants):
+    (alpha, _), settings = tenants
+    tenant = alpha["tenant_id"]
+    token = alpha["credential"]["token"]
+    with network_app(settings) as url, client(url, token) as owner:
+        assert success(owner.get("/v1/billing"))["seats"] == {"active_humans": 1, "limit": None}
+        existing = [
+            success(owner.post("/scim/v2/Users", json={"schemas": [USER], "userName": f"existing-{index}"}), 201)
+            for index in range(5)
+        ]
+        members = [{"value": user["id"]} for user in existing[:2]]
+        group = success(owner.post("/scim/v2/Groups", json={
+            "schemas": [GROUP], "displayName": "Existing team", "members": members,
+        }), 201)
+        group_path = "/scim/v2/Groups/" + group["id"]
+        with _admin() as db, scoped_transaction(db, tenant):
+            configure_subscription(db, tenant, "evaluation", "active", None)
+
+        assert success(owner.get("/v1/billing"))["seats"] == {"active_humans": 6, "limit": 5}
+        assert success(owner.get(group_path)) == group
+        for user in existing:
+            assert success(owner.get("/scim/v2/Users/" + user["id"]))["active"] is True
+
+        renamed = success(owner.put(group_path, json={
+            "schemas": [GROUP], "displayName": "Renamed team", "members": members,
+        }))
+        assert renamed["displayName"] == "Renamed team"
+        assert renamed["members"] == group["members"]

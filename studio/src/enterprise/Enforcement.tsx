@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Subscription } from "./Billing";
 import { dateLabel, requestPath, type Client } from "./client";
 import { field, useDetail, useMutation, useRecords } from "./hooks";
 import { Collection, Feedback, Status } from "./shared";
@@ -24,7 +25,7 @@ export function DispatchControls({ client, role }: { client: Client; role: strin
     {["owner", "security_admin", "policy_admin", "auditor"].includes(role) &&
       <BudgetRules client={client} canEdit={role !== "auditor"} />}
     {role === "owner" && <ResourceScopes client={client} />}
-    {["owner", "admin", "auditor"].includes(role) && <Subscription client={client} />}
+    {["owner", "admin", "auditor"].includes(role) && <Subscription client={client} canEdit={role === "owner"} />}
   </div>;
 }
 
@@ -160,28 +161,5 @@ function ResourceScopes({ client }: { client: Client }) {
       </div>
       <button className="ent-primary" type="submit" disabled={mutation.pending}>Save project access</button>
     </form>
-  </section>;
-}
-
-
-interface Billing {
-  subscription: { plan: string; state: string; entitled: boolean; expires_at: string | null } | null;
-  usage: { dispatches: number; registered_agents: number };
-  limits: { monthly_dispatches: number | null; registered_agents: number | null };
-}
-
-function Subscription({ client }: { client: Client }) {
-  const result = useDetail<Billing>(client, "/v1/billing");
-  const account = result?.data;
-  return <section className="ent-panel ent-view">
-    <h2>Subscription and metering</h2>
-    <Feedback error={result?.error} />
-    {account && <dl className="ent-definitions">
-      <dt>Plan</dt><dd>{account.subscription?.plan ?? "Self-managed"}</dd>
-      <dt>Status</dt><dd>{account.subscription ? <Status value={account.subscription.state} /> : "Unmanaged"}</dd>
-      {account.subscription?.expires_at && <><dt>Expires</dt><dd>{dateLabel(account.subscription.expires_at)}</dd></>}
-      <dt>Monthly dispatches</dt><dd>{account.usage.dispatches.toLocaleString()} / {account.limits.monthly_dispatches?.toLocaleString() ?? "Unlimited by plan"}</dd>
-      <dt>Registered agents</dt><dd>{account.usage.registered_agents.toLocaleString()} / {account.limits.registered_agents?.toLocaleString() ?? "Unlimited by plan"}</dd>
-    </dl>}
   </section>;
 }

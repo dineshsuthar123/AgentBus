@@ -108,10 +108,14 @@ export interface RuntimeCapabilities {
   supported_workflows: string[];
 }
 
+interface MutationOptions {
+  idempotencyKey?: string;
+}
+
 export interface Client {
   get<T>(path: string, signal?: AbortSignal): Promise<T>;
   list<T>(path: string, signal?: AbortSignal): Promise<T[]>;
-  mutate<T>(path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", payload: unknown): Promise<T>;
+  mutate<T>(path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", payload: unknown, options?: MutationOptions): Promise<T>;
 }
 
 export class RequestError extends Error {
@@ -133,7 +137,7 @@ function formatError(body: unknown, status: number) {
 }
 
 export function createClient(credentials: string | BrowserCredentials, onUnauthenticated?: () => void): Client {
-  async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
+  async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal, options?: MutationOptions): Promise<T> {
     const queryStart = path.indexOf("?");
     const pathname = queryStart < 0 ? path : path.slice(0, queryStart);
     if (!/^\/v1\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pathname) || /[\x00-\x20\x7f]/.test(path)) {
@@ -151,6 +155,7 @@ export function createClient(credentials: string | BrowserCredentials, onUnauthe
     else headers.set("X-Syndra-CSRF", credentials.csrfToken);
     const body = payload === undefined ? undefined : JSON.stringify(payload);
     if (body !== undefined) headers.set("Content-Type", "application/json");
+    if (options?.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
     const response = await fetch(path, {
       method, headers, body, signal, cache: "no-store", credentials: bearerMode ? "omit" : "same-origin",
       redirect: "error", referrerPolicy: "no-referrer",
@@ -169,7 +174,7 @@ export function createClient(credentials: string | BrowserCredentials, onUnauthe
       if (!Array.isArray(data.items)) throw new Error("Enterprise API did not return a record list.");
       return data.items;
     },
-    mutate: (path, method, payload) => request(path, method, payload),
+    mutate: (path, method, payload, options) => request(path, method, payload, undefined, options),
   };
 }
 

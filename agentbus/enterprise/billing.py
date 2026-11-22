@@ -100,6 +100,7 @@ def create_billing_router() -> APIRouter:
             seat_limit = account.pop("seat_limit") if account else None
             return {
                 "subscription": account,
+                "test_invoices_enabled": request.app.state.settings.preview,
                 "seats": {"active_humans": seats, "limit": seat_limit},
                 "usage": {"dispatches": meter["dispatched"] if meter else 0, "registered_agents": agents},
                 "limits": {"monthly_dispatches": dispatching, "registered_agents": registered},
