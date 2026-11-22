@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DispatchControls } from "./Enforcement";
 import { DirectoryAdmin } from "./DirectoryAdmin";
 import { SiemDelivery } from "./SiemDelivery";
-import { dateLabel, requestPath, titleCase, type AuditEvent, type Client, type Principal } from "./client";
+import { dateLabel, describeError, requestPath, RequestError, titleCase, type AuditEvent, type Client, type Principal } from "./client";
 import { Collection, Empty, Feedback, Status } from "./shared";
 import { field, useDetail, useMutation, useRecords } from "./hooks";
 
@@ -22,6 +22,32 @@ interface Incident {
   assignee_id: string | null;
   updated_at: string;
   timeline?: Pick<AuditEvent, "sequence" | "kind" | "created_at" | "actor_id">[];
+  escalation?: Escalation | null;
+  action_provenance?: LinkedAction[];
+}
+interface Escalation {
+  alert_id: string;
+  incident_id: string;
+  escalated_by: string;
+  escalated_at: string;
+  audit_sequence: number;
+  audit_digest: string;
+  trace_id: string | null;
+}
+interface EscalationResult {
+  incident: Incident;
+  escalation: Escalation;
+}
+interface LinkedAction {
+  action_id: string;
+  operation: string;
+  policy_version: number;
+  fingerprint: string;
+  decision: string;
+  state: string;
+  verification_state: string | null;
+  dispatched_at: string | null;
+  trace_id: string | null;
 }
 interface Connector {
   name: string;
@@ -82,12 +108,72 @@ export function Investigations({ client, role, openAction }: { client: Client; r
         </div> : <Empty>Select an alert to inspect its record.</Empty>}
       </section>
     </div>
-    {(canRespond || role === "auditor") && <IncidentRecords client={client} canRespond={canRespond} alertId={alert?.id ?? ""} />}
+    {(canRespond || role === "auditor") &&
+      <IncidentRecords client={client} canRespond={canRespond} alertId={alert?.id ?? ""} openAction={openAction} />}
     <SiemDelivery client={client} role={role} />
   </div>;
 }
 
-function IncidentRecords({ client, canRespond, alertId }: { client: Client; canRespond: boolean; alertId: string }) {
+function AlertEscalation({ client, alertId, canRespond, onOpen }: {
+  client: Client;
+  alertId: string;
+  canRespond: boolean;
+  onOpen: (incidentId: string) => void;
+}) {
+  const [lookup, setLookup] = useState<{ result: EscalationResult | null; error?: string }>();
+  const request = useRef<AbortController | null>(null);
+  const [revision, setRevision] = useState(0);
+  const mutation = useMutation();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    request.current = controller;
+    void client.get<EscalationResult>(requestPath("security/alerts", alertId, "/escalation"), controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setLookup({ result });
+      }).catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const absent = error instanceof RequestError && error.status === 404;
+        setLookup({ result: null, error: absent ? undefined : describeError(error) });
+      });
+    return () => controller.abort();
+  }, [client, alertId, revision]);
+
+  function escalate() {
+    const active = request.current;
+    void mutation.run(async () => {
+      const result = await client.mutate<EscalationResult>(
+        requestPath("security/alerts", alertId, "/escalate"), "POST", {},
+      );
+      if (active?.signal.aborted) return;
+      setLookup({ result });
+      onOpen(result.incident.id);
+    }, "Escalation case linked.");
+  }
+
+  if (!lookup) return <p className="ent-loading" role="status">Checking alert escalation.</p>;
+  if (lookup.error) return <div className="ent-view">
+    <Feedback error={lookup.error} />
+    <button type="button" onClick={() => {
+      setLookup(undefined);
+      setRevision((value) => value + 1);
+    }}>Retry escalation lookup</button>
+  </div>;
+  const incident = lookup.result?.incident;
+  return <div className="ent-view">
+    <Feedback {...mutation} />
+    {incident ? <button type="button" onClick={() => onOpen(incident.id)}>Open escalation case</button>
+      : canRespond ? <button type="button" disabled={mutation.pending} onClick={escalate}>Escalate to incident</button>
+        : <p className="ent-meta">This alert has no escalation case.</p>}
+  </div>;
+}
+
+function IncidentRecords({ client, canRespond, alertId, openAction }: {
+  client: Client;
+  canRespond: boolean;
+  alertId: string;
+  openAction: (id: string) => void;
+}) {
   const incidents = useRecords<Incident>(client, "/v1/security/incidents");
   const [selected, setSelected] = useState("");
   const detail = useDetail<Incident>(client, selected ? requestPath("security/incidents", selected) : "", incidents.updated?.getTime());
@@ -123,6 +209,8 @@ function IncidentRecords({ client, canRespond, alertId }: { client: Client; canR
   return <section className="ent-panel ent-view">
     <h2>Incident cases</h2>
     <Feedback {...mutation} error={mutation.error || detail?.error} />
+    {alertId && <AlertEscalation key={alertId} client={client} alertId={alertId} canRespond={canRespond}
+      onOpen={(incidentId) => { setSelected(incidentId); incidents.refresh(); }} />}
     <div className="ent-two-up">
       <div className="ent-view">
         <Collection {...incidents} empty="No incident cases are recorded.">
@@ -148,10 +236,36 @@ function IncidentRecords({ client, canRespond, alertId }: { client: Client; canR
             <label>Responder principal ID<input name="assignee" defaultValue={incident.assignee_id ?? ""} maxLength={128} /></label>
             <button type="submit" disabled={mutation.pending}>Save incident</button>
           </form>}
+          {incident.escalation && <dl className="ent-definitions">
+            <dt>Escalated from alert</dt><dd><code>{incident.escalation.alert_id}</code></dd>
+            <dt>Escalated by</dt><dd>{incident.escalation.escalated_by}</dd>
+            <dt>Escalated at</dt><dd>{dateLabel(incident.escalation.escalated_at)}</dd>
+            <dt>Escalation audit sequence</dt><dd>{incident.escalation.audit_sequence}</dd>
+            <dt>Escalation audit digest</dt><dd><code>{incident.escalation.audit_digest}</code></dd>
+            {incident.escalation.trace_id && <><dt>Escalation trace</dt><dd><code>{incident.escalation.trace_id}</code></dd></>}
+          </dl>}
           <h3>Incident timeline</h3>
           {incident.timeline?.length ? <ol className="ent-cards">{incident.timeline.map((event) => <li key={event.sequence}>
             <span>{titleCase(event.kind)}</span><small>{dateLabel(event.created_at)}</small><small>{event.actor_id}</small>
           </li>)}</ol> : <Empty>No linked audit entries.</Empty>}
+          {!!incident.action_provenance?.length && <>
+            <h3>Action provenance</h3>
+            {incident.action_provenance.map((record) => <div className="ent-view" key={record.action_id}>
+              <button type="button" className="ent-item-link" onClick={() => openAction(record.action_id)}>
+                {record.operation}
+              </button>
+              <dl className="ent-definitions">
+                <dt>Action ID</dt><dd><code>{record.action_id}</code></dd>
+                <dt>Policy version</dt><dd>{record.policy_version}</dd>
+                <dt>Decision</dt><dd><Status value={record.decision} /></dd>
+                <dt>Action state</dt><dd><Status value={record.state} /></dd>
+                <dt>Fingerprint</dt><dd><code>{record.fingerprint}</code></dd>
+                {record.verification_state && <><dt>Verification</dt><dd><Status value={record.verification_state} /></dd></>}
+                {record.dispatched_at && <><dt>Dispatched</dt><dd>{dateLabel(record.dispatched_at)}</dd></>}
+                {record.trace_id && <><dt>Dispatch trace</dt><dd><code>{record.trace_id}</code></dd></>}
+              </dl>
+            </div>)}
+          </>}
         </> : <Empty>Select an incident to inspect its timeline.</Empty>}
       </div>
     </div>
