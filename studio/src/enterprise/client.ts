@@ -96,7 +96,8 @@ export interface Job {
   updated_at: string;
   lease_expires_at: string | null;
   cancel_requested: boolean;
-  requested_by?: string;
+  requester_id?: string;
+  workflow_run_id?: string | null;
   result: unknown;
   error_code: string | null;
   attempts?: Record<string, unknown>[];
@@ -133,7 +134,17 @@ function formatError(body: unknown, status: number) {
 
 export function createClient(credentials: string | BrowserCredentials, onUnauthenticated?: () => void): Client {
   async function request<T>(path: string, method: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
-    if (!/^\/v1\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(path)) throw new Error("Invalid enterprise API path.");
+    const queryStart = path.indexOf("?");
+    const pathname = queryStart < 0 ? path : path.slice(0, queryStart);
+    if (!/^\/v1\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pathname) || /[\x00-\x20\x7f]/.test(path)) {
+      throw new Error("Invalid enterprise API path.");
+    }
+    if (queryStart >= 0) {
+      const query = path.slice(queryStart + 1);
+      if (method !== "GET" || !query || query.length > 2048 || new URLSearchParams(query).toString() !== query) {
+        throw new Error("Invalid enterprise API query.");
+      }
+    }
     const headers = new Headers({ Accept: "application/json" });
     const bearerMode = typeof credentials === "string";
     if (bearerMode) headers.set("Authorization", "Bearer " + credentials);
