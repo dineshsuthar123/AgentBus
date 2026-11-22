@@ -36,12 +36,14 @@ class GatewayError(Exception):
         *,
         request_id: str | int | None = None,
         data: dict[str, Any] | None = None,
+        retry_after: int | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.request_id = request_id
         self.data = data
+        self.retry_after = retry_after
 
     def message(self) -> dict[str, Any]:
         error = {"code": self.code, "message": str(self)}

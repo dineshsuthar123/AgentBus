@@ -58,6 +58,8 @@ class Authority:
     actions: dict[str, dict] = field(default_factory=dict)
     seen: list[tuple[str, str | None]] = field(default_factory=list)
     offline: bool = False
+    quota_unavailable: bool = False
+    quota_calls: dict[tuple[str, str], int] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def authorize(self, bearer: str, resource: str | None = None) -> GatewayIdentity:
@@ -65,6 +67,16 @@ class Authority:
             raise HTTPException(401)
         self.seen.append((bearer, resource))
         return GatewayIdentity(bearer.split("-")[0], bearer)
+
+    def consume_request_budget(self, tenant: str, connector_name: str, limit: int) -> int:
+        if self.quota_unavailable:
+            raise RuntimeError("quota database unavailable")
+        with self.lock:
+            bucket = (tenant, connector_name)
+            if self.quota_calls.get(bucket, 0) >= limit:
+                return 17
+            self.quota_calls[bucket] = self.quota_calls.get(bucket, 0) + 1
+        return 0
 
     def evaluate(self, bearer: str, action: GatewayAction, resource: str | None = None) -> dict:
         self.authorize(bearer, resource)
@@ -395,3 +407,135 @@ def test_official_mcp_stdio_negotiates_and_calls_the_guarded_gateway(network, mo
     anyio.run(request_tool)
     assert calls == [("echo", "Bearer fixture-upstream")]
     assert any(row["state"] == "UNVERIFIABLE" for row in authority.actions.values())
+
+
+def test_quota_outage_fails_closed_without_creating_an_action(network):
+    endpoint, authority, outcomes = network
+    authority.quota_unavailable = True
+    client = GatewayClient(endpoint, "team-agent")
+    with pytest.raises(McpCallError) as unavailable:
+        client.call_tool("malformed", {}, idempotency_key="quota-outage")
+    assert unavailable.value.status == 503
+    assert not authority.actions and not outcomes
+
+
+def test_upstream_circuit_admits_only_one_recovery_probe(monkeypatch):
+    from agentbus.enterprise.gateway import circuit
+    from contextlib import ExitStack
+
+    class Clock:
+        now = 10.0
+
+        def monotonic(self):
+            return self.now
+
+    clock = Clock()
+    monkeypatch.setattr(circuit, "time", clock)
+    breaker = circuit.UpstreamCircuit()
+    with ExitStack() as outstanding:
+        stale = outstanding.enter_context(breaker.admit())
+        for failed_call in range(3):
+            with breaker.admit() as failure:
+                failure.healthy = False
+        stale.healthy = True
+
+    with pytest.raises(circuit.CircuitOpen) as opened:
+        with breaker.admit():
+            pytest.fail("Opened circuit admitted an attempt")
+    assert opened.value.retry_after == 30
+
+    clock.now = 40.0
+    with breaker.admit():
+        with pytest.raises(circuit.CircuitOpen):
+            with breaker.admit():
+                pytest.fail("More than one recovery attempt was admitted")
+        # A request that ends before dispatch provides no evidence about the peer.
+
+    with breaker.admit() as failed_probe:
+        failed_probe.healthy = False
+    with pytest.raises(circuit.CircuitOpen):
+        with breaker.admit():
+            pytest.fail("Failed probe closed the circuit")
+
+    clock.now = 70.0
+    with breaker.admit() as recovered:
+        recovered.healthy = True
+    with breaker.admit(), breaker.admit():
+        pass
+
+
+def test_typescript_sdk_preserves_approval_and_quota_errors_without_retry(network):
+    import os
+    from pathlib import Path
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js 22 is required for TypeScript SDK interoperability")
+    version = subprocess.check_output([node, "--version"], timeout=5, text=True).strip()
+    major, minor = map(int, version.lstrip("v").split(".")[:2])
+    if (major, minor) < (22, 17):
+        pytest.skip("Node.js 22.17+ is required for TypeScript SDK interoperability")
+
+    endpoint, authority, effects = network
+    authority.quota_calls["team", "fixture"] = 118
+    script = Path(__file__).with_name("gateway_sdk.mts")
+    subprocess.run(
+        [node, "--experimental-strip-types", str(script)], check=True, timeout=15,
+        env={
+            **os.environ, "SYNDRA_TEST_GATEWAY_ENDPOINT": endpoint,
+            "SYNDRA_TEST_GATEWAY_TOKEN": "team-agent",
+        },
+    )
+    assert authority.actions["typescript-pending"]["state"] == "PENDING_APPROVAL"
+    assert authority.actions["typescript-read"]["state"] == "UNVERIFIABLE"
+    assert effects == [("echo", "Bearer fixture-upstream")]
+
+
+def test_gateway_backpressure_preserves_capacity_for_real_work():
+    from concurrent.futures import ThreadPoolExecutor
+
+    import anyio
+
+    upstream = FastAPI()
+    started = threading.Event()
+    unblock = threading.Event()
+    effects = []
+
+    @upstream.post("/mcp")
+    async def target(request: Request):
+        data = await request.json()
+        effects.append(data["params"]["name"])
+        started.set()
+        assert await anyio.to_thread.run_sync(unblock.wait, 8)
+        return {
+            "jsonrpc": "2.0", "id": data["id"],
+            "result": {
+                "resultType": "complete", "content": [{"type": "text", "text": "done"}],
+                "structuredContent": data["params"]["arguments"],
+            },
+        }
+
+    authority = Authority()
+    with serve(upstream) as target_url:
+        app = FastAPI()
+        app.include_router(create_gateway_router(authority, (
+            connector(target_url + "/mcp", max_inflight=1, requests_per_minute=2),
+        )))
+        with serve(app) as gateway_url, ThreadPoolExecutor(max_workers=1) as tasks:
+            sdk = GatewayClient(gateway_url + "/v1/mcp/fixture", "team-agent")
+            key = {"idempotency_key": "accepted", "mirrored_parameters": {"Value": "test"}}
+            ongoing = tasks.submit(sdk.call_tool, "echo", {"value": "test"}, **key)
+            try:
+                assert started.wait(5)
+                with pytest.raises(McpCallError) as capacity_error:
+                    sdk.call_tool("echo", {"value": "test"}, mirrored_parameters={"Value": "test"})
+                assert capacity_error.value.status == 429 and capacity_error.value.code == 1004
+                assert authority.quota_calls["team", "fixture"] == 1
+                assert set(authority.actions) == {"accepted"}
+            finally:
+                unblock.set()
+            assert ongoing.result(timeout=5)["content"][0]["text"] == "done"
+            assert sdk.discover()["supportedVersions"] == [VERSION]
+    assert effects == ["echo"]

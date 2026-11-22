@@ -16,7 +16,15 @@ Set `SYNDRA_ENTERPRISE_MCP_CONNECTORS` to an operator-owned JSON file containing
 
 Use HTTPS with an IP subject alternative name on the upstream certificate. Setting `allow_private` permits explicitly reviewed private addresses. The additional `allow_development_http` flag permits HTTP on those addresses for isolated fixtures. Apply infrastructure-level egress controls in self-hosted deployments. The client uses the pinned URL, disables redirects and proxy inheritance, and sends only the connector credential upstream. Agent bearer credentials stay at the gateway.
 
-The gateway returns an operator-reviewed catalog filtered by the current policy. The catalog omits upstream descriptions and annotations. Administrators review catalog and upstream deployment revisions together. Upstream catalog discovery and drift detection are separate qualification gaps. Connector concurrency, request quotas, and the upstream circuit breaker are process-local, with durable action quotas and idempotency enforced by the control plane.
+The gateway returns an operator-reviewed catalog filtered by the current policy. The catalog omits upstream descriptions and annotations. Administrators review catalog and upstream deployment revisions together. Upstream catalog discovery and drift detection are separate qualification gaps.
+
+### Request budgets and recovery
+
+Each enabled connector has a `requests_per_minute` budget shared by all API replicas connected to the same PostgreSQL primary. The authenticated tenant and reviewed connector name identify the bucket. Revisions and replica restarts keep the current bucket. The database uses UTC minute boundaries and retains the strictest configured limit it observes within the window. Deploy the same connector configuration to each replica. The window can admit one full batch just before a boundary and another just after it.
+
+The gateway admits the authenticated request to a bounded process-local concurrency slot before charging its shared budget. Every admitted connector request consumes capacity, including discovery, invalid request bodies and policy denials. Exhaustion returns HTTP `429` with `Retry-After`. A quota database failure returns HTTP `503` before action creation or dispatch. Application-level action and dispatch budgets still apply before invoking an upstream.
+
+Each replica keeps a separate pool and recovery circuit per connector. Three consecutive upstream transport or response-validation errors open its circuit for 30 seconds. After the cooldown, one guarded call probes the peer. An approved call must supply its own valid action and idempotency key. The gateway never replays a previous dispatch to test recovery. A successful probe restores local capacity, while an interruption leaves the action eligible for normal reconciliation. API and connector concurrency remain per process, so choose replica counts and ingress limits together.
 
 For a public OAuth resource, configure `SYNDRA_ENTERPRISE_MCP_PUBLIC_BASE_URL` to the gateway's HTTPS origin and configure the enterprise OIDC issuer and JWKS. The protected-resource metadata URI is `/.well-known/oauth-protected-resource/v1/mcp/{connector}`. The gateway passes the exact resource URI to the control-plane token verifier for authorization, evaluation, action creation, and dispatch. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 
@@ -66,6 +74,14 @@ The control-plane clients expose agent enrollment, scoped credential issuance, p
 ```powershell
 python -m pytest tests/enterprise/test_gateway.py -q
 ```
+
+With disposable PostgreSQL administrator and service-role DSNs in `SYNDRA_ENTERPRISE_TEST_ADMIN_DSN` and `SYNDRA_ENTERPRISE_TEST_DSN`, run:
+
+```powershell
+python -m pytest tests/enterprise/test_gateway.py tests/enterprise/test_gateway_scaling.py -q
+```
+
+The quota test sends concurrent tool requests across two real API replicas. It checks upstream dispatch counts, restart continuity, separate tenant and connector buckets, database role isolation, and window rollover. The transport tests cover bounded local admission, cooldown recovery and typed approval and quota errors in the Python and TypeScript SDKs.
 
 Install `mcp==2.3.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.3.0/)
 

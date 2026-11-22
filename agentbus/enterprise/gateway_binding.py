@@ -14,6 +14,14 @@ class ControlPlaneGateway:
         principal.require("service_agent")
         return GatewayIdentity(principal.tenant_id, principal.agent_id)
 
+    def consume_request_budget(self, tenant: str, connector: str, limit: int) -> int:
+        with self.actions.db.transaction(tenant) as connection:
+            row = connection.execute(
+                "SELECT account_gateway_request(%s, %s, %s) AS retry_after",
+                (tenant, connector, limit),
+            ).fetchone()
+        return row["retry_after"]
+
     def evaluate(self, bearer: str, action: GatewayAction, resource: str | None = None) -> dict:
         principal = self.authentication.identify(bearer, audience=resource)
         return self.actions.evaluate(principal, ActionInput.model_validate(action.as_dict()))

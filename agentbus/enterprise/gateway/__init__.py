@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import time
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -22,6 +21,7 @@ from starlette.requests import ClientDisconnect
 
 from ..telemetry import trace_context
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
+from .circuit import CircuitOpen, UpstreamAttempt, UpstreamCircuit
 from .upstream import UpstreamError, call_upstream, connector_transport
 from .wire import (
     ACCEPT_TYPES,
@@ -74,6 +74,8 @@ class GatewayAction:
 class GatewayAuthority(Protocol):
     def authorize(self, bearer: str, resource: str | None = None) -> GatewayIdentity: ...
 
+    def consume_request_budget(self, tenant: str, connector: str, limit: int) -> int: ...
+
     def evaluate(
         self, bearer: str, action: GatewayAction, resource: str | None = None
     ) -> Mapping[str, Any]: ...
@@ -95,10 +97,7 @@ class _Route:
     semaphore: anyio.Semaphore = field(init=False)
     fingerprint: str = field(init=False)
     transport: httpx.AsyncHTTPTransport | None = field(default=None, init=False)
-    used: int = 0
-    window_start: float = field(default_factory=time.monotonic)
-    failures: int = 0
-    blocked_until: float = 0
+    circuit: UpstreamCircuit = field(default_factory=UpstreamCircuit, init=False)
 
     def __post_init__(self) -> None:
         self.semaphore = anyio.Semaphore(self.connector.max_inflight)
@@ -108,20 +107,6 @@ class _Route:
         if self.transport is None:
             self.transport = connector_transport(self.connector.max_inflight)
         return self.transport
-
-    def account(self) -> None:
-        now = time.monotonic()
-        if now - self.window_start >= 60:
-            self.window_start = now
-            self.used = 0
-        if self.used >= self.connector.requests_per_minute:
-            raise GatewayError(429, 1004, "MCP connector quota exhausted")
-        self.used += 1
-
-    def record_failure(self) -> None:
-        self.failures += 1
-        if self.failures >= 3:
-            self.blocked_until = time.monotonic() + 30
 
 
 @dataclass(frozen=True)
@@ -284,13 +269,28 @@ async def _forward(
         peer.identity.agent_id, message.method, f"mcp:{route.connector.name}:{name}",
         {"input": arguments, "connector_revision": route.fingerprint}, key,
     )
-    if route.blocked_until > time.monotonic():
-        raise GatewayError(503, 1006, "MCP upstream temporarily unavailable")
     try:
         route.connector.credential()
     except ValueError as error:
         raise GatewayError(503, 1006, "MCP upstream credential unavailable") from error
+    try:
+        with route.circuit.admit() as attempt:
+            return await _dispatch_to_upstream(request, authority, peer, route, message, entry, action, mirrored, attempt)
+    except CircuitOpen as error:
+        raise GatewayError(503, 1006, str(error), retry_after=error.retry_after) from error
 
+
+async def _dispatch_to_upstream(
+    request: Request,
+    authority: GatewayAuthority,
+    peer: _Peer,
+    route: _Route,
+    message: Message,
+    entry: Tool | Resource | Prompt,
+    action: GatewayAction,
+    mirrored: dict[str, str],
+    attempt: UpstreamAttempt,
+) -> dict[str, Any]:
     stored = await _authority_call(authority.submit, peer.bearer, action, peer.audience)
     action_id = stored.get("id")
     if not isinstance(action_id, str) or not action_id:
@@ -319,7 +319,8 @@ async def _forward(
                         carrier: dict[str, str] = {}
                         trace_context.inject(carrier)
                         result = await call_upstream(
-                            route.connection_pool(), route.connector, entry, message.method, name, arguments, mirrored,
+                            route.connection_pool(), route.connector, entry, message.method, _access_name(entry),
+                            action.arguments["input"], mirrored,
                             forwarded_key, carrier.get("traceparent", message.traceparent),
                         )
                 except UpstreamError as error:
@@ -327,14 +328,14 @@ async def _forward(
                 finally:
                     group.cancel_scope.cancel()
         if response_error is not None:
-            route.record_failure()
+            attempt.healthy = False
             raise GatewayError(
                 502, 1006, "MCP upstream result could not be established",
                 data={"actionId": action_id},
             ) from response_error
         if result is None:
             raise GatewayError(408, 1006, "MCP client disconnected after dispatch", data={"actionId": action_id})
-        route.failures = 0
+        attempt.healthy = True
         return result
     finally:
         # A network failure cannot establish whether the peer applied the operation.
@@ -429,12 +430,18 @@ def create_gateway_router(
             route = routes.get((identity.tenant, connector_name))
             if route is None or not route.connector.enabled:
                 raise GatewayError(404, 1002, "MCP connector not found")
-            route.account()
             try:
                 route.semaphore.acquire_nowait()
                 route_slot_acquired = True
             except anyio.WouldBlock as error:
                 raise GatewayError(429, 1004, "MCP connector concurrency limit reached") from error
+            retry_after = await _authority_call(
+                authority.consume_request_budget, identity.tenant, connector_name, route.connector.requests_per_minute,
+            )
+            if type(retry_after) is not int or not 0 <= retry_after <= 60:
+                raise GatewayError(503, 1005, "MCP authority returned an invalid quota decision")
+            if retry_after:
+                raise GatewayError(429, 1004, "MCP connector quota exhausted", retry_after=retry_after)
             message = parse_request(await _read_body(request), request.headers)
             request_id = message.request_id
             if message.method in ("server/discover", "ping"):
@@ -479,6 +486,8 @@ def create_gateway_router(
                 if base_url:
                     challenge += f' resource_metadata="{base_url}/.well-known/oauth-protected-resource/v1/mcp/{connector_name}", scope="mcp"'
                 response_headers["www-authenticate"] = challenge
+            elif error.retry_after is not None:
+                response_headers["retry-after"] = str(error.retry_after)
             elif error.status == 429:
                 response_headers["retry-after"] = "1"
             return JSONResponse(error.message(), status_code=error.status, headers=response_headers)
