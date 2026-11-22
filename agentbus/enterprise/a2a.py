@@ -15,9 +15,17 @@ from .sdk import ControlPlaneClient, ControlPlaneError, _validate_endpoint
 from .telemetry import trace_context
 
 OPERATION = "a2a.message.send"
+GET_TASK_OPERATION = "a2a.task.get"
+CANCEL_TASK_OPERATION = "a2a.task.cancel"
 WIRE_VERSION = "1.0"
 MAX_MESSAGE = 32 * 1024
 MAX_RESPONSE = 512 * 1024
+_TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_TASK_STATES = frozenset({
+    "TASK_STATE_UNSPECIFIED", "TASK_STATE_SUBMITTED", "TASK_STATE_WORKING",
+    "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED",
+    "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_REJECTED", "TASK_STATE_AUTH_REQUIRED",
+})
 
 
 class A2ASendError(RuntimeError):
@@ -54,16 +62,51 @@ class GovernedA2AClient:
         encoded = text.encode("utf-8")
         if not 1 <= len(encoded) <= MAX_MESSAGE:
             raise ValueError("A2A message must contain 1 to 32768 UTF-8 bytes")
-        action = self.control.submit(self.agent_id, OPERATION, "a2a:" + self.peer, {
-            "protocol_version": WIRE_VERSION, "message_sha256": sha256(encoded).hexdigest(),
+        return self._governed_call(
+            "SendMessage", OPERATION, f"a2a:{self.peer}", {"message_sha256": sha256(encoded).hexdigest()},
+            idempotency_key, {"text": text},
+        )
+
+    def get_task(self, task_id: str, *, idempotency_key: str) -> A2AReply:
+        """Read one remote task after acquiring an explicit action permit."""
+        return self._task_call("GetTask", GET_TASK_OPERATION, task_id, idempotency_key)
+
+    def cancel_task(self, task_id: str, *, idempotency_key: str) -> A2AReply:
+        """Request cancellation through its separately authorized policy operation."""
+        return self._task_call("CancelTask", CANCEL_TASK_OPERATION, task_id, idempotency_key)
+
+    def _task_call(self, method: str, operation: str, task_id: str, key: str) -> A2AReply:
+        if not _TASK_ID.fullmatch(task_id):
+            raise ValueError("Invalid A2A task identifier")
+        params: dict[str, str | int] = {"id": task_id}
+        if method == "GetTask":
+            params["historyLength"] = 0
+        return self._governed_call(
+            method, operation, f"a2a:{self.peer}:task:{task_id}", {"task_id": task_id}, key, params,
+        )
+
+    def _governed_call(
+        self, method: str, operation: str, resource: str, intent: dict, key: str, params: dict,
+    ) -> A2AReply:
+        action = self.control.submit(self.agent_id, operation, resource, {
+            "protocol_version": WIRE_VERSION,
             "peer_endpoint_sha256": sha256(self.endpoint.encode("utf-8")).hexdigest(),
-        }, idempotency_key)
+            **intent,
+        }, key)
         action_id = action["id"]
         if action["state"] != "READY":
             raise A2ASendError(action_id, action["state"])
-        self.control.dispatch(action_id)
         try:
-            answer = self._send(text, action_id)
+            self.control.dispatch(action_id)
+        except httpx.HTTPError:
+            # The peer must not receive the operation until the permit is confirmed.
+            raise A2ASendError(action_id, "DISPATCH_PERMIT_UNCONFIRMED") from None
+        if method == "SendMessage":
+            params = {"message": {
+                "role": "ROLE_USER", "messageId": action_id, "parts": [{"text": params["text"]}],
+            }}
+        try:
+            answer = self._send(method, params, action_id)
         except (httpx.HTTPError, ValueError, RecursionError):
             self._record(action_id, {"source": "a2a.jsonrpc", "response": "unknown"}, uncertain=True)
             raise A2ASendError(action_id, "UNCERTAIN") from None
@@ -80,7 +123,7 @@ class GovernedA2AClient:
             # The outbox remains authoritative if the report cannot be stored.
             raise A2ASendError(action_id, "REPORT_UNCONFIRMED") from None
 
-    def _send(self, text: str, request_id: str) -> dict:
+    def _send(self, method: str, params: dict, request_id: str) -> dict:
         headers = {
             "a2a-version": WIRE_VERSION, "accept": "application/json, application/a2a+json",
             "accept-encoding": "identity",
@@ -88,10 +131,7 @@ class GovernedA2AClient:
         if self.peer_credential is not None:
             headers["authorization"] = "Bearer " + self.peer_credential
         trace_context.inject(headers)
-        document = {
-            "jsonrpc": "2.0", "id": request_id, "method": "SendMessage",
-            "params": {"message": {"role": "ROLE_USER", "messageId": request_id, "parts": [{"text": text}]}},
-        }
+        document = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         deadline = monotonic() + 10
         with httpx.Client(trust_env=False, follow_redirects=False, timeout=5) as http:
             with http.stream("POST", self.endpoint, headers=headers, json=document) as response:
@@ -113,6 +153,15 @@ class GovernedA2AClient:
                 or reply.get("id") != request_id or "error" in reply):
             raise ValueError("Invalid A2A response envelope")
         result = reply.get("result")
+        if method in ("GetTask", "CancelTask"):
+            status = result.get("status") if isinstance(result, dict) else None
+            if (
+                not isinstance(result, dict) or result.get("id") != params["id"]
+                or not isinstance(status, dict) or not isinstance(status.get("state"), str)
+                or status["state"] not in _TASK_STATES
+            ):
+                raise ValueError("Invalid or mismatched A2A task response")
+            return {"task": result}
         if not isinstance(result, dict) or len(result) != 1 or not result.keys() <= {"task", "message"}:
             raise ValueError("Invalid A2A SendMessage response")
         if not isinstance(next(iter(result.values())), dict):

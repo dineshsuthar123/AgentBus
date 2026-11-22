@@ -78,3 +78,78 @@ def test_official_a2a_peer_is_gated_by_approval_and_records_only_hashes(tenants)
             with pytest.raises(A2ASendError) as replay:
                 a2a.send_message(private_message, idempotency_key="a2a-proof")
             assert replay.value.state == "COMPLETED" and received == [private_message]
+
+
+def test_governed_remote_status_cancel_and_uncertain_interruption(tenants):
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+
+    from agentbus.enterprise.a2a import CANCEL_TASK_OPERATION, GET_TASK_OPERATION
+
+    (tenant, _), settings = tenants
+    peer = FastAPI()
+    calls = []
+    peer_state = "TASK_STATE_WORKING"
+    target = "reviewed-task"
+
+    @peer.post("/rpc")
+    async def remote(request: Request):
+        nonlocal peer_state
+        body = await request.json()
+        if request.headers.get("authorization") != "Bearer upstream-task-credential":
+            return JSONResponse({"error": "Upstream credential missing"}, status_code=401)
+        method = body["method"]
+        task_id = body["params"]["id"]
+        calls.append((method, task_id))
+        if method == "CancelTask":
+            peer_state = "TASK_STATE_CANCELED"
+            if task_id == "interrupted-task":
+                return JSONResponse({"error": "Response unavailable"}, status_code=503)
+        return {
+            "jsonrpc": "2.0", "id": body["id"],
+            "result": {"id": task_id, "status": {"state": peer_state}},
+        }
+
+    with network_app(peer) as upstream, network_app(settings) as endpoint:
+        with client(endpoint, tenant["credential"]["token"]) as owner:
+            approver_token = add_member(owner, "approver", "approver")
+            agent, credential = add_agent(owner, GET_TASK_OPERATION, CANCEL_TASK_OPERATION, OPERATION)
+            success(owner.post("/v1/policies", json={"rules": [
+                {"name": "Read a reviewed task", "operation": GET_TASK_OPERATION, "effect": "ALLOW",
+                 "resource": "a2a:reviewed:task:" + target},
+                {"name": "Approve task cancellation", "operation": CANCEL_TASK_OPERATION,
+                 "effect": "REQUIRE_APPROVAL", "resource": "a2a:reviewed:task:" + target,
+                 "approval_stages": [{"role": "approver"}]},
+                {"name": "Test tracked interruption", "operation": CANCEL_TASK_OPERATION, "effect": "ALLOW",
+                 "resource": "a2a:reviewed:task:interrupted-task"},
+            ]}), 201)
+            control = ControlPlaneClient(endpoint, credential["token"])
+            governed = GovernedA2AClient(control, agent, "reviewed", upstream + "/rpc", "upstream-task-credential")
+
+            with pytest.raises(A2ASendError) as forbidden:
+                governed.get_task("unreviewed-task", idempotency_key="unreviewed-status")
+            assert forbidden.value.state == "DENIED" and not calls
+
+            observed = governed.get_task(target, idempotency_key="reviewed-status")
+            assert observed.payload["task"]["status"]["state"] == "TASK_STATE_WORKING"
+            assert calls == [("GetTask", target)]
+            with pytest.raises(A2ASendError) as pending:
+                governed.cancel_task(target, idempotency_key="reviewed-cancel")
+            assert pending.value.state == "PENDING_APPROVAL"
+            assert calls == [("GetTask", target)]
+            with client(endpoint, approver_token) as reviewer:
+                success(reviewer.post(f"/v1/actions/{pending.value.action_id}/approvals", json={
+                    "decision": "approve",
+                }))
+            cancelled = governed.cancel_task(target, idempotency_key="reviewed-cancel")
+            assert cancelled.payload["task"]["status"]["state"] == "TASK_STATE_CANCELED"
+            assert control.receipt(cancelled.action_id)["receipt"]["verification_state"] == "UNVERIFIABLE"
+
+            with pytest.raises(A2ASendError) as interrupted:
+                governed.cancel_task("interrupted-task", idempotency_key="interrupted-cancel")
+            assert interrupted.value.state == "UNCERTAIN"
+            with pytest.raises(A2ASendError) as replay:
+                governed.cancel_task("interrupted-task", idempotency_key="interrupted-cancel")
+            assert replay.value.state == "COMPLETED"
+            assert control.receipt(interrupted.value.action_id)["receipt"]["verification_state"] == "UNCERTAIN"
+            assert calls == [("GetTask", target), ("CancelTask", target), ("CancelTask", "interrupted-task")]
