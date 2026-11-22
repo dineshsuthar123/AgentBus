@@ -4,20 +4,21 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from psycopg.errors import CheckViolation
 
 from .audit import append_event, lock_organization
-from .auth import Principal, require_principal
+from .auth import Principal, require_principal, validate_current
+from .commercial import UTC_MONTH, create_commercial_router
 
 Actor = Annotated[Principal, Depends(require_principal)]
 PLAN_LIMITS = {"evaluation": (1000, 10), "business": (100000, 1000)}
 STATES = ("trial", "active", "suspended", "cancelled")
-UTC_MONTH = "date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date"
 
 
 def _subscription(conn, tenant: str) -> dict | None:
     return conn.execute(
         """
-        SELECT plan,state,expires_at,updated_at,
+        SELECT plan,state,expires_at,updated_at,seat_limit,
                (state IN ('trial','active') AND (expires_at IS NULL OR expires_at > clock_timestamp())) AS entitled
         FROM enterprise_subscriptions WHERE tenant_id = %s
         """,
@@ -44,6 +45,10 @@ def configure_subscription(conn, tenant: str, plan: str, state: str, expires_at:
         "plan": plan, "state": state, "expires_at": expires_at.isoformat() if expires_at else None,
     })
     return _subscription(conn, tenant)
+
+
+def is_seat_limit_exceeded(error: Exception) -> bool:
+    return isinstance(error, CheckViolation) and error.diag.constraint_name == "enterprise_human_seat_limit"
 
 
 def require_agent_capacity(conn, tenant: str) -> None:
@@ -81,16 +86,24 @@ def create_billing_router() -> APIRouter:
     def billing(request: Request, actor: Actor):
         actor.require("owner", "admin", "auditor")
         with request.app.state.db.transaction(actor.tenant_id) as conn:
+            validate_current(conn, actor)
             account = _subscription(conn, actor.tenant_id)
             dispatching, registered = PLAN_LIMITS[account["plan"]] if account else (None, None)
             meter = conn.execute(
                 f"SELECT dispatched FROM enterprise_dispatch_meter WHERE month = {UTC_MONTH}",
             ).fetchone()
             agents = conn.execute("SELECT count(*) AS count FROM agents").fetchone()["count"]
+            seats = conn.execute(
+                "SELECT count(*) AS count FROM principals WHERE tenant_id = %s AND enabled AND role <> 'service_agent'",
+                (actor.tenant_id,),
+            ).fetchone()["count"]
+            seat_limit = account.pop("seat_limit") if account else None
             return {
                 "subscription": account,
+                "seats": {"active_humans": seats, "limit": seat_limit},
                 "usage": {"dispatches": meter["dispatched"] if meter else 0, "registered_agents": agents},
                 "limits": {"monthly_dispatches": dispatching, "registered_agents": registered},
             }
 
+    router.include_router(create_commercial_router())
     return router
