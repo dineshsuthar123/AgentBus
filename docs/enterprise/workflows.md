@@ -1,0 +1,21 @@
+# Durable enterprise workflows
+
+A workflow definition is a tenant-owned directed acyclic graph. Publish a revision with `PUT /v1/runtime/workflow-definitions/{definition_id}` and the current `expected_revision`. Use `0` for a new definition. Owners, administrators and operators publish definitions. Publishing a new revision leaves the previous definition and its executions available.
+
+A definition supports up to 32 steps within a 240 KiB JSON limit. Each step has a unique ID, a worker pool, priority, attempt limit and a list of prerequisite IDs. The built-in `digest.verify.v1` handler verifies an exact JSON document against its expected SHA-256. The `digest.verify_dependencies.v1` handler verifies a canonical map of successful prerequisite step IDs to results. These handlers perform deterministic computation inside the trusted worker.
+
+Use `POST /v1/runtime/workflow-runs` with the definition ID, revision, idempotency key and total attempt budget. Set an optional `deadline_seconds` between 1 and 86,400. The default is 3,600 seconds. Run admission reserves queue capacity for all the steps in one transaction. A retry with the same key returns the existing run if its revision and budgets match.
+
+Workers lease eligible steps from PostgreSQL. A worker visits its configured tenants in rounds and uses priority within its pool. Service owners can add worker processes that share the same pool and tenant list, or route steps to a different named pool. Studio displays workers whose registration was refreshed within 40 seconds. Configure `SYNDRA_ENTERPRISE_WORKER_TENANTS` and `SYNDRA_ENTERPRISE_WORKER_POOL` on each worker. The Helm chart supports the primary worker and additional named pools with independent replicas.
+
+## Review and execution
+
+`GET /v1/runtime/workflow-runs/{run_id}` includes the step states and their durable result records. Set a step's `approval_role` to require a decision from a different enabled organization member with that role. The fingerprint binds the tenant, run, pinned definition, step inputs and the successful prerequisite results. A reviewer submits it with `POST /v1/runtime/workflow-runs/{run_id}/steps/{step_id}/approval`. Identical votes can be retried. A reviewer cannot change a recorded vote or use it for another run, and an effective approval requires the reviewer's current role and organization-wide access.
+
+The runtime scope stops admitting steps after the deadline or when the requester loses its organization-wide launch authority. A disabled workload also stops. Active leases drain through the existing runtime cancellation and reconciliation rules. A worker crash before an effect can requeue a step within its attempt budget and advances the fence on the next claim. An unknown outcome after an effect boundary stays uncertain. Failed prerequisites cancel pending work in the run.
+
+Owners, administrators and operators can pause or resume a run with `POST /v1/runtime/workflow-runs/{run_id}/control/{command}`. Use `cancel` for a run cancellation. Developers and workload identities can cancel their own runs. Pausing prevents new claims while active steps can settle. Tenant-wide queue state remains available at `/v1/runtime/settings`.
+
+Workflow records, approval decisions and state transitions are persisted in PostgreSQL and covered by the tenant audit chain. If SIEM push is configured, the same transaction queues the associated event. Worker execution restores the request trace context and adds the workflow and step IDs to the execution span. Studio shows the published version, pinned step input, prerequisite results, approval fingerprint, lease fence and result.
+
+[Workflow API and authorization](../../agentbus/enterprise/runtime/workflows.py) · [Worker tests](../../tests/enterprise/test_workflows.py) · [SIEM delivery](siem-delivery.md)
