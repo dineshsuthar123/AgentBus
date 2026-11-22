@@ -12,13 +12,16 @@ it("shows the pinned verification input and submits the server's exact approval 
     steps: [{ id: "step-1", workflow_step: "verify", worker_pool: "default", status: "queued",
       attempt: 0, fence: 0, approval_role: "approver", approval_fingerprint: fingerprint, result: null, error_code: null }],
   };
-  const mutation = vi.fn(async <T,>() => ({ ...run, status: "succeeded" }) as T);
+  const mutation = vi.fn();
   const client: Client = {
     list: async <T,>(path: string) => (path.endsWith("/workflow-runs") ? [run] : []) as T[],
     get: async <T,>(path: string) => (path.endsWith("/supply/2") ? {
       definition: { steps: [{ id: "verify", depends_on: [], payload: { document: { stage: "review" } } }] },
     } : run) as T,
-    mutate: mutation,
+    mutate: async <T,>(...args: Parameters<Client["mutate"]>) => {
+      mutation(...args);
+      return { ...run, status: "succeeded" } as T;
+    },
   };
   const user = userEvent.setup();
   render(<WorkflowAdministration client={client} principal={{
