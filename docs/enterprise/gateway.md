@@ -86,6 +86,25 @@ The quota test sends concurrent tool requests across two real API replicas. It c
 Install `mcp==2.3.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.3.0/)
 
 
+### Measure local gateway load
+
+With the same disposable database environment, select an output path for the optional load profile.
+
+```powershell
+$env:SYNDRA_GATEWAY_LOAD_REPORT = Join-Path (Get-Location) gateway-load.json
+python -m pytest tests/enterprise/test_gateway_load.py -q
+```
+
+The November 22, 2026 run used a fresh, migrated PostgreSQL 16.16 database in Docker on a 16-logical-core Windows host. Two API replicas handled one tenant's requests through two independent HTTP peers, using JSON and request-scoped SSE. Each upstream added a 20 ms fixture delay. The process resource figures include the client, both gateways, and both peers. [Raw results](gateway-load-2026-11-22.json)
+
+| Concurrent clients | Requests | Successful | Requests/s | p50 ms | p95 ms | p99 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 30 | 30 | 14.39 | 532.953 | 952.012 | 958.743 |
+| 100 | 300 | 300 | 20.00 | 4,407.453 | 5,324.208 | 5,420.882 |
+
+A prior run on the shared acceptance database returned one HTTP `503` at 100 concurrent clients. The reproduced run completed all 330 calls. The high tail latency and intermittent shared-environment failure leave the 100-client profile unqualified for a deployment latency or availability objective. The profile covers short bursts in a single tenant. A 1,000-client profile and a sustained distributed soak require separate measurements.
+
+
 ## Govern messages to reviewed A2A peers
 
 The Python SDK's `GovernedA2AClient` sends A2A 1.0 JSON-RPC `SendMessage` to a configured endpoint. Register the calling agent with `a2a.message.send` and authorize the matching `a2a:<peer>` resource. The SDK binds the action to the message and endpoint digests, then collects an authorized dispatch before sending. Use the same idempotency key and text when retrying after approval.
