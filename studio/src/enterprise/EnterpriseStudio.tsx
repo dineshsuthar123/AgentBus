@@ -228,7 +228,7 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
       <div className="ent-session">
         <strong>{principal.id}</strong><span>{principal.role}</span>
         {grants.map(({ project, environment }) => (
-          <small key={JSON.stringify([project, environment])}>{project} ? {environment ?? "All environments"}</small>
+          <small key={JSON.stringify([project, environment])}>{project} · {environment ?? "All environments"}</small>
         ))}
       </div>
     </aside>
