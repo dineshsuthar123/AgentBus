@@ -13,6 +13,7 @@ type Step = {
   fence: number;
   approval_role: string | null;
   approval_fingerprint: string | null;
+  action_binding?: { action_id: string; fingerprint: string } | null;
   result: unknown;
   error_code: string | null;
 };
@@ -96,12 +97,14 @@ export function WorkflowAdministration({ client, principal }: { client: Client; 
     const data = new FormData(event.currentTarget);
     const [definitionId, definitionRevision] = field(data, "workflow_revision").split("/");
     void mutation.run(async () => {
+      const bindings = field(data, "action_bindings");
       const started = await client.mutate<Run>(runtimePath + "/workflow-runs", "POST", {
         definition_id: definitionId,
         revision: Number(definitionRevision),
         idempotency_key: field(data, "idempotency_key"),
         attempt_budget: Number(field(data, "attempt_budget")),
         deadline_seconds: Number(field(data, "deadline_seconds")),
+        ...(bindings ? { action_bindings: asObject(bindings, "Counter action bindings") } : {}),
       });
       selectRun(started.id);
       refresh();
@@ -163,6 +166,10 @@ export function WorkflowAdministration({ client, principal }: { client: Client; 
             <label>Attempt budget<input name="attempt_budget" type="number" min={1} max={160} defaultValue={32} required /></label>
             <label>Deadline in seconds<input name="deadline_seconds" type="number" min={1} max={86400} defaultValue={3600} required /></label>
           </div>
+          {principal.role === "service_agent" && <label>Counter action bindings JSON
+            <textarea className="ent-code-input" name="action_bindings" rows={3} maxLength={8192}
+              placeholder={'{"step-id":{"action_id":"","fingerprint":""}}'} />
+          </label>}
           <button className="ent-primary" type="submit" disabled={mutation.pending}>Queue workflow</button>
         </form>
       </details>}
@@ -218,6 +225,7 @@ export function WorkflowAdministration({ client, principal }: { client: Client; 
             </dl>
             {version?.error && <Feedback error={version.error} />}
             {stepDefinition && <JsonBlock label="Pinned step input" value={stepDefinition} />}
+            {step.action_binding && <JsonBlock label="Bound action" value={step.action_binding} />}
             {!!stepDefinition?.depends_on.length && <JsonBlock label="Prerequisite results"
               value={Object.fromEntries(run.steps.filter((entry) => stepDefinition.depends_on.includes(entry.workflow_step))
                 .map((entry) => [entry.workflow_step, entry.result]))} />}

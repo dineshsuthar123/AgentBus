@@ -18,4 +18,10 @@ Owners, administrators and operators can pause or resume a run with `POST /v1/ru
 
 Workflow records, approval decisions and state transitions are persisted in PostgreSQL and covered by the tenant audit chain. If SIEM push is configured, the same transaction queues the associated event. Worker execution restores the request trace context and adds the workflow and step IDs to the execution span. Studio shows the published version, pinned step input, prerequisite results, approval fingerprint, lease fence and result.
 
+## Governed counter actions
+
+Use the `action.counter.execute.v1` step to run a conditional PostgreSQL counter update. Its definition needs a step ID and kind. A workload launches the run with an `action_bindings` object containing an `action_id` and `fingerprint` for each counter step, keyed by step ID. The action must already belong to that workload and be ready under its action policy. A workflow can add an independent step approval.
+
+An active binding reserves the action for its workflow step. The worker checks the original credential, action policy, current approvals, dispatch quotas, lockdown and lease together under the organization lock. The transaction writes the conditional update, recovery outbox and workflow effect marker together. A separate read verifies the result. After a worker crash, recovery reads the action marker and history before unblocking dependent steps. References to a completed action remain available in workflow evidence. A cancellation before dispatch releases the ordinary action permit and preserves the workflow binding record.
+
 [Workflow API and authorization](../../agentbus/enterprise/runtime/workflows.py) · [Worker tests](../../tests/enterprise/test_workflows.py) · [SIEM delivery](siem-delivery.md)

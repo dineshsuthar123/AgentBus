@@ -6,22 +6,40 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from fastapi import HTTPException
+from opentelemetry import trace
 from psycopg import Connection
 
 from psycopg.types.json import Jsonb
 
+from ..actions import ActionService
 from ..audit import append_event, lock_organization
 from ..auth import Principal, validate_current
 from ..db import Database
+from ..models import CounterInput
 from ..telemetry import trace_context
 from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
-from .workflow_models import WORKFLOW_START_ROLES
+from .workflow_models import COUNTER_HANDLER, WORKFLOW_START_ROLES
 from .workflow_state import cancel_pending, prerequisite_results, settle_workflow, stop_ineligible_workflows
 
 JOB_COLUMNS = """
     id, kind, status, priority, attempt, fence, available_at, created_at,
     updated_at, lease_expires_at, cancel_requested, result, error_code, workflow_run_id
 """
+LIVE_WORKFLOW_APPROVAL = """
+    j.workflow_approval_role IS NULL OR EXISTS (
+        SELECT 1 FROM runtime_workflow_approvals a
+        JOIN principals p ON p.tenant_id = a.tenant_id AND p.id = a.approver_id
+        WHERE a.tenant_id = j.tenant_id AND a.job_id = j.id
+            AND a.fingerprint = j.workflow_approval_hash AND a.decision = 'approve'
+            AND p.enabled AND p.role = j.workflow_approval_role AND p.id <> j.requester_id
+            AND NOT EXISTS (
+                SELECT 1 FROM principal_resource_scopes s
+                WHERE s.tenant_id = p.tenant_id AND s.principal_id = p.id
+            )
+    )
+"""
+tracer = trace.get_tracer("syndra.enterprise.runtime")
 
 
 class RuntimeErrorResponse(Exception):
@@ -244,7 +262,10 @@ class RuntimeStore:
                     "SELECT * FROM runtime_jobs WHERE tenant_id = %s AND id = %s",
                     (tenant_id, job["id"]),
                 ).fetchone()
-                self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
+                if row["kind"] == COUNTER_HANDLER and row["effect_started"]:
+                    self._recover_counter_job(conn, row)
+                else:
+                    self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
             if settings["paused"] or not organization["enabled"]:
                 return None
             running = conn.execute(
@@ -254,7 +275,7 @@ class RuntimeStore:
             if running >= settings["max_running"]:
                 return None
             row = conn.execute(
-                """
+                f"""
                 WITH next_job AS (
                     SELECT j.tenant_id, j.id FROM runtime_jobs j
                     WHERE j.tenant_id = %s AND j.worker_pool = %s AND j.status = 'queued'
@@ -281,17 +302,7 @@ class RuntimeStore:
                                 AND parent.id = d.prerequisite_job_id
                             WHERE d.tenant_id = j.tenant_id AND d.job_id = j.id AND parent.status <> 'succeeded'
                         )
-                        AND (j.workflow_approval_role IS NULL OR EXISTS (
-                            SELECT 1 FROM runtime_workflow_approvals a
-                            JOIN principals p ON p.tenant_id = a.tenant_id AND p.id = a.approver_id
-                            WHERE a.tenant_id = j.tenant_id AND a.job_id = j.id
-                                AND a.fingerprint = j.workflow_approval_hash AND a.decision = 'approve'
-                                AND p.enabled AND p.role = j.workflow_approval_role AND p.id <> j.requester_id
-                                AND NOT EXISTS (
-                                    SELECT 1 FROM principal_resource_scopes s
-                                    WHERE s.tenant_id = p.tenant_id AND s.principal_id = p.id
-                                )
-                        ))
+                        AND ({LIVE_WORKFLOW_APPROVAL})
                     ORDER BY j.priority DESC, j.available_at, j.id
                     LIMIT 1 FOR UPDATE OF j SKIP LOCKED
                 )
@@ -354,19 +365,129 @@ class RuntimeStore:
             row = self._owned_job(conn, claim)
             if row is None or row["cancel_requested"] or row["effect_started"]:
                 return False
-            updated = conn.execute(
-                """
-                UPDATE runtime_jobs SET effect_started = true, updated_at = clock_timestamp()
-                WHERE tenant_id = %s AND id = %s AND lease_expires_at > clock_timestamp()
-                """,
-                (claim.tenant_id, claim.job_id),
-            ).rowcount
-            if updated:
-                append_event(
-                    conn, claim.tenant_id, claim.worker_id, "runtime.job.effect_started", claim.job_id,
-                    {"attempt": row["attempt"], "fence": claim.fence},
-                )
-            return bool(updated)
+            return self._record_effect_started(conn, claim, row)
+
+    @staticmethod
+    def _record_effect_started(conn, claim: Claim, row) -> bool:
+        updated = conn.execute(
+            """
+            UPDATE runtime_jobs SET effect_started = true, updated_at = clock_timestamp()
+            WHERE tenant_id = %s AND id = %s AND lease_expires_at > clock_timestamp()
+            """,
+            (claim.tenant_id, claim.job_id),
+        ).rowcount
+        if updated:
+            append_event(conn, claim.tenant_id, claim.worker_id, "runtime.job.effect_started", claim.job_id,
+                         {"attempt": row["attempt"], "fence": claim.fence})
+        return bool(updated)
+
+    @staticmethod
+    def _counter_action(conn, row):
+        return conn.execute(
+            """
+            SELECT a.*, b.credential_id, b.issuer, b.subject, b.identity_expires_at,
+                   b.fingerprint AS bound_fingerprint, r.deadline_at > clock_timestamp() AS in_time
+            FROM runtime_counter_actions b
+            JOIN actions a ON (a.tenant_id, a.id) = (b.tenant_id, b.action_id)
+            JOIN runtime_workflow_runs r ON (r.tenant_id, r.id) = (b.tenant_id, %s)
+            WHERE b.tenant_id = %s AND b.job_id = %s
+            """,
+            (row["workflow_run_id"], row["tenant_id"], row["id"]),
+        ).fetchone()
+
+    def apply_counter_job(
+        self, claim: Claim, actions: ActionService,
+    ) -> tuple[str, str, CounterInput, bool] | None:
+        """Commit the permit, conditional write, outbox and effect marker in one database transaction."""
+        with self.db.transaction(claim.tenant_id) as conn:
+            organization = lock_organization(conn, claim.tenant_id)
+            if organization is None:
+                return None
+            stop_ineligible_workflows(conn, claim.tenant_id, claim.worker_id)
+            row = self._owned_job(conn, claim)
+            if row is None or row["kind"] != COUNTER_HANDLER or row["effect_started"]:
+                return None
+            if not conn.execute(
+                "SELECT %s > clock_timestamp() AS valid", (row["lease_expires_at"],),
+            ).fetchone()["valid"]:
+                return None
+            if row["cancel_requested"] or not organization["enabled"]:
+                self._settle(conn, row, "cancelled", None)
+                return None
+            action = self._counter_action(conn, row)
+            if action is None or action["fingerprint"] != action["bound_fingerprint"]:
+                self._settle(conn, row, "failed", "WORKFLOW_ACTION_BINDING_INVALID")
+                return None
+            approved = conn.execute(
+                f"SELECT ({LIVE_WORKFLOW_APPROVAL}) AS allowed FROM runtime_jobs j WHERE j.id = %s",
+                (claim.job_id,),
+            ).fetchone()["allowed"]
+            if not approved:
+                self._settle(conn, row, "failed", "WORKFLOW_APPROVAL_CHANGED")
+                return None
+            principal = Principal(
+                claim.tenant_id, row["requester_id"], "service_agent", agent_id=action["agent_id"],
+                credential_id=action["credential_id"], issuer=action["issuer"], subject=action["subject"],
+                expires_at=action["identity_expires_at"],
+            )
+            try:
+                with conn.transaction():
+                    if not action["in_time"]:
+                        raise RuntimeErrorResponse(409, "WORKFLOW_EFFECT_DEADLINE")
+                    if not self._record_effect_started(conn, claim, row):
+                        raise RuntimeErrorResponse(409, "WORKER_LEASE_EXPIRED")
+                    form, applied = actions.apply_counter(
+                        conn, principal, action["id"], action, workflow_job_id=claim.job_id,
+                    )
+                    clocks = conn.execute(
+                        """
+                        SELECT lease_expires_at > clock_timestamp() AS lease_valid,
+                            r.deadline_at > clock_timestamp() AS workflow_in_time
+                        FROM runtime_jobs j JOIN runtime_workflow_runs r
+                            ON (r.tenant_id, r.id) = (j.tenant_id, j.workflow_run_id)
+                        WHERE j.id = %s
+                        """, (claim.job_id,),
+                    ).fetchone()
+                    if not clocks["lease_valid"]:
+                        raise RuntimeErrorResponse(409, "WORKER_LEASE_EXPIRED")
+                    if not clocks["workflow_in_time"]:
+                        raise RuntimeErrorResponse(409, "WORKFLOW_EFFECT_DEADLINE")
+            except HTTPException as exc:
+                detail = {
+                    401: "WORKFLOW_ACTION_CREDENTIAL_REVOKED", 423: "WORKFLOW_ACTION_LOCKED",
+                    429: "WORKFLOW_ACTION_QUOTA", 409: "WORKFLOW_ACTION_PERMIT_CHANGED",
+                }.get(exc.status_code, "WORKFLOW_ACTION_DENIED")
+                self._settle(conn, row, "failed", detail)
+                return None
+            except RuntimeErrorResponse as exc:
+                if exc.code != "WORKER_LEASE_EXPIRED":
+                    self._settle(conn, row, "failed", exc.code)
+                return None
+            return action["id"], action["resource"], form, applied
+
+    @staticmethod
+    def counter_result(action: dict) -> tuple[dict, str | None, bool]:
+        outcome = action["verification_state"]
+        known = outcome in {"VERIFIED_SUCCESS", "VERIFIED_FAILURE", "CONFLICT"}
+        return (
+            {"action_id": action["id"], "verification_state": outcome, "action_fingerprint": action["fingerprint"]},
+            None if outcome == "VERIFIED_SUCCESS" else f"WORKFLOW_ACTION_{outcome}",
+            known,
+        )
+
+    def _recover_counter_job(self, conn, row) -> None:
+        action = self._counter_action(conn, row)
+        if (action is None or action["fingerprint"] != action["bound_fingerprint"]
+                or action["state"] not in {"DISPATCHED", "COMPLETED"}):
+            self._settle(conn, row, "failed", "WORKFLOW_ACTION_OUTCOME_UNCONFIRMED")
+            return
+        carrier = {"traceparent": row["traceparent"]} if row["traceparent"] else {}
+        with tracer.start_as_current_span("syndra.runtime.counter.recover", context=trace_context.extract(carrier)):
+            observed_action = ActionService.observe_counter_locked(
+                conn, action, ActionService.counter_form(action), applied=None,
+            )
+            result, error, known = self.counter_result(observed_action)
+            self._settle(conn, row, "failed" if error else "succeeded", error, result=result, observed=known)
 
     def finish(
         self, claim: Claim, result: dict[str, Any] | None = None, *,

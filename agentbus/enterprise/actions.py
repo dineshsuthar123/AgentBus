@@ -313,7 +313,9 @@ class ActionService:
         with self.db.transaction(principal.tenant_id) as conn:
             return self._dispatch(conn, principal, action_id, channel=channel)
 
-    def _dispatch(self, conn, principal: Principal, action_id: str, *, channel: str) -> dict:
+    def _dispatch(
+        self, conn, principal: Principal, action_id: str, *, channel: str, workflow_job_id: str | None = None,
+    ) -> dict:
         tenant = principal.tenant_id
         organization = lock_organization(conn, tenant)
         validate_current(conn, principal)
@@ -331,6 +333,17 @@ class ActionService:
             expected_channel = "mcp" if row["resource"].startswith("mcp:") else "external"
         if channel != expected_channel:
             raise HTTPException(403, "Action is bound to a different enforcement channel")
+        if channel == "counter":
+            active = conn.execute(
+                """
+                SELECT b.job_id FROM runtime_counter_actions b
+                JOIN runtime_jobs j ON (j.tenant_id, j.id) = (b.tenant_id, b.job_id)
+                WHERE b.tenant_id = %s AND b.action_id = %s AND j.status IN ('queued', 'running')
+                """,
+                (tenant, action_id),
+            ).fetchone()
+            if (active["job_id"] if active else None) != workflow_job_id:
+                raise HTTPException(409, "Action is reserved by a workflow")
         if row["state"] != "READY":
             raise HTTPException(409, "Action has no current dispatch permit")
         agent = self._recheck(conn, row)
@@ -437,35 +450,44 @@ class ActionService:
         )
 
     def _execute_counter(self, principal: Principal, action_id: str, action: dict) -> dict:
+        with self.db.transaction(principal.tenant_id) as conn:
+            form, applied = self.apply_counter(conn, principal, action_id, action)
+        return self._observe_counter(principal.tenant_id, action_id, action["resource"], form, applied=applied)
+
+    @staticmethod
+    def counter_form(action: dict) -> CounterInput:
         try:
             form = CounterInput.model_validate(action.get("arguments"))
         except ValueError:
             raise HTTPException(422, "Counter action requires expected_revision and value") from None
         if action["operation"] != COUNTER_OPERATION or not re.fullmatch(COUNTER_PREFIX + IDENTIFIER_PATTERN, action["resource"]):
             raise HTTPException(422, "Action does not target a supported counter")
-        tenant = principal.tenant_id
+        return form
+
+    def apply_counter(
+        self, conn, principal: Principal, action_id: str, action: dict, *, workflow_job_id: str | None = None,
+    ) -> tuple[CounterInput, bool]:
+        form = self.counter_form(action)
         resource = action["resource"]
         with tracer.start_as_current_span("syndra.connector.counter.apply"):
-            with self.db.transaction(tenant) as conn:
-                self._dispatch(conn, principal, action_id, channel="counter")
-                if form.expected_revision == 0:
-                    cursor = conn.execute(
-                        """
-                        INSERT INTO verification_counters (tenant_id,resource,value,revision,last_action_id)
-                        VALUES (%s,%s,%s,1,%s) ON CONFLICT DO NOTHING
-                        """,
-                        (tenant, resource, form.value, action_id),
-                    )
-                else:
-                    cursor = conn.execute(
-                        """
-                        UPDATE verification_counters SET value = %s, revision = revision + 1, last_action_id = %s
-                        WHERE resource = %s AND revision = %s
-                        """,
-                        (form.value, action_id, resource, form.expected_revision),
-                    )
-                applied = cursor.rowcount == 1
-        return self._observe_counter(tenant, action_id, resource, form, applied=applied)
+            self._dispatch(conn, principal, action_id, channel="counter", workflow_job_id=workflow_job_id)
+            if form.expected_revision == 0:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO verification_counters (tenant_id,resource,value,revision,last_action_id)
+                    VALUES (%s,%s,%s,1,%s) ON CONFLICT DO NOTHING
+                    """,
+                    (principal.tenant_id, resource, form.value, action_id),
+                )
+            else:
+                cursor = conn.execute(
+                    """
+                    UPDATE verification_counters SET value = %s, revision = revision + 1, last_action_id = %s
+                    WHERE resource = %s AND revision = %s
+                    """,
+                    (form.value, action_id, resource, form.expected_revision),
+                )
+            return form, cursor.rowcount == 1
 
     def reconcile_counter(self, principal: Principal, action_id: str) -> dict:
         if principal.role != "service_agent":
@@ -484,18 +506,23 @@ class ActionService:
     def _observe_counter(
         self, tenant: str, action_id: str, resource: str, form: CounterInput, *, applied: bool | None,
     ) -> dict:
+        with self.db.transaction(tenant) as conn:
+            lock_organization(conn, tenant)
+            return self.observe_counter_locked(conn, action_row(conn, action_id), form, applied=applied)
+
+    @staticmethod
+    def observe_counter_locked(conn, row: dict, form: CounterInput, *, applied: bool | None) -> dict:
+        if row["state"] == "COMPLETED":
+            return reviewable_action(row)
+        if row["state"] != "DISPATCHED":
+            raise HTTPException(409, "Counter action has not been dispatched")
         with tracer.start_as_current_span("syndra.verification.counter.observe") as span:
-            with self.db.transaction(tenant) as conn:
-                lock_organization(conn, tenant)
-                row = action_row(conn, action_id)
-                if row["state"] == "COMPLETED":
-                    return reviewable_action(row)
-                outcome, evidence = counter_evidence(conn, action_id, resource, form, applied=applied)
-                span.set_attribute("syndra.verification.outcome", outcome)
-                return self._complete(
-                    conn, row, actor_id="counter-observer", reported={"applied": applied},
-                    outcome=outcome, observation=evidence,
-                )
+            outcome, evidence = counter_evidence(conn, row["id"], row["resource"], form, applied=applied)
+            span.set_attribute("syndra.verification.outcome", outcome)
+            return ActionService._complete(
+                conn, row, actor_id="counter-observer", reported={"applied": applied},
+                outcome=outcome, observation=evidence,
+            )
 
 
 def _report_metadata(reported: dict) -> dict:

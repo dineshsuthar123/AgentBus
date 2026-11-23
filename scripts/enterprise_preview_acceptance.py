@@ -143,11 +143,14 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         capability = http.patch(f"/v1/agents/{agent['id']}", json={"capabilities": ["tools/call", "postgres.counter.set"]})
         capability.raise_for_status()
         browser_resource = f"counter:{key}-browser"
+        workflow_resource = f"counter:{key}-workflow"
         policy = http.post("/v1/policies", json={"rules": [
             {"name": "Compose read", "effect": "ALLOW", "operation": "tools/call", "resource": "mcp:preview-peer:read_status"},
             {"name": "Compose counter", "effect": "REQUIRE_ADDITIONAL_VERIFICATION", "operation": "postgres.counter.set"},
             {"name": "Browser review", "effect": "REQUIRE_APPROVAL", "operation": "postgres.counter.set",
              "resource": browser_resource, "approval_stages": [{"role": "owner"}]},
+            {"name": "Workflow review", "effect": "REQUIRE_APPROVAL", "operation": "postgres.counter.set",
+             "resource": workflow_resource, "approval_stages": [{"role": "owner"}]},
         ]})
         policy.raise_for_status()
         assert gateway.call_tool("read_status", {})["structuredContent"] == {"status": "ready"}
@@ -155,6 +158,26 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         assert agent_sdk.execute(action["id"])["verification_state"] == "VERIFIED_SUCCESS"
         assert receipt_integrity(agent_sdk.receipt(action["id"]))
         assert owner.read_counter(key)["value"] == 42
+        definition = http.put(f"/v1/runtime/workflow-definitions/{key}", json={
+            "name": "Approved counter workflow", "expected_revision": 0,
+            "steps": [{"id": "apply", "kind": "action.counter.execute.v1", "max_attempts": 2}],
+        }).raise_for_status().json()
+        bound_action = agent_sdk.submit(
+            agent["id"], "postgres.counter.set", workflow_resource, {"expected_revision": 0, "value": 46},
+            key + "-workflow",
+        )
+        assert bound_action["state"] == "PENDING_APPROVAL"
+        assert owner.decide(bound_action["id"], "approve")["state"] == "READY"
+        run = agent_sdk.start_workflow(key, definition["revision"], key, 2, action_bindings={
+            "apply": {"action_id": bound_action["id"], "fingerprint": bound_action["fingerprint"]},
+        })
+        deadline = time.monotonic() + 20
+        while run["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.2)
+            run = agent_sdk.inspect_workflow(run["id"])
+        assert run["status"] == "succeeded" and run["steps"][0]["result"]["verification_state"] == "VERIFIED_SUCCESS"
+        assert receipt_integrity(agent_sdk.receipt(bound_action["id"]))
+        assert owner.read_counter(key + "-workflow")["revision"] == 1
         pending = None
         if with_browser:
             pending = agent_sdk.submit(
@@ -187,7 +210,8 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         "source_commit": service_revision("api")["revision"],
         "studio": service_revision("studio"),
         "qualified": ["studio asset and CSP", "two organizations", "default denial and an allowed MCP read",
-                      "independent PostgreSQL verification", "separate runtime worker", "audit chain"],
+                      "independent PostgreSQL verification", "separate runtime worker", "audit chain",
+                      "approved counter action executed and independently verified through a workflow"],
     }
     compose("restart", "api", "worker")
     deadline = time.monotonic() + 25

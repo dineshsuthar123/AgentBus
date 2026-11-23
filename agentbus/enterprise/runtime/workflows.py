@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from psycopg.types.json import Jsonb
 
+from ..actions import ActionService
 from ..audit import append_event, lock_organization
 from ..auth import Principal, require_principal, validate_current
 from ..models import Identifier
@@ -16,7 +17,7 @@ from .api import runtime_store, translate_error
 from .models import canonical_bytes, digest
 from .store import RuntimeErrorResponse, RuntimeStore
 from .workflow_models import (
-    DefinitionPage, DefinitionRevision, DefinitionWrite, Launch, Run, RunDetail,
+    COUNTER_HANDLER, DefinitionPage, DefinitionRevision, DefinitionWrite, Launch, Run, RunDetail,
     RunPage, Vote, WorkerPage, WORKFLOW_START_ROLES,
 )
 from .workflow_state import cancel_pending, prerequisite_results, settle_workflow
@@ -97,9 +98,14 @@ def _steps(conn, run_id: str) -> list[dict]:
         SELECT j.id, j.workflow_step, j.kind, j.worker_pool, j.status, j.attempt, j.fence,
             j.workflow_approval_role AS approval_role, j.workflow_approval_hash,
             j.input_hash, j.result, j.error_code,
+            CASE WHEN b.action_id IS NOT NULL
+                THEN jsonb_build_object('action_id', b.action_id, 'fingerprint', b.fingerprint)
+            END AS action_binding,
             (SELECT count(*) FROM runtime_workflow_dependencies d
              WHERE d.tenant_id = j.tenant_id AND d.job_id = j.id) AS dependency_count
-        FROM runtime_jobs j WHERE j.workflow_run_id = %s ORDER BY j.workflow_step
+        FROM runtime_jobs j LEFT JOIN runtime_counter_actions b
+            ON (b.tenant_id, b.job_id) = (j.tenant_id, j.id)
+        WHERE j.workflow_run_id = %s ORDER BY j.workflow_step
         """,
         (run_id,),
     ).fetchall()
@@ -162,10 +168,36 @@ def get_definition_revision(definition_id: Identifier, revision: Revision, actor
         return _definition(conn, definition_id, revision)
 
 
+def validate_action_bindings(conn, actor: Principal, steps: list[dict], bindings: dict[str, dict]) -> None:
+    if set(bindings) != {step["id"] for step in steps if step["kind"] == COUNTER_HANDLER}:
+        raise HTTPException(422, "WORKFLOW_ACTION_BINDINGS_MISMATCH")
+    if not bindings:
+        return
+    actor.require("service_agent")
+    unique = {item["action_id"] for item in bindings.values()}
+    if len(unique) != len(bindings):
+        raise HTTPException(422, "WORKFLOW_ACTION_BINDINGS_MUST_BE_DISTINCT")
+    for item in bindings.values():
+        action = conn.execute(
+            "SELECT * FROM actions WHERE id = %s AND agent_id = %s AND initiator_id = %s",
+            (item["action_id"], actor.agent_id, actor.id),
+        ).fetchone()
+        if action is None:
+            raise HTTPException(404, "WORKFLOW_ACTION_NOT_FOUND")
+        if action["fingerprint"] != item["fingerprint"] or action["state"] != "READY":
+            raise HTTPException(409, "WORKFLOW_ACTION_NOT_READY")
+        ActionService.counter_form(action)
+    if conn.execute(
+        "SELECT 1 FROM runtime_counter_actions WHERE action_id = ANY(%s) LIMIT 1", (list(unique),)
+    ).fetchone():
+        raise HTTPException(409, "WORKFLOW_ACTION_ALREADY_BOUND")
+
+
 @router.post("/workflow-runs", response_model=RunDetail, status_code=202)
 def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
     actor.require(*START_ROLES)
     tenant_id = actor.tenant_id
+    bindings = {key: item.model_dump() for key, item in form.action_bindings.items()}
     trace_carrier: dict[str, str] = {}
     trace_context.inject(trace_carrier)
     with _transaction(runtime, actor, write=True) as conn:
@@ -180,11 +212,16 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
                 "definition_id", "revision", "attempt_budget", "deadline_seconds",
             )):
                 raise HTTPException(409, "WORKFLOW_IDEMPOTENCY_CONFLICT")
-            return _detail(conn, previous, actor)
+            detail = _detail(conn, previous, actor)
+            if {step.workflow_step: step.action_binding.model_dump()
+                    for step in detail.steps if step.action_binding is not None} != bindings:
+                raise HTTPException(409, "WORKFLOW_IDEMPOTENCY_CONFLICT")
+            return detail
         definition = _definition(conn, form.definition_id, form.revision)
         steps = definition["definition"]["steps"]
         if sum(step["max_attempts"] for step in steps) > form.attempt_budget:
             raise HTTPException(422, "WORKFLOW_ATTEMPT_BUDGET_EXCEEDED")
+        validate_action_bindings(conn, actor, steps, bindings)
         runtime.reserve_queue(conn, tenant_id, len(steps))
         run_id = uuid.uuid4().hex
         row = conn.execute(
@@ -212,7 +249,7 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
                     (tenant_id, job_ids[step["id"]], actor.id, step["kind"],
                      canonical_bytes(step["payload"]).decode("utf-8"),
                      digest({"tenant": tenant_id, "run": run_id, "definition": definition["fingerprint"],
-                             "step": step}),
+                             "step": step, "action_binding": bindings.get(step["id"])}),
                      job_ids[step["id"]], step["priority"], step["max_attempts"], trace_carrier.get("traceparent"),
                      run_id, step["id"], step["approval_role"], step["pool"])
                     for step in steps
@@ -228,6 +265,17 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
                     for step in steps for parent in step["depends_on"]
                 ],
             )
+            if bindings:
+                cursor.executemany(
+                    """
+                    INSERT INTO runtime_counter_actions
+                        (tenant_id, job_id, action_id, fingerprint, credential_id, issuer, subject, identity_expires_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    [(tenant_id, job_ids[step_id], binding["action_id"], binding["fingerprint"],
+                      actor.credential_id, actor.issuer, actor.subject, actor.expires_at)
+                     for step_id, binding in bindings.items()],
+                )
         append_event(conn, tenant_id, actor.id, "runtime.workflow.queued", run_id,
                      {"definition_id": form.definition_id, "revision": form.revision,
                       "attempt_budget": form.attempt_budget, "deadline_seconds": form.deadline_seconds,

@@ -165,6 +165,11 @@ class Credential(TypedDict):
     expires_at: str
 
 
+class WorkflowActionBinding(TypedDict):
+    action_id: str
+    fingerprint: str
+
+
 class ControlPlaneError(RuntimeError):
     def __init__(self, status: int, detail: Any) -> None:
         super().__init__(detail if isinstance(detail, str) else "Syndra rejected the request")
@@ -250,6 +255,19 @@ class ControlPlaneClient:
 
     def receipt(self, action_id: str) -> dict[str, Any]:
         return self._request("GET", self._action_path(action_id, "receipt"))
+
+    def start_workflow(
+        self, definition_id: str, revision: int, idempotency_key: str, attempt_budget: int,
+        *, deadline_seconds: int = 3600, action_bindings: dict[str, WorkflowActionBinding] | None = None,
+    ) -> dict[str, Any]:
+        return self._request("POST", "/v1/runtime/workflow-runs", {
+            "definition_id": definition_id, "revision": revision, "idempotency_key": idempotency_key,
+            "attempt_budget": attempt_budget, "deadline_seconds": deadline_seconds,
+            "action_bindings": action_bindings or {},
+        })
+
+    def inspect_workflow(self, run_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/v1/runtime/workflow-runs/{quote(run_id, safe='')}")
 
     @staticmethod
     def _action_path(action_id: str, suffix: str = "") -> str:

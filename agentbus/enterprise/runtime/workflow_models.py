@@ -11,6 +11,7 @@ from .models import DigestPayload, canonical_bytes
 
 DEFAULT_POOL = "default"
 DIGEST_HANDLERS = ("digest.verify.v1", "digest.verify_dependencies.v1")
+COUNTER_HANDLER = "action.counter.execute.v1"
 WORKFLOW_START_ROLES = ("owner", "admin", "operator", "developer", "service_agent")
 Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -38,9 +39,14 @@ class DependencyDigestStep(Step):
     payload: DependencyPayload
 
 
+class CounterStep(Step):
+    kind: Literal["action.counter.execute.v1"]
+    payload: Input = Field(default_factory=Input)
+
+
 class Definition(Input):
     name: str = Field(min_length=1, max_length=120)
-    steps: list[Annotated[DigestStep | DependencyDigestStep, Field(discriminator="kind")]] = Field(
+    steps: list[Annotated[DigestStep | DependencyDigestStep | CounterStep, Field(discriminator="kind")]] = Field(
         min_length=1, max_length=32
     )
 
@@ -90,12 +96,18 @@ class DefinitionPage(Input):
     items: list[DefinitionSummary]
 
 
+class CounterBinding(Input):
+    action_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    fingerprint: Fingerprint
+
+
 class Launch(Input):
     definition_id: Identifier
     revision: int = Field(ge=1, le=2_147_483_647, strict=True)
     idempotency_key: str = Field(min_length=8, max_length=150, pattern=r"^[A-Za-z0-9_.:-]+$")
     attempt_budget: int = Field(ge=1, le=160, strict=True)
     deadline_seconds: int = Field(default=3600, ge=1, le=86400, strict=True)
+    action_bindings: dict[Identifier, CounterBinding] = Field(default_factory=dict, max_length=32)
 
 
 class Run(Input):
@@ -124,6 +136,7 @@ class StepStatus(Input):
     fence: int
     approval_role: ApprovalRole | None
     approval_fingerprint: str | None
+    action_binding: CounterBinding | None = None
     result: dict[str, JsonValue] | None
     error_code: str | None
 

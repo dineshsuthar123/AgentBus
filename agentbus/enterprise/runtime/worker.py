@@ -20,7 +20,7 @@ from ..db import Database, TENANT_PATTERN
 from ..telemetry import configure_telemetry, trace_context
 from .models import digest
 from .store import RuntimeStore
-from .workflow_models import DEFAULT_POOL, DIGEST_HANDLERS
+from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("syndra.enterprise.runtime")
@@ -40,6 +40,15 @@ def work_once(
         if claim.workflow_run_id is not None and claim.workflow_step is not None:
             span.set_attribute("syndra.runtime.workflow.id", claim.workflow_run_id)
             span.set_attribute("syndra.runtime.workflow.step", claim.workflow_step)
+        if claim.kind == COUNTER_HANDLER:
+            actions = ActionService(runtime.db)
+            dispatched = runtime.apply_counter_job(claim, actions)
+            if dispatched is not None:
+                action_id, resource, form, applied = dispatched
+                action = actions._observe_counter(tenant_id, action_id, resource, form, applied=applied)
+                result, error, known = runtime.counter_result(action)
+                runtime.finish(claim, result, error_code=error, observed=known)
+            return True
         if claim.kind not in DIGEST_HANDLERS:
             runtime.finish(claim, error_code="UNSUPPORTED_WORKFLOW")
             return True
