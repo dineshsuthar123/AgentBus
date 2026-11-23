@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Subscription } from "./Billing";
-import { dateLabel, requestPath, type Client } from "./client";
+import { ResourceScopeAdministration } from "./ResourceScopeAdministration";
+import { dateLabel, type Client } from "./client";
 import { field, useDetail, useMutation, useRecords } from "./hooks";
 import { Collection, Feedback, Status } from "./shared";
 
@@ -24,7 +25,7 @@ export function DispatchControls({ client, role }: { client: Client; role: strin
     {["owner", "security_admin"].includes(role) && <LockdownControl client={client} />}
     {["owner", "security_admin", "policy_admin", "auditor"].includes(role) &&
       <BudgetRules client={client} canEdit={role !== "auditor"} />}
-    {role === "owner" && <ResourceScopes client={client} />}
+    {role === "owner" && <ResourceScopeAdministration client={client} />}
     {["owner", "admin", "auditor"].includes(role) && <Subscription client={client} canEdit={role === "owner"} />}
   </div>;
 }
@@ -111,55 +112,5 @@ function BudgetRules({ client, canEdit }: { client: Client; canEdit: boolean }) 
         {selected && <button type="button" onClick={() => setSelected(null)}>Cancel edit</button>}
       </div>
     </form>}
-  </section>;
-}
-
-
-interface MemberScope {
-  principal_id: string;
-  project: string;
-  environment: string | null;
-}
-
-function ResourceScopes({ client }: { client: Client }) {
-  const scopes = useRecords<MemberScope>(client, "/v1/members/resource-scopes");
-  const mutation = useMutation();
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    void mutation.run(async () => {
-      await client.mutate(requestPath("members", field(data, "principal_id"), "/resource-scope"), "PUT", {
-        project: field(data, "project"), environment: field(data, "environment") || null,
-      });
-      scopes.refresh();
-      form.reset();
-    }, "Project access saved.");
-  }
-
-  function clear(member: MemberScope) {
-    void mutation.run(async () => {
-      await client.mutate(requestPath("members", member.principal_id, "/resource-scope"), "DELETE", undefined);
-      scopes.refresh();
-    }, "Organization-wide role access restored.");
-  }
-
-  return <section className="ent-panel ent-view">
-    <h2>Project access</h2>
-    <Feedback {...mutation} />
-    <Collection {...scopes} empty="No member roles are restricted to project resources.">
-      <ol className="ent-cards">{scopes.data?.map((item) => <li key={item.principal_id}>
-        <strong>{item.principal_id}</strong><span>{item.project} ? {item.environment ?? "All environments"}</span>
-        <button type="button" disabled={mutation.pending} onClick={() => clear(item)}>Restore organization-wide access</button>
-      </li>)}</ol>
-    </Collection>
-    <form className="ent-form" onSubmit={save}>
-      <label>Member ID<input name="principal_id" maxLength={128} required /></label>
-      <div className="ent-fields">
-        <label>Project<input name="project" maxLength={128} required /></label>
-        <label>Environment<input name="environment" maxLength={128} /></label>
-      </div>
-      <button className="ent-primary" type="submit" disabled={mutation.pending}>Save project access</button>
-    </form>
   </section>;
 }

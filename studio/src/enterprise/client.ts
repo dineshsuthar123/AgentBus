@@ -1,9 +1,20 @@
+export interface ResourceScope {
+  project: string;
+  environment: string | null;
+}
+
 export interface Principal {
   tenant_id: string;
   id: string;
   role: string;
   agent_id: string | null;
-  scope?: { project: string; environment: string | null };
+  scope?: ResourceScope;
+  resource_scopes?: ResourceScope[];
+}
+
+export function resourceScopes(principal: Principal): ResourceScope[] {
+  if (principal.resource_scopes?.length) return principal.resource_scopes;
+  return principal.scope ? [principal.scope] : [];
 }
 
 export interface BrowserCredentials {

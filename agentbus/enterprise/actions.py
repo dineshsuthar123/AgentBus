@@ -207,12 +207,11 @@ class ActionService:
         return conn.execute(
             """
             SELECT a.actor_id,a.actor_role,a.stage,a.decision,a.reason,a.fingerprint,a.created_at,
-                   (p.enabled AND p.role = a.actor_role AND (s.principal_id IS NULL OR
-                     (s.project = g.project AND (s.environment IS NULL OR s.environment = g.environment)))) AS active
+                   (p.enabled AND p.role = a.actor_role
+                     AND principal_resource_permitted(a.tenant_id,a.actor_id,g.project,g.environment)) AS active
             FROM approvals a JOIN principals p ON (p.tenant_id,p.id) = (a.tenant_id,a.actor_id)
             JOIN actions r ON (r.tenant_id,r.id) = (a.tenant_id,a.action_id)
             JOIN agents g ON (g.tenant_id,g.id) = (r.tenant_id,r.agent_id)
-            LEFT JOIN principal_resource_scopes s ON (s.tenant_id,s.principal_id) = (a.tenant_id,a.actor_id)
             WHERE a.action_id = %s ORDER BY a.stage,a.created_at
             """,
             (action_id,),
@@ -235,12 +234,12 @@ class ActionService:
             lock_organization(conn, principal.tenant_id)
             validate_current(conn, principal)
             row = action_row(conn, action_id)
+            check_agent_scope(conn, principal, agent_row(conn, row["agent_id"]))
             if row["state"] not in ("PENDING_APPROVAL", "READY") or row["decision"] != "REQUIRE_APPROVAL":
                 raise HTTPException(409, "Action is not awaiting an approval")
             if row["initiator_id"] == principal.id or principal.role == "service_agent":
                 raise HTTPException(403, "The initiating identity cannot approve the action")
-            agent = self._recheck(conn, row)
-            check_agent_scope(conn, principal, agent)
+            self._recheck(conn, row)
             existing = self._approvals(conn, action_id)
             stages = row["decision_details"]["approval_stages"]
             stage = self._next_stage(stages, existing)

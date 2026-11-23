@@ -107,6 +107,18 @@ describe("Enterprise workload credentials", () => {
     expect(requests.mock.calls.filter(([input]) => input === endpoint)).toHaveLength(1);
   });
 
+  it("allows rotation through a supplemental scope while keeping organization paths restricted", async () => {
+    const { client, requests } = fixture();
+    const main = { project: "research", environment: null };
+    render(<AgentsView client={client} principal={{
+      ...scopedDeveloper, scope: main, resource_scopes: [main, { project: "delivery", environment: "production" }],
+    }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Billing worker" }));
+    expect(await screen.findByRole("button", { name: "Rotate credential current" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Register agent|Issue one-hour|Revoke credential/ })).not.toBeInTheDocument();
+    expect(requests.mock.calls.some(([input]) => input === endpoint)).toBe(true);
+  });
+
   it("discards an issued token if the owner changes profiles while the request is pending", async () => {
     let deliver!: () => void;
     const pending = new Promise<void>((resolve) => { deliver = resolve; });

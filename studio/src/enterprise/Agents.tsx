@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { CirclePlus } from "lucide-react";
-import { dateLabel, requestPath, type Agent, type Client, type Principal } from "./client";
+import { dateLabel, requestPath, resourceScopes, type Agent, type Client, type Principal } from "./client";
 import { Collection, Empty, Feedback, SearchRecords, Status } from "./shared";
 import { field, searchIncludes, useMutation, useRecords } from "./hooks";
 import { WorkloadCredentials } from "./WorkloadCredentials";
@@ -11,16 +11,16 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const mutation = useMutation();
-  const canRegister = !principal.scope && ["owner", "admin", "developer"].includes(principal.role);
+  const grants = resourceScopes(principal);
+  const unrestricted = grants.length === 0;
+  const canRegister = unrestricted && ["owner", "admin", "developer"].includes(principal.role);
   const canAdminister = ["owner", "admin", "security_admin"].includes(principal.role);
   const agents = records.data?.filter((agent) => searchIncludes(search, [agent.name, agent.id, agent.project, agent.environment, agent.framework, agent.provider, agent.owner_id, ...agent.capabilities])) ?? [];
   const current = records.data?.find((agent) => agent.id === selected);
   const ownsAgent = principal.role === "developer" && current?.owner_id === principal.id;
-  const matchesScope = !principal.scope || (
-    principal.scope.project === current?.project &&
-    (!principal.scope.environment || principal.scope.environment === current?.environment)
-  );
-  const canEdit = !principal.scope && (canAdminister || ownsAgent);
+  const matchesScope = unrestricted || grants.some((grant) =>
+    grant.project === current?.project && (!grant.environment || grant.environment === current?.environment));
+  const canEdit = unrestricted && (canAdminister || ownsAgent);
   const canManageCredentials = matchesScope && (canAdminister || ownsAgent);
 
   async function register(event: FormEvent<HTMLFormElement>) {
@@ -100,8 +100,8 @@ export function AgentsView({ client, principal }: { client: Client; principal: P
             <button type="submit" disabled={mutation.pending}>Save agent profile</button>
           </form>}
           {canManageCredentials && <WorkloadCredentials
-            key={JSON.stringify([principal.tenant_id, principal.id, principal.role, principal.scope, current.enabled])}
-            client={client} agentId={current.id} enabled={current.enabled} organizationWide={!principal.scope}
+            key={JSON.stringify([principal.tenant_id, principal.id, principal.role, grants, current.enabled])}
+            client={client} agentId={current.id} enabled={current.enabled} organizationWide={unrestricted}
           />}
         </div> : <Empty>Select an agent to inspect its profile.</Empty>}
       </section>

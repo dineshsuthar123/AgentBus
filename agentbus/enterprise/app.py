@@ -19,7 +19,9 @@ from .audit import append_event, digest_json, lock_organization
 from .audit_retention import create_retention_router
 from .billing import create_billing_router, is_seat_limit_exceeded
 from .browser_identity import install_browser_identity
-from .auth import Authentication, Principal, new_credential, require_principal, validate_current
+from .auth import (
+    Authentication, Principal, new_credential, require_principal, revoke_human_credentials, validate_current,
+)
 from .config import Settings
 from .db import Database
 from .enforcement import create_enforcement_router
@@ -31,7 +33,7 @@ from .models import (
     Identifier, MemberRoleInput, MembershipInput, OrganizationPatch, PolicyInput, PolicySimulation, WorkloadBinding,
 )
 from .policy import load_policy
-from .scopes import check_agent_scope, create_scope_router, scope_actor, scope_filters
+from .scopes import SCOPED_ROLES, check_agent_scope, create_scope_router, scope_actor, scope_filters
 from .telemetry import trace_context
 from .registry import agent_public, create_agent, issue_agent_credential, revoke_agent_credential, update_agent
 
@@ -178,14 +180,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/agents")
     def agents(actor: Actor, limit: PageSize = 100, offset: Offset = 0):
         with db.transaction(actor.tenant_id) as conn:
-            project, environment = scope_filters(conn, actor)
+            unrestricted, projects, environments = scope_filters(conn, actor)
             rows = conn.execute(
                 """
-                SELECT * FROM agents WHERE (%s OR id = %s)
-                  AND (%s::text IS NULL OR project = %s) AND (%s::text IS NULL OR environment = %s)
-                ORDER BY id LIMIT %s OFFSET %s
+                SELECT g.* FROM agents g WHERE (%s OR g.id = %s)
+                  AND (%s OR EXISTS (
+                      SELECT 1 FROM unnest(%s::text[],%s::text[]) AS s(project,environment)
+                      WHERE s.project = g.project AND (s.environment IS NULL OR s.environment = g.environment)
+                  ))
+                  AND principal_resource_permitted(g.tenant_id,%s,g.project,g.environment)
+                ORDER BY g.id LIMIT %s OFFSET %s
                 """,
-                (actor.role != "service_agent", actor.agent_id, project, project, environment, environment, limit, offset),
+                (actor.role != "service_agent", actor.agent_id, unrestricted, projects, environments, actor.id,
+                 limit, offset),
             ).fetchall()
             return {"items": [agent_public(row) for row in rows]}
 
@@ -285,7 +292,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ).fetchone()
             if row is None:
                 raise HTTPException(404, "Enabled human member not found")
-            conn.execute("UPDATE credentials SET revoked_at = clock_timestamp() WHERE principal_id = %s AND revoked_at IS NULL", (member_id,))
+            revoke_human_credentials(conn, member_id)
             append_event(conn, actor.tenant_id, actor.id, "identity.member_disabled", member_id, {})
         return Response(status_code=204)
 
@@ -306,6 +313,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ).fetchone()
             if row is None:
                 raise HTTPException(404, "Enabled human member not found")
+            if form.role not in SCOPED_ROLES and conn.execute(
+                "SELECT 1 FROM principal_resource_scopes WHERE principal_id = %s", (member_id,),
+            ).fetchone():
+                raise HTTPException(409, "Clear the member's resource scopes before assigning an organization-wide role")
             append_event(conn, actor.tenant_id, actor.id, "identity.member_role_changed", member_id, {"role": form.role})
             return row
 
@@ -418,15 +429,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/actions")
     def list_actions(actor: Actor, limit: PageSize = 100, offset: Offset = 0, agent_id: Identifier | None = None):
         with db.transaction(actor.tenant_id) as conn:
-            project, environment = scope_filters(conn, actor)
+            unrestricted, projects, environments = scope_filters(conn, actor)
             rows = conn.execute(
                 """
                 SELECT a.* FROM actions a JOIN agents g ON (g.tenant_id,g.id) = (a.tenant_id,a.agent_id)
                 WHERE (%s OR a.initiator_id = %s) AND (%s::text IS NULL OR a.agent_id = %s)
-                  AND (%s::text IS NULL OR g.project = %s) AND (%s::text IS NULL OR g.environment = %s)
+                  AND (%s OR EXISTS (
+                      SELECT 1 FROM unnest(%s::text[],%s::text[]) AS s(project,environment)
+                      WHERE s.project = g.project AND (s.environment IS NULL OR s.environment = g.environment)
+                  ))
+                  AND principal_resource_permitted(g.tenant_id,%s,g.project,g.environment)
                 ORDER BY a.created_at DESC,a.id DESC LIMIT %s OFFSET %s
                 """,
-                (actor.role != "service_agent", actor.id, agent_id, agent_id, project, project, environment, environment, limit, offset),
+                (actor.role != "service_agent", actor.id, agent_id, agent_id, unrestricted, projects, environments,
+                 actor.id, limit, offset),
             ).fetchall()
             return {"items": [reviewable_action(row) for row in rows]}
 

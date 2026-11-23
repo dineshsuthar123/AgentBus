@@ -16,6 +16,7 @@ from psycopg.errors import UniqueViolation
 
 from .audit import append_event, lock_organization
 from .auth import Principal, bearer, require_principal, token_digest, unauthorized, validate_current
+from .scopes import scope_actor
 from .db import TENANT_PATTERN
 from .scim_protocol import (
     CORE, GROUP, MAX_PAGE, MESSAGES, SCIM_MEDIA, USER, CredentialInput, GroupInput, Member,
@@ -45,6 +46,10 @@ def _active_provisioning_token(conn, *, token: str | None = None, token_id: str 
         JOIN organizations AS o ON o.id = k.tenant_id
         WHERE k.revoked_at IS NULL AND k.expires_at > clock_timestamp()
           AND p.enabled AND o.enabled AND p.role IN ('owner', 'security_admin')
+          AND NOT EXISTS (
+              SELECT 1 FROM principal_resource_scopes s
+              WHERE (s.tenant_id,s.principal_id) = (p.tenant_id,p.id)
+          )
           AND (k.token_digest = %s OR k.id = %s)
         """, (token_digest(token) if token else None, token_id),
     ).fetchone()
@@ -63,7 +68,7 @@ def _provisioner(request: Request, _documented_scheme=Security(HTTPBearer(auto_e
         if not row:
             raise unauthorized()
         return Provisioner(tenant, f"scim-credential.{row['id']}", token_id=row["id"])
-    actor = require_principal(request)
+    actor = scope_actor(request)
     actor.require("owner", "security_admin")
     if "scim:write" not in actor.scopes and not (request.app.state.settings.preview and actor.credential_id):
         raise ScimError(403, "SCIM provisioning scope required")

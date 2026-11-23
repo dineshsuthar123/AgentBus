@@ -55,6 +55,14 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
+def revoke_human_credentials(conn, principal_id: str) -> None:
+    for table in ("credentials", "scim_credentials"):
+        conn.execute(
+            f"UPDATE {table} SET revoked_at = clock_timestamp() WHERE principal_id = %s AND revoked_at IS NULL",
+            (principal_id,),
+        )
+
+
 def new_credential(conn, tenant_id: str, principal_id: str, agent_id: str | None, ttl: int) -> dict:
     token = f"se1.{tenant_id}.{secrets.token_urlsafe(32)}"
     credential_id = uuid4().hex

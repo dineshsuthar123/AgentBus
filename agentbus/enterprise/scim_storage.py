@@ -7,6 +7,7 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from .audit import append_event
+from .auth import revoke_human_credentials
 from .scim_protocol import (
     EXACT, GROUP, MAX_MEMBERS, STRING, USER, FilterParser,
     GroupInput, Member, PatchInput, ScimError, ScimName, ScimValue, UserInput,
@@ -133,14 +134,6 @@ def change_members(conn, tenant_id: str, group_id: str, previous: set[str], memb
     _touch_users(conn, previous.symmetric_difference(members))
 
 
-def revoke_user_credentials(conn, principal_id: str):
-    for table in ("credentials", "scim_credentials"):
-        conn.execute(
-            f"UPDATE {table} SET revoked_at = clock_timestamp() WHERE principal_id = %s AND revoked_at IS NULL",
-            (principal_id,),
-        )
-
-
 def update_resource(conn, tenant_id: str, who: str, row: dict, form: UserInput | GroupInput):
     resource_id = row["id"]
     if isinstance(form, UserInput):
@@ -158,7 +151,7 @@ def update_resource(conn, tenant_id: str, who: str, row: dict, form: UserInput |
             (form.userName, form.externalId, active, Jsonb(profile), resource_id),
         )
         if not active:
-            revoke_user_credentials(conn, resource_id)
+            revoke_human_credentials(conn, resource_id)
         schema, kind = USER, "identity.scim_user_updated"
         detail = {"active": active}
     else:
@@ -193,7 +186,7 @@ def delete_resource(conn, tenant_id: str, who: str, schema: str, row: dict):
             scim_user_name = NULL, scim_external_id = NULL, scim_profile = '{}'::jsonb WHERE id = %s
             """, (resource_id,),
         )
-        revoke_user_credentials(conn, resource_id)
+        revoke_human_credentials(conn, resource_id)
         conn.execute("DELETE FROM scim_group_members WHERE principal_id = %s", (resource_id,))
         if row["links"]:
             conn.execute(

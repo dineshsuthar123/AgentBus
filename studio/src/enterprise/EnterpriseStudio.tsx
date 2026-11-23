@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Activity, BookOpen, CheckCheck, Command, Fingerprint, Gauge, GitBranch, ListChecks, LockKeyhole, ScanLine, Settings, LogOut, Moon, Search, Server, ShieldCheck, Sun, Workflow } from "lucide-react";
-import { createClient, describeError, getBrowserBootstrap, type BrowserBootstrap, type BrowserCredentials, type Principal } from "./client";
+import { createClient, resourceScopes, describeError, getBrowserBootstrap, type BrowserBootstrap, type BrowserCredentials, type Principal } from "./client";
 import { ActionsView } from "./Actions";
 import { AgentsView } from "./Agents";
 import { PoliciesView } from "./Policies";
@@ -179,7 +179,8 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
   const { principal, credentials } = session;
   const client = useMemo(() => createClient(credentials, () => expire(credentials)), [credentials, expire]);
   const [requestedView, setView] = useState(currentView);
-  const allowed = principal.scope
+  const grants = resourceScopes(principal);
+  const allowed = grants.length
     ? destinations.filter((item) => ["agents", "actions", "approvals", "verification"].includes(item.id))
     : destinations;
   const view = allowed.some((item) => item.id === requestedView) ? requestedView : allowed[0].id;
@@ -226,7 +227,9 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
       </nav>
       <div className="ent-session">
         <strong>{principal.id}</strong><span>{principal.role}</span>
-        {principal.scope && <small>{principal.scope.project} ? {principal.scope.environment ?? "All environments"}</small>}
+        {grants.map(({ project, environment }) => (
+          <small key={JSON.stringify([project, environment])}>{project} ? {environment ?? "All environments"}</small>
+        ))}
       </div>
     </aside>
     <main className="ent-main" id="enterprise-main" tabIndex={-1}>
