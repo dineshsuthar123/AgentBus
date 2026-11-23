@@ -1,8 +1,9 @@
 """Independent A2A SDK and durable runtime qualification over TCP."""
 
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from dataclasses import replace
 from hashlib import sha256
+import json
 import socket
 import threading
 import time
@@ -173,7 +174,7 @@ def test_official_a2a_sdk_scoped_runtime_deduplication_and_cancellation(tenants)
                 modified = _rpc(workload, "SendMessage", _submit("good-message", {"different": True}))
                 assert modified["error"]["code"] == -32602
                 assert _rpc(workload, "CancelTask", {"id": stored["task"]})["error"]["code"] == -32002
-                assert _rpc(workload, "SendStreamingMessage", {})["error"]["code"] == -32004
+                assert _rpc(workload, "SendStreamingMessage", {})["error"]["code"] == -32602
 
             events = success(owner.get("/v1/audit"))["items"]
             submissions = [row for row in events if row["kind"] == "a2a.task.submitted"]
@@ -242,3 +243,133 @@ def test_blocking_a2a_send_returns_native_result_or_recoverable_deadline(tenants
                 assert _rpc(agent, "SendMessage", request)["result"]["task"]["id"] == task_id
         finally:
             database.close()
+
+
+def test_official_a2a_sdk_send_and_subscription_follow_durable_events_in_order(tenants):
+    pytest.importorskip("a2a")
+    from a2a.client import A2ACardResolver, ClientConfig, ClientFactory
+    from a2a.types import CancelTaskRequest, GetTaskRequest, SendMessageRequest, SubscribeToTaskRequest, TaskState
+    from google.protobuf.json_format import ParseDict
+
+    (tenant, _), settings = tenants
+    with _peer(settings) as endpoint, client(endpoint, tenant["credential"]["token"]) as owner:
+        _, credential = add_agent(owner, OPERATION)
+        success(owner.post("/v1/policies", json={"rules": [{
+            "name": "Permit streamed digest", "operation": OPERATION, "resource": RESOURCE, "effect": "ALLOW",
+        }]}), 201)
+
+        async def scenario():
+            async with httpx.AsyncClient(
+                headers={"Authorization": "Bearer " + credential["token"]}, timeout=12, trust_env=False,
+            ) as http:
+                card = await A2ACardResolver(http, endpoint).get_agent_card()
+                assert card.capabilities.streaming
+                sdk = ClientFactory(ClientConfig(
+                    streaming=True, httpx_client=http, supported_protocol_bindings=["JSONRPC"],
+                )).create(card)
+
+                def submission(msg_id, value):
+                    return ParseDict(_submit(msg_id, value), SendMessageRequest())
+
+                database = Database(settings.dsn, max_size=2)
+                database.open()
+                try:
+                    value = {"threshold": 2.0, "enabled": True}
+                    original = submission("stream-proof", value)
+                    async with aclosing(sdk.send_message(original)) as outgoing:
+                        initial = (await anext(outgoing)).task
+                        assert initial.status.state == TaskState.TASK_STATE_SUBMITTED
+                        async with aclosing(sdk.subscribe(SubscribeToTaskRequest(id=initial.id))) as attached:
+                            snapshot = (await anext(attached)).task
+                            assert snapshot == initial
+                            completed = await anyio.to_thread.run_sync(
+                                work_once, RuntimeStore(database), tenant["tenant_id"], "a2a-sse-worker", 20,
+                            )
+                            assert completed
+                            emitted = [event async for event in outgoing]
+                            subscribed = [event async for event in attached]
+
+                    assert emitted == subscribed
+                    assert [event.WhichOneof("payload") for event in emitted] == [
+                        "status_update", "artifact_update", "status_update",
+                    ]
+                    assert emitted[0].status_update.status.state == TaskState.TASK_STATE_WORKING
+                    artifact = emitted[1].artifact_update
+                    assert artifact.task_id == initial.id and artifact.last_chunk
+                    assert artifact.artifact.parts[0].data.struct_value["observed_sha256"] == digest(value)
+                    assert emitted[2].status_update.status.state == TaskState.TASK_STATE_COMPLETED
+                    replayed = [event async for event in sdk.send_message(original)]
+                    assert len(replayed) == 1 and replayed[0].task.id == initial.id
+                    assert replayed[0].task.status.state == TaskState.TASK_STATE_COMPLETED
+
+                    async with aclosing(sdk.send_message(submission("stream-cancel", "wait"))) as cancel_stream:
+                        queued = (await anext(cancel_stream)).task
+                        canceled = await sdk.cancel_task(CancelTaskRequest(id=queued.id))
+                        assert canceled.status.state == TaskState.TASK_STATE_CANCELED
+                        final = [event async for event in cancel_stream]
+                        assert len(final) == 1 and final[0].status_update.status.state == TaskState.TASK_STATE_CANCELED
+
+                    async with aclosing(sdk.send_message(submission("stream-detach", True))) as detachable:
+                        detached = (await anext(detachable)).task.id
+                    assert (await sdk.get_task(GetTaskRequest(id=detached))).status.state == TaskState.TASK_STATE_SUBMITTED
+                    assert await anyio.to_thread.run_sync(
+                        work_once, RuntimeStore(database), tenant["tenant_id"], "a2a-sse-worker", 20,
+                    )
+                    assert (await sdk.get_task(GetTaskRequest(id=detached))).status.state == TaskState.TASK_STATE_COMPLETED
+                    return initial.id
+                finally:
+                    database.close()
+
+        terminal_id = anyio.run(scenario)
+        with client(endpoint, credential["token"]) as agent:
+            assert _rpc(agent, "SubscribeToTask", {"id": terminal_id})["error"]["code"] == -32004
+
+
+def _subscribe(http, task_id):
+    return http.stream(
+        "POST", "/v1/a2a", headers={"A2A-Version": "1.0", "Accept": "text/event-stream"},
+        json={"jsonrpc": "2.0", "id": "observation", "method": "SubscribeToTask", "params": {"id": task_id}},
+    )
+
+
+def _stream_documents(response):
+    for line in response.iter_lines():
+        if line.startswith("data: "):
+            yield json.loads(line.removeprefix("data: "))
+
+
+def test_stream_cutoff_live_revocation_and_exact_ownership(tenants, monkeypatch):
+    from agentbus.enterprise import a2a_inbound
+
+    monkeypatch.setattr(a2a_inbound, "_STREAM_SECONDS", 1.0)
+    monkeypatch.setattr(a2a_inbound, "_STREAM_POLL_SECONDS", 0.05)
+    (tenant, other), settings = tenants
+    with _peer(settings) as endpoint, client(endpoint, tenant["credential"]["token"]) as owner:
+        agent_id, credential = add_agent(owner, OPERATION)
+        _, sibling = add_agent(owner, OPERATION)
+        with client(endpoint, other["credential"]["token"]) as other_owner:
+            _, foreign = add_agent(other_owner, OPERATION)
+        success(owner.post("/v1/policies", json={"rules": [{
+            "name": "Permit scoped test observation", "operation": OPERATION,
+            "resource": RESOURCE, "effect": "ALLOW",
+        }]}), 201)
+        with client(endpoint, credential["token"]) as workload:
+            task = _rpc(workload, "SendMessage", _submit("scoped-observation", {"private": "fixture"}))["result"]["task"]
+            task_id = task["id"]
+            for different in (sibling, foreign):
+                with client(endpoint, different["token"]) as unrelated:
+                    assert _rpc(unrelated, "SubscribeToTask", {"id": task_id})["error"]["code"] == -32001
+            with _subscribe(workload, task_id) as expiring:
+                docs = list(_stream_documents(expiring))
+                assert docs[0]["result"]["task"]["id"] == task_id
+                assert docs[-1]["error"]["data"][0]["reason"] == "TASK_STREAM_EXPIRED"
+            assert _rpc(workload, "GetTask", {"id": task_id})["result"]["status"]["state"] == "TASK_STATE_SUBMITTED"
+            monkeypatch.setattr(a2a_inbound, "_STREAM_SECONDS", 5.0)
+            with _subscribe(workload, task_id) as revoked:
+                docs = _stream_documents(revoked)
+                assert next(docs)["result"]["task"]["id"] == task_id
+                success(owner.delete(f"/v1/agents/{agent_id}/credentials/{credential['id']}"), 204)
+                error, = list(docs)
+                assert error["error"]["code"] == -32004 and "result" not in error
+            persisted = success(owner.get(f"/v1/runtime/jobs/{task_id}"))
+            assert persisted["status"] == "queued" and not persisted["cancel_requested"]

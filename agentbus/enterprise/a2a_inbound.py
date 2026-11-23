@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Annotated, Any, Literal
@@ -14,10 +15,11 @@ from uuid import uuid4
 import anyio
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from psycopg_pool import PoolTimeout, TooManyRequests
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.requests import ClientDisconnect
+from starlette.types import Receive, Scope, Send
 
 from .actions import agent_row
 from .audit import append_event
@@ -37,6 +39,11 @@ RESOURCE = "a2a:runtime:digest.verify.v1"
 RPC_PATH = "/v1/a2a"
 MAX_BODY = 96 * 1024
 _WAIT_SECONDS = 5
+_STREAM_SECONDS = 15
+_STREAM_POLL_SECONDS = 0.35
+_STREAM_WRITE_SECONDS = 2
+_STREAM_HEARTBEAT_SECONDS = 5
+_STREAM_EVENT_LIMIT = 16  # More than the two transitions per native attempt plus one cancellation.
 _JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 _ID = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[^\x00-\x1f\x7f]+$")]
 _NATIVE_STATUS = {
@@ -155,7 +162,7 @@ def _task(row: dict, context_id: str, *, include_artifacts: bool = True) -> dict
     return result
 
 
-def _error(request_id: str | int | None, problem: _ProtocolError) -> JSONResponse:
+def _error_document(request_id: str | int | None, problem: _ProtocolError) -> dict:
     body: dict[str, Any] = {"code": problem.code, "message": str(problem)}
     if problem.reason:
         detail: dict[str, Any] = {
@@ -166,14 +173,17 @@ def _error(request_id: str | int | None, problem: _ProtocolError) -> JSONRespons
         if problem.task_id:
             detail["metadata"] = {"taskId": problem.task_id}
         body["data"] = [detail]
+    return {"jsonrpc": "2.0", "id": request_id, "error": body}
+
+
+def _error(request_id: str | int | None, problem: _ProtocolError) -> JSONResponse:
     headers = {"cache-control": "no-store"}
     if problem.status == 401:
         headers["www-authenticate"] = "Bearer"
     elif problem.status == 429:
         headers["retry-after"] = "1"
     return JSONResponse(
-        {"jsonrpc": "2.0", "id": request_id, "error": body},
-        status_code=problem.status, headers=headers,
+        _error_document(request_id, problem), status_code=problem.status, headers=headers,
     )
 
 
@@ -183,6 +193,20 @@ def _task_missing() -> _ProtocolError:
 
 def _unsupported() -> _ProtocolError:
     return _ProtocolError(-32004, "Operation unsupported by the digest agent")
+
+
+def _http_problem(error: HTTPException) -> _ProtocolError:
+    if error.status_code == 404:
+        return _task_missing()
+    if error.status_code == 401:
+        return _ProtocolError(-32004, "A valid A2A workload credential is required", status=401)
+    if error.status_code == 403:
+        return _ProtocolError(-32004, "The workload may not use this task", status=403)
+    return _authority_unavailable()
+
+
+def _authority_unavailable() -> _ProtocolError:
+    return _ProtocolError(-32603, "A2A authority unavailable", status=503)
 
 
 def _require_organization(supplied: str | None, actor: Principal) -> None:
@@ -281,6 +305,44 @@ class _NativeTasks:
                 raise _task_missing()
             return _task(row, row["context_id"])
 
+    def stream_read(self, task_id: str, cursor: int | None = None) -> tuple[dict, int, list[dict]]:
+        if not _JOB_ID.fullmatch(task_id):
+            raise _task_missing()
+        # A single statement binds a current task snapshot to the audit high-water
+        # mark. From that mark onward, durable transitions prevent skipped or
+        # reordered deltas when multiple streams poll at different times.
+        with self.db.transaction(self.actor.tenant_id) as conn:
+            self._subject(conn)
+            row = conn.execute(
+                f"""
+                WITH owned AS ({_TASK_ROWS} AND j.id = %s)
+                SELECT owned.*, o.audit_sequence, COALESCE(r.retired_through, 0) AS retired_through,
+                    (
+                        SELECT COALESCE(jsonb_agg(to_jsonb(transitions) ORDER BY transitions.sequence), '[]')
+                        FROM (
+                            SELECT sequence, kind, created_at, details->>'error_code' AS error_code
+                            FROM audit_events
+                            WHERE tenant_id = o.id AND target_id = owned.id AND sequence > %s
+                                AND kind IN (
+                                    'runtime.job.claimed', 'runtime.job.retry', 'runtime.job.succeeded',
+                                    'runtime.job.failed', 'runtime.job.cancelled', 'runtime.job.uncertain'
+                                )
+                            ORDER BY sequence LIMIT %s
+                        ) transitions
+                    ) AS transitions
+                FROM owned JOIN organizations o ON o.id = %s
+                LEFT JOIN audit_retention_state r ON r.tenant_id = o.id
+                """,
+                (self.actor.tenant_id, self.actor.id, task_id, cursor, _STREAM_EVENT_LIMIT + 1,
+                 self.actor.tenant_id),
+            ).fetchone()
+        if row is None:
+            raise _task_missing()
+        if cursor is not None and (row["retired_through"] > cursor or len(row["transitions"]) > _STREAM_EVENT_LIMIT):
+            raise _ProtocolError(-32603, "Reconnect to retrieve the current task snapshot",
+                                 reason="TASK_STREAM_EVIDENCE_GAP", task_id=task_id)
+        return _task(row, row["context_id"]), row["audit_sequence"], row["transitions"]
+
     def cancel(self, task_id: str) -> dict:
         prior = self.get(task_id)
         try:
@@ -347,7 +409,7 @@ def _card(endpoint: str) -> dict:
         "name": "Syndra Digest Verification",
         "description": "Submit a bounded JSON digest verification job and read its native task status.",
         "version": "1",
-        "capabilities": {"streaming": False, "pushNotifications": False, "extendedAgentCard": False},
+        "capabilities": {"streaming": True, "pushNotifications": False, "extendedAgentCard": False},
         "supportedInterfaces": [{"protocolBinding": "JSONRPC", "protocolVersion": WIRE_VERSION, "url": endpoint}],
         "securitySchemes": {"workloadBearer": {"httpAuthSecurityScheme": {"scheme": "Bearer"}}},
         "securityRequirements": [{"schemes": {"workloadBearer": {"list": []}}}],
@@ -381,20 +443,27 @@ async def _request_body(request: Request) -> dict:
     return document
 
 
-async def _send(
-    request: Request, service: _NativeTasks, form: _Send, waiting: anyio.Semaphore,
-) -> dict:
-    config = form.configuration
+def _validate_send_configuration(config: _SendConfig) -> None:
     if config.taskPushNotificationConfig is not None:
         raise _ProtocolError(-32003, "Push notification delivery is unsupported")
     if config.acceptedOutputModes and "application/json" not in config.acceptedOutputModes:
         raise _ProtocolError(-32005, "This skill produces application/json")
-    if config.returnImmediately:
-        return {"task": await anyio.to_thread.run_sync(service.submit, form)}
+
+
+def _reserve_wait(waiting: anyio.Semaphore) -> None:
     try:
         waiting.acquire_nowait()
     except anyio.WouldBlock as error:
-        raise _ProtocolError(-32603, "A2A blocking wait capacity exhausted", status=429) from error
+        raise _ProtocolError(-32603, "A2A long-lived response capacity exhausted", status=429) from error
+
+
+async def _send(
+    request: Request, service: _NativeTasks, form: _Send, waiting: anyio.Semaphore,
+) -> dict:
+    _validate_send_configuration(form.configuration)
+    if form.configuration.returnImmediately:
+        return {"task": await anyio.to_thread.run_sync(service.submit, form)}
+    _reserve_wait(waiting)
     try:
         task = await anyio.to_thread.run_sync(service.submit, form)
         with anyio.move_on_after(_WAIT_SECONDS):
@@ -411,6 +480,122 @@ async def _send(
         )
     finally:
         waiting.release()
+
+
+def _transition_state(event: dict) -> str:
+    kind = event["kind"].rsplit(".", 1)[1]
+    return _NATIVE_STATUS[{"claimed": "running", "retry": "queued"}.get(kind, kind)]
+
+
+async def _stop_on_disconnect(receive: Receive, lifetime: anyio.CancelScope) -> None:
+    while True:
+        if (await receive())["type"] == "http.disconnect":
+            lifetime.cancel()
+            return
+
+
+class _TaskStream(Response):
+    def __init__(
+        self, service: _NativeTasks, task_id: str, request_id: str | int, release: Callable[[], None],
+        *, subscription: bool,
+    ) -> None:
+        super().__init__(media_type="text/event-stream", headers={
+            "cache-control": "no-store", "x-accel-buffering": "no",
+        })
+        del self.headers["content-length"]
+        self.service = service
+        self.task_id = task_id
+        self.request_id = request_id
+        self.release = release
+        self.subscription = subscription
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            with anyio.CancelScope() as lifetime:
+                async with anyio.create_task_group() as group:
+                    group.start_soon(_stop_on_disconnect, receive, lifetime)
+                    try:
+                        await self._deliver(scope, receive, send)
+                    except (TimeoutError, OSError, ClientDisconnect):
+                        # Downstream disappearance does not change the native task.
+                        return
+                    finally:
+                        group.cancel_scope.cancel()
+        finally:
+            self.release()
+
+    async def _deliver(self, scope: Scope, receive: Receive, send: Send) -> None:
+        started = False
+
+        async def send_body(body: bytes, *, final: bool = False) -> None:
+            nonlocal started
+            with anyio.fail_after(_STREAM_WRITE_SECONDS):
+                if not started:
+                    await send({"type": "http.response.start", "status": 200, "headers": self.raw_headers})
+                    started = True
+                await send({"type": "http.response.body", "body": body, "more_body": not final})
+
+        async def emit(event: dict, *, final: bool = False) -> None:
+            doc = {"jsonrpc": "2.0", "id": self.request_id, "result": event}
+            await send_body(b"data: " + json_bytes(doc) + b"\n\n", final=final)
+
+        problem = None
+        try:
+            task, cursor, _ = await anyio.to_thread.run_sync(self.service.stream_read, self.task_id)
+            state = task["status"]["state"]
+            if self.subscription and state in _TERMINAL:
+                raise _ProtocolError(-32004, "A terminal task cannot be subscribed")
+            await emit({"task": task}, final=state in _TERMINAL)
+            if state in _TERMINAL:
+                return
+            identity = {"taskId": task["id"], "contextId": task["contextId"]}
+            next_heartbeat = anyio.current_time() + _STREAM_HEARTBEAT_SECONDS
+            with anyio.move_on_after(_STREAM_SECONDS):
+                while True:
+                    await anyio.sleep(_STREAM_POLL_SECONDS)
+                    task, cursor, events = await anyio.to_thread.run_sync(
+                        self.service.stream_read, self.task_id, cursor,
+                    )
+                    latest = _transition_state(events[-1]) if events else state
+                    if latest != task["status"]["state"]:
+                        raise _ProtocolError(-32603, "Reconnect to retrieve the current task snapshot",
+                                             reason="TASK_STREAM_EVIDENCE_GAP", task_id=self.task_id)
+                    for event in events:
+                        state = _transition_state(event)
+                        terminal = state in _TERMINAL
+                        if terminal:
+                            for artifact in task["artifacts"]:
+                                await emit({"artifactUpdate": {**identity, "artifact": artifact, "lastChunk": True}})
+                        status = {
+                            "state": state,
+                            "timestamp": _timestamp(datetime.fromisoformat(event["created_at"])),
+                        }
+                        update = {**identity, "status": status}
+                        if event["error_code"]:
+                            update["metadata"] = {"runtimeError": event["error_code"]}
+                        await emit({"statusUpdate": update}, final=terminal)
+                        if terminal:
+                            return
+                    if events or anyio.current_time() >= next_heartbeat:
+                        if not events:
+                            await send_body(b": keepalive\n\n")
+                        next_heartbeat = anyio.current_time() + _STREAM_HEARTBEAT_SECONDS
+            problem = _ProtocolError(
+                -32603, "Reconnect to continue observing the durable task",
+                reason="TASK_STREAM_EXPIRED", task_id=self.task_id,
+            )
+        except _ProtocolError as error:
+            problem = error
+        except HTTPException as error:
+            problem = _http_problem(error)
+        except (psycopg.Error, PoolTimeout, TooManyRequests):
+            problem = _authority_unavailable()
+
+        if started:
+            await send_body(b"data: " + json_bytes(_error_document(self.request_id, problem)) + b"\n\n", final=True)
+        else:
+            with anyio.fail_after(_STREAM_WRITE_SECONDS):
+                await _error(self.request_id, problem)(scope, receive, send)
 
 
 def _check_version(request: Request) -> None:
@@ -440,9 +625,18 @@ def create_a2a_router(public_endpoint: str, *, preview: bool = False, max_inflig
         return JSONResponse(_card(public_endpoint), headers={"cache-control": "public, max-age=300"})
 
     @router.post(RPC_PATH)
-    async def a2a_jsonrpc(request: Request) -> JSONResponse:
+    async def a2a_jsonrpc(request: Request) -> Response:
         request_id = None
         acquired = False
+        stream_slot = False
+        delegated = False
+
+        def release_slots() -> None:
+            if stream_slot:
+                waiting.release()
+            if acquired:
+                slots.release()
+
         try:
             try:
                 slots.acquire_nowait()
@@ -475,6 +669,25 @@ def create_a2a_router(public_endpoint: str, *, preview: bool = False, max_inflig
                 form = _Send.model_validate(raw)
                 _require_organization(form.tenant, actor)
                 result = await _send(request, service, form, waiting)
+            elif method in ("SendStreamingMessage", "SubscribeToTask"):
+                subscription = method == "SubscribeToTask"
+                if subscription:
+                    task_ref = _TaskLookup.model_validate(raw)
+                    _require_organization(task_ref.tenant, actor)
+                else:
+                    form = _Send.model_validate(raw)
+                    _require_organization(form.tenant, actor)
+                    _validate_send_configuration(form.configuration)
+                _reserve_wait(waiting)
+                stream_slot = True
+                if subscription:
+                    task_id = task_ref.id
+                else:
+                    task = await anyio.to_thread.run_sync(service.submit, form)
+                    task_id = task["id"]
+                response = _TaskStream(service, task_id, request_id, release_slots, subscription=subscription)
+                delegated = True
+                return response
             elif method == "ListTasks":
                 query = _List.model_validate(raw)
                 _require_organization(query.tenant, actor)
@@ -489,7 +702,7 @@ def create_a2a_router(public_endpoint: str, *, preview: bool = False, max_inflig
                 "ListTaskPushNotificationConfigs", "DeleteTaskPushNotificationConfig",
             ):
                 raise _ProtocolError(-32003, "Push notification delivery is unsupported")
-            elif method in ("SendStreamingMessage", "SubscribeToTask", "GetExtendedAgentCard"):
+            elif method == "GetExtendedAgentCard":
                 raise _unsupported()
             else:
                 raise _ProtocolError(-32601, "Method not found")
@@ -503,17 +716,11 @@ def create_a2a_router(public_endpoint: str, *, preview: bool = False, max_inflig
         except ValueError:
             return _error(request_id, _ProtocolError(-32600, "Invalid A2A request metadata"))
         except HTTPException as error:
-            if error.status_code == 404:
-                return _error(request_id, _task_missing())
-            if error.status_code == 401:
-                return _error(request_id, _ProtocolError(-32004, "A valid A2A workload credential is required", status=401))
-            if error.status_code == 403:
-                return _error(request_id, _ProtocolError(-32004, "The workload may not use this task", status=403))
-            return _error(request_id, _ProtocolError(-32603, "A2A authority unavailable", status=503))
+            return _error(request_id, _http_problem(error))
         except (psycopg.Error, PoolTimeout, TooManyRequests):
-            return _error(request_id, _ProtocolError(-32603, "A2A authority unavailable", status=503))
+            return _error(request_id, _authority_unavailable())
         finally:
-            if acquired:
-                slots.release()
+            if not delegated:
+                release_slots()
 
     return router
