@@ -158,7 +158,8 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         assert agent_sdk.execute(action["id"])["verification_state"] == "VERIFIED_SUCCESS"
         assert receipt_integrity(agent_sdk.receipt(action["id"]))
         assert owner.read_counter(key)["value"] == 42
-        definition = http.put(f"/v1/runtime/workflow-definitions/{key}", json={
+        workflow_id = key + "-counter"
+        definition = http.put(f"/v1/runtime/workflow-definitions/{workflow_id}", json={
             "name": "Approved counter workflow", "expected_revision": 0,
             "steps": [{"id": "apply", "kind": "action.counter.execute.v1", "max_attempts": 2}],
         }).raise_for_status().json()
@@ -168,7 +169,7 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
         )
         assert bound_action["state"] == "PENDING_APPROVAL"
         assert owner.decide(bound_action["id"], "approve")["state"] == "READY"
-        run = agent_sdk.start_workflow(key, definition["revision"], key, 2, action_bindings={
+        run = agent_sdk.start_workflow(workflow_id, definition["revision"], key, 2, action_bindings={
             "apply": {"action_id": bound_action["id"], "fingerprint": bound_action["fingerprint"]},
         })
         deadline = time.monotonic() + 20

@@ -170,7 +170,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/readyz")
     def ready():
-        db.check()
+        try:
+            db.check()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail="Enterprise storage is unavailable or busy") from exc
         return {"status": "ready"}
 
     @app.get("/v1/me")

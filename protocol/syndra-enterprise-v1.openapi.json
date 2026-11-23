@@ -632,6 +632,99 @@
         "title": "CompletionInput",
         "type": "object"
       },
+      "CounterBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "action_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "fingerprint"
+        ],
+        "title": "CounterBinding",
+        "type": "object"
+      },
+      "CounterStep": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "admin",
+                  "security_admin",
+                  "policy_admin",
+                  "operator",
+                  "approver"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Role"
+          },
+          "depends_on": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 31,
+            "title": "Depends On",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "action.counter.execute.v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_attempts": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Input"
+          },
+          "pool": {
+            "default": "default",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Pool",
+            "type": "string"
+          },
+          "priority": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "title": "Priority",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "CounterStep",
+        "type": "object"
+      },
       "Definition": {
         "additionalProperties": false,
         "properties": {
@@ -645,6 +738,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "action.counter.execute.v1": "#/components/schemas/CounterStep",
                   "digest.verify.v1": "#/components/schemas/DigestStep",
                   "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep"
                 },
@@ -656,6 +750,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DependencyDigestStep"
+                },
+                {
+                  "$ref": "#/components/schemas/CounterStep"
                 }
               ]
             },
@@ -777,6 +874,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "action.counter.execute.v1": "#/components/schemas/CounterStep",
                   "digest.verify.v1": "#/components/schemas/DigestStep",
                   "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep"
                 },
@@ -788,6 +886,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/DependencyDigestStep"
+                },
+                {
+                  "$ref": "#/components/schemas/CounterStep"
                 }
               ]
             },
@@ -1337,6 +1438,12 @@
         "title": "IncidentUpdate",
         "type": "object"
       },
+      "Input": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Input",
+        "type": "object"
+      },
       "Invoice": {
         "properties": {
           "amount_minor": {
@@ -1774,6 +1881,16 @@
       "Launch": {
         "additionalProperties": false,
         "properties": {
+          "action_bindings": {
+            "maxProperties": 32,
+            "patternProperties": {
+              "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$": {
+                "$ref": "#/components/schemas/CounterBinding"
+              }
+            },
+            "title": "Action Bindings",
+            "type": "object"
+          },
           "attempt_budget": {
             "maximum": 160.0,
             "minimum": 1.0,
@@ -2649,6 +2766,25 @@
         "title": "ScimValue",
         "type": "object"
       },
+      "ScopeGrants": {
+        "additionalProperties": false,
+        "properties": {
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeInput"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scopes"
+        ],
+        "title": "ScopeGrants",
+        "type": "object"
+      },
       "ScopeInput": {
         "additionalProperties": false,
         "properties": {
@@ -2674,6 +2810,22 @@
           "project"
         ],
         "title": "ScopeInput",
+        "type": "object"
+      },
+      "ScopeItems": {
+        "properties": {
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeInput"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scopes"
+        ],
+        "title": "ScopeItems",
         "type": "object"
       },
       "SearchInput": {
@@ -2793,6 +2945,16 @@
       "StepStatus": {
         "additionalProperties": false,
         "properties": {
+          "action_binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CounterBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "approval_fingerprint": {
             "anyOf": [
               {
@@ -7300,6 +7462,103 @@
           }
         ],
         "summary": "Assign Scope",
+        "tags": [
+          "Project access"
+        ]
+      }
+    },
+    "/v1/members/{principal_id}/resource-scopes": {
+      "delete": {
+        "operationId": "remove_scope_v1_members__principal_id__resource_scopes_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Scope",
+        "tags": [
+          "Project access"
+        ]
+      },
+      "put": {
+        "operationId": "assign_scopes_v1_members__principal_id__resource_scopes_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScopeGrants"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeItems"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assign Scopes",
         "tags": [
           "Project access"
         ]

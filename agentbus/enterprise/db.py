@@ -3,7 +3,10 @@ from __future__ import annotations
 import os
 import re
 from contextlib import contextmanager
+from functools import cache
+from hashlib import sha256
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 from typing import Iterator
 
 import psycopg
@@ -13,6 +16,23 @@ from psycopg_pool import ConnectionPool
 SCHEMA = "syndra_enterprise"
 SERVICE_ROLE = "syndra_enterprise_service"
 TENANT_PATTERN = r"[a-z][a-z0-9-]{0,62}"
+
+
+def _migration_files() -> list[Traversable]:
+    return sorted(
+        (item for item in files(__package__).joinpath("migrations").iterdir() if item.name.endswith(".sql")),
+        key=lambda item: item.name,
+    )
+
+
+def _migration_digest(source: bytes) -> str:
+    # Git for Windows may check out SQL with CRLF.
+    return sha256(source.replace(b"\r\n", b"\n")).hexdigest()
+
+
+@cache
+def _expected_migrations() -> dict[str, str]:
+    return {item.name: _migration_digest(item.read_bytes()) for item in _migration_files()}
 
 
 @contextmanager
@@ -60,14 +80,16 @@ class Database:
             if role["name"] != SERVICE_ROLE or role["bypass"]:
                 raise RuntimeError("Enterprise requires the restricted service database role")
             connection.execute("SELECT 1 FROM syndra_enterprise.organizations LIMIT 1")
+            applied = {
+                row["name"]: row["sha256"]
+                for row in connection.execute("SELECT name, sha256 FROM syndra_enterprise.schema_migrations")
+            }
+            if any(applied.get(name) != digest for name, digest in _expected_migrations().items()):
+                raise RuntimeError("Enterprise database schema does not match the bundled migrations")
 
 
 def migrate(dsn: str | None = None) -> list[str]:
     dsn = dsn or os.environ["SYNDRA_ENTERPRISE_ADMIN_DSN"]
-    migrations = sorted(
-        (item for item in files(__package__).joinpath("migrations").iterdir() if item.name.endswith(".sql")),
-        key=lambda item: item.name,
-    )
     applied = []
     with psycopg.connect(dsn, connect_timeout=5) as db:
         db.execute("SET LOCAL statement_timeout = '30s'")
@@ -75,12 +97,9 @@ def migrate(dsn: str | None = None) -> list[str]:
         db.execute("CREATE SCHEMA IF NOT EXISTS syndra_enterprise")
         db.execute("SET LOCAL search_path = syndra_enterprise, pg_catalog")
         db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, sha256 text NOT NULL)")
-        from hashlib import sha256
-
-        for item in migrations:
+        for item in _migration_files():
             source = item.read_bytes()
-            # Git for Windows may check out SQL with CRLF.
-            digest = sha256(source.replace(b"\r\n", b"\n")).hexdigest()
+            digest = _migration_digest(source)
             row = db.execute("SELECT sha256 FROM schema_migrations WHERE name = %s", (item.name,)).fetchone()
             if row:
                 if row[0] != digest:
