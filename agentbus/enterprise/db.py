@@ -20,10 +20,15 @@ def scoped_transaction(connection: psycopg.Connection, tenant_id: str) -> Iterat
     if not re.fullmatch(TENANT_PATTERN, tenant_id):
         raise ValueError("Invalid organization identifier")
     with connection.transaction():
-        connection.execute("SET LOCAL search_path = syndra_enterprise, pg_catalog")
-        connection.execute("SET LOCAL statement_timeout = '5s'")
-        connection.execute("SET LOCAL lock_timeout = '3s'")
-        connection.execute("SELECT set_config('syndra.tenant_id', %s, true)", (tenant_id,))
+        connection.execute(
+            """
+            SELECT pg_catalog.set_config('search_path', 'syndra_enterprise, pg_catalog', true),
+                   pg_catalog.set_config('statement_timeout', '5s', true),
+                   pg_catalog.set_config('lock_timeout', '3s', true),
+                   pg_catalog.set_config('syndra.tenant_id', %s, true)
+            """,
+            (tenant_id,),
+        )
         yield connection
 
 
