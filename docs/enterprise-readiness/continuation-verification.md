@@ -24,6 +24,7 @@ The OpenAPI contract has 99 paths, up from 98. Every previous path and method is
 | Studio | 229 passed. Lint, type check and Enterprise build passed. |
 | VS Code | 104 passed. Electron integration, all five fresh-profile stages, and the VSIX audit passed. |
 | Python distribution | Two archive builds passed the reproducibility comparison. An installed wheel passed offline verification from a fresh virtual environment. |
+| Installed-wheel browser | Edge passed desktop and mobile first launch, keyboard navigation, offline registration recovery, and the local calculator workflow. The fixture used the documented `ide` extra after the base-wheel launch exited without the optional control-plane dependencies. |
 | Local Linux WebAssembly | 13 passed, with one Windows-only skip. The process used the bounded local Wasm provider in a disposable container with networking disabled. |
 | Exact-source Compose | The normal SDK registered a workload, obtained exact approval for a counter action, ran it through a worker and independently verified the effect and receipt. Browser qualification also covered approvals, evidence, administration and two identities reviewing a workflow. Backup and restore matched six organization audit heads. |
 | Exact-source identity | Local Keycloak and Edge verified OIDC PKCE, signed brokered SAML, and logout. Both API and Studio image labels matched the application source revision. |
@@ -44,14 +45,17 @@ The exact-source mixed workload used two tenants, two MCP peers, policy, approva
 
 | Clients | Scheduled duration | Successful journeys | Successes/s | Successful p50 / p95 / p99 | Intentional refusals | Other failures |
 | --- | --- | --- | --- | --- | --- | --- |
+| 10 | 60 minutes | 93,873 | 26.07 | 0.062 / 0.547 / 0.641 s | 0 | 1 |
 | 100 | 30 minutes | 33,639 | 18.65 | 3.953 / 19.157 / 23.141 s | 967 | 427 |
 | 1,000 | 60 seconds | 1,342 | 19.31 | 6.672 / 17.828 / 22.532 s | 9,298 | 434 |
 
-At 100 clients the 427 other failures included 69 HTTP 502 or 503 responses and 358 transport timeouts. The peer returned a successful journey 0.80 seconds after restart. The database grew by 85.5 MB and added 77,539 audit events. PostgreSQL samples showed up to 16 sessions, 11 lock waits and a 549 MB working set.
+At 10 clients the planned peer interruption caused one HTTP 502. The peer returned a successful journey 0.36 seconds after restart. The database grew by 225.8 MB and added 215,927 audit events. PostgreSQL samples showed up to 18 sessions, four lock waits and a 614 MB working set. One resource sample failed to collect. The request counters recorded the complete run.
+
+At 100 clients the 427 other failures included 69 HTTP 502 or 503 responses, six read timeouts and 352 workflow journeys that reached the client deadline. The peer returned a successful journey 0.80 seconds after restart. The database grew by 85.5 MB and added 77,539 audit events. PostgreSQL samples showed up to 16 sessions, 11 lock waits and a 549 MB working set.
 
 At 1,000 clients all 434 other failures were transport timeouts. The peer returned a successful journey 5.69 seconds after restart. The database grew by 4.1 MB. PostgreSQL samples showed up to 15 sessions, 9 lock waits and a 296 MB working set.
 
-The 100-client rerun delivered 18.65 successful journeys/s versus 12.16 during the earlier campaign. Its p99 was 23.14 seconds versus 19.66 seconds. The earlier high-concurrency phases overlapped with other workstation qualification activity. The exact-source 60-minute phase is in progress. [Previous sustained-load results](platform-verification.md#mixed-load-results)
+The 100-client rerun delivered 18.65 successful journeys/s versus 12.16 during the earlier campaign. Its p99 was 23.14 seconds versus 19.66 seconds. The earlier high-concurrency phases overlapped with other workstation qualification activity. The high-concurrency results remain outside production capacity qualification. The evidence records per-tenant and per-operation results, CPU and memory peaks, block I/O, database contention, telemetry counts and peer interruption events. [Previous sustained-load results](platform-verification.md#mixed-load-results)
 
 The [machine-readable matrix](evidence/continuation-coverage.json) records tested paths, source Git objects, API routes, JUnit results and fixture evidence.
 

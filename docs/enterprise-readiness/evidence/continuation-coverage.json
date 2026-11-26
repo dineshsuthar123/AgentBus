@@ -279,6 +279,33 @@
         "sse"
       ]
     },
+    "continued-installed-wheel-browser.json": {
+      "initial_base_only_launch": "fixture failed at Studio startup",
+      "offlineAttempts": 1,
+      "onboardingAxeViolations": [],
+      "package_extra": "ide",
+      "quickstart": {
+        "changed_files": [
+          "syndra_result.py",
+          "test_syndra_result.py"
+        ],
+        "cleaned": true,
+        "network_used": false,
+        "ok": true,
+        "reviewer_approved": true,
+        "verifier_passed": true
+      },
+      "registrations": 1,
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "successes": [
+        "browser downloaded the exact review wheel and pip rejected a corrupt wheel with zero registrations",
+        "unattended launch with no browser redemption registered zero events",
+        "skipped via keyboard and reopened with zero registrations",
+        "offline opt-in survived restart, exchanged one registration, and showed provider acceptance",
+        "390px layout, native validation, keyboard order, focus handoff, reduced motion, and calculator execution verified"
+      ],
+      "wheel_sha256": "716c1a8f86fb8165e8448032b8e95bfb1d3e90d3502cdc696232565e3ad3339d"
+    },
     "continued-kubernetes.json": {
       "api_replicas_after_rollout": 2,
       "database_migrations": 23,
@@ -297,6 +324,249 @@
       "unlabelled_api_ingress": "blocked",
       "verified_workload_survived_restarts": true,
       "worker_replicas_after_recovery": 2
+    },
+    "continued-mixed-10-60m.json": {
+      "audit_growth": 215927,
+      "clients": 10,
+      "complete": true,
+      "container_resource_peaks": {
+        "api": {
+          "observed_block_read_bytes": 283000,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 95.98,
+          "peak_memory_bytes": 104123597
+        },
+        "db": {
+          "observed_block_read_bytes": 917000000,
+          "observed_block_write_bytes": 8960000000,
+          "peak_cpu_percent": 163.78,
+          "peak_memory_bytes": 614255821
+        },
+        "load-east": {
+          "observed_block_read_bytes": 53200,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.71,
+          "peak_memory_bytes": 14585692
+        },
+        "load-west": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.67,
+          "peak_memory_bytes": 14680064
+        },
+        "studio": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 2.5,
+          "peak_memory_bytes": 4870636
+        },
+        "telemetry": {
+          "observed_block_read_bytes": 84600000,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 2.36,
+          "peak_memory_bytes": 28489810
+        },
+        "worker": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 6.34,
+          "peak_memory_bytes": 61152952
+        }
+      },
+      "database_growth_bytes": 225787904,
+      "elapsed_seconds": 3600.735,
+      "harness_commit": "674f1612ad39a5ee65b1838f174414066536ff83",
+      "journeys_per_second": 26.071,
+      "max_active_sessions": 7,
+      "max_sessions": 18,
+      "max_waiting_on_lock": 4,
+      "minimum_client_idle_seconds": 0.25,
+      "network_events": [
+        {
+          "elapsed_seconds": 1801.719,
+          "event": "stopped",
+          "peer": "load-west"
+        },
+        {
+          "elapsed_seconds": 1810.172,
+          "event": "started",
+          "peer": "load-west"
+        },
+        {
+          "elapsed_seconds": 1810.531,
+          "event": "first_success_after_restart",
+          "peer": "load-west"
+        }
+      ],
+      "outcomes": {
+        "http_502": 1,
+        "ok": 93873
+      },
+      "report_sha256": "3f3043ba9c22fa2f74bbdc7900e70744c0a3a52a463017e87fc643c6d112e190",
+      "requested_seconds": 3600,
+      "samples": 160,
+      "sampling_errors": [
+        "sampling:CalledProcessError"
+      ],
+      "segments": [
+        {
+          "operation": "counter_approve_and_verify",
+          "outcomes": {
+            "ok": 4697
+          },
+          "success_percentiles_ms": {
+            "p50": 93,
+            "p95": 360,
+            "p99": 563
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "mcp:load-east",
+          "outcomes": {
+            "ok": 14089
+          },
+          "success_percentiles_ms": {
+            "p50": 62,
+            "p95": 265,
+            "p99": 437
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "mcp:load-west",
+          "outcomes": {
+            "ok": 9393
+          },
+          "success_percentiles_ms": {
+            "p50": 62,
+            "p95": 250,
+            "p99": 453
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "policy_evaluate",
+          "outcomes": {
+            "ok": 4697
+          },
+          "success_percentiles_ms": {
+            "p50": 16,
+            "p95": 62,
+            "p99": 125
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "security_read",
+          "outcomes": {
+            "ok": 9391
+          },
+          "success_percentiles_ms": {
+            "p50": 62,
+            "p95": 125,
+            "p99": 203
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "workflow_execute",
+          "outcomes": {
+            "ok": 4697
+          },
+          "success_percentiles_ms": {
+            "p50": 547,
+            "p95": 672,
+            "p99": 1063
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "counter_approve_and_verify",
+          "outcomes": {
+            "ok": 4692
+          },
+          "success_percentiles_ms": {
+            "p50": 93,
+            "p95": 359,
+            "p99": 547
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "mcp:load-east",
+          "outcomes": {
+            "ok": 14072
+          },
+          "success_percentiles_ms": {
+            "p50": 62,
+            "p95": 265,
+            "p99": 453
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "mcp:load-west",
+          "outcomes": {
+            "http_502": 1,
+            "ok": 9382
+          },
+          "success_percentiles_ms": {
+            "p50": 62,
+            "p95": 250,
+            "p99": 422
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "policy_evaluate",
+          "outcomes": {
+            "ok": 4691
+          },
+          "success_percentiles_ms": {
+            "p50": 16,
+            "p95": 62,
+            "p99": 125
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "security_read",
+          "outcomes": {
+            "ok": 9381
+          },
+          "success_percentiles_ms": {
+            "p50": 62,
+            "p95": 125,
+            "p99": 203
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "workflow_execute",
+          "outcomes": {
+            "ok": 4691
+          },
+          "success_percentiles_ms": {
+            "p50": 547,
+            "p95": 719,
+            "p99": 1109
+          },
+          "tenant": "benchmark-beta"
+        }
+      ],
+      "service_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "service_image": "sha256:1a7001263b2171422a6c876b5d9fb5e9e3f8c615429b69362da4c022397779db",
+      "success_percentiles_ms": {
+        "p50": 62,
+        "p95": 547,
+        "p99": 641
+      },
+      "successful_journeys_per_second": 26.071,
+      "telemetry": {
+        "collector_metric_point_count": 10560,
+        "collector_span_count": 757203
+      }
     },
     "continued-mixed-100-30m.json": {
       "audit_growth": 77539,
@@ -1219,6 +1489,26 @@
       },
       "name": "continued-linux-isolation.xml",
       "sha256": "10f1317bbfa38ea1cb8718a07336399c9cf62c29c340446d8db606658ef43d06"
+    },
+    {
+      "cases": {
+        "error": 0,
+        "failure": 0,
+        "passed": 13,
+        "skipped": 0
+      },
+      "name": "continued-evidence-postflight.xml",
+      "sha256": "e6d30e225e5faa86d9523610f20e0a2dc998c0c9eb2a7812960c222b48fb1f8a"
+    },
+    {
+      "cases": {
+        "error": 0,
+        "failure": 0,
+        "passed": 1,
+        "skipped": 0
+      },
+      "name": "continued-wheel-browser-ide.xml",
+      "sha256": "517ac78348216d3e0ec5c72e4ab1565d6d4271ab1b8132691fb0494f2c02a6e7"
     }
   ],
   "verified_scopes": [
