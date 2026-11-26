@@ -1,5 +1,7 @@
 # Syndra Enterprise platform verification
 
+The continuation campaign records later changes and verifies a newer application revision. [Continuation verification](continuation-verification.md)
+
 The implementation is on `feature/syndra-enterprise-20261120`. The branch started this campaign at `b5577f8b6e02fcec10ac62eb4a25b32b775b69fb`. The baseline inventory contains 194 changed paths against release-hardening commit `a6bf56ea14fe8343c5c9a3d0824161bfea0bb5bf`. The earlier [coverage report](evidence/completion-coverage.json) records the starting test and Git evidence.
 
 The sustained-load images came from `91afc4831c825f784645bc9bf95a7c4bffcf417c`. The final implementation source is `cd66fd7dff112e7769687f69c51a62ec0c83b519`. The load profile uses integer digest documents. The later revision also preserves canonical fractional and exponent representations across workflow definition storage. Its independent integration tests verify both round-trip inputs and successful worker execution.

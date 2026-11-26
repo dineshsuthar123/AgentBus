@@ -1,0 +1,55 @@
+# Syndra Enterprise continuation verification
+
+Application, Studio and contract source revision `02bedd7960c7e8506797aadbec2d4a0caff1df21` on `feature/syndra-enterprise-20261120`. The previous platform campaign remains available with its own source and image revisions. [Previous platform verification](platform-verification.md)
+
+## Implementation matrix
+
+| Area | Verified behavior | Source and test evidence |
+| --- | --- | --- |
+| Governed workflow writes | A workload binds an exact counter action and fingerprint to a versioned workflow step. The worker checks the live action permit, credential, workflow approval, deadline and lease. One PostgreSQL transaction records the permit, conditional write, recovery outbox and workflow effect marker. Independent observation verifies the result. A new worker recovered a committed write after the first process exited and advanced the dependent step. A stale lease could neither write nor settle. | [Workflow guide](../enterprise/workflows.md) · [Runtime](../../agentbus/enterprise/runtime/store.py) · [PostgreSQL tests](../../tests/enterprise/test_workflow_counter.py) |
+| Project and environment access | One principal can hold multiple project-wide and exact environment grants. Agent reads, credential rotation and approval validity use the union of the exact grants. SCIM reactivation preserves restrictions and requires a new session. The legacy single-grant API remains supported. The browser fixture verified inherited access, exact scope and the actions available to the scoped developer. | [Project access guide](../enterprise/project-access.md) · [Access implementation](../../agentbus/enterprise/scopes.py) · [Authorization tests](../../tests/enterprise/test_multi_project_access.py) |
+| A2A streaming | An independent SDK exercised A2A 1.0 streaming send and subscriptions. Streams report durable job transitions in order. Live credential and task ownership checks apply during polling. A client disconnect leaves the accepted task available for later retrieval, and subscriptions have bounded retention and duration. | [A2A guide](../enterprise/a2a.md) · [Server](../../agentbus/enterprise/a2a_inbound.py) · [SDK interoperability tests](../../tests/enterprise/test_a2a_inbound.py) |
+| Database transaction scope | One PostgreSQL call sets the tenant, search path, statement timeout and lock timeout. Tests verified connection reuse, savepoint rollback, row isolation, restricted role behavior and both timeouts. | [Database transaction setup](../../agentbus/enterprise/db.py) · [PostgreSQL tests](../../tests/enterprise/test_transaction_scope.py) |
+| Migration readiness | The API, runtime and SIEM workers check the bundled migration names and checksums. The service role can read the ledger. Tests verified readiness returns HTTP 503 for a missing or changed checksum and process startup rejects an incomplete schema. Additional ledger entries support a compatible binary rollback. | [Deployment guide](../enterprise/README.md) · [Readiness migration](../../agentbus/enterprise/migrations/024_schema_readiness.sql) · [Readiness test](../../tests/enterprise/test_schema_readiness.py) |
+
+The OpenAPI contract has 99 paths, up from 98. Every previous path and method is present. [OpenAPI document](../../protocol/syndra-enterprise-v1.openapi.json)
+
+## Compatibility and integration
+
+| Qualification | Result |
+| --- | --- |
+| Native Windows | 2,202 passed, 13 skipped |
+| Native Linux | 2,179 passed, 36 skipped |
+| Enterprise with PostgreSQL 18 | 108 passed against a fresh loopback server with a restricted application role. |
+| Studio | 229 passed. Lint, type check and Enterprise build passed. |
+| VS Code | 104 passed. Electron integration, all five fresh-profile stages, and the VSIX audit passed. |
+| Python distribution | Two archive builds passed the reproducibility comparison. An installed wheel passed offline verification from a fresh virtual environment. |
+| Local Linux WebAssembly | 13 passed, with one Windows-only skip. The process used the bounded local Wasm provider in a disposable container with networking disabled. |
+| Exact-source Compose | The normal SDK registered a workload, obtained exact approval for a counter action, ran it through a worker and independently verified the effect and receipt. Browser qualification also covered approvals, evidence, administration and two identities reviewing a workflow. Backup and restore matched six organization audit heads. |
+| Exact-source Kubernetes | One-node Minikube with Calico applied 23 migrations. Two API replicas and two default workers recovered and rolled, and a second worker pool started. Network policies blocked unauthorized ingress and egress. Credential rotation rejected the old database password. Backup and restore matched the organization audit head. |
+| Source and dependencies | The static release check, distribution and VSIX audits and the Python and npm dependency audits reported zero findings in the inspected scope. The Python inventory excluded the editable workspace package. |
+
+The first Kubernetes attempts encountered stale pod readiness after restarting the node and a fixture process that exited with code 137. The successful run used the updated harness, which waits for a current pod IP and a successful PostgreSQL connection. The cluster reported zero runtime classes. Multi-node failure, production ingress, TLS and provider integrations require qualification on the target installation. [Kubernetes harness](../../scripts/enterprise_kubernetes_acceptance.py)
+
+The previous real Keycloak fixture verified OIDC PKCE and signed brokered SAML, including logout on its recorded revision. The current PostgreSQL integration includes the new access rules, credential revocation, SCIM and browser identity tests. Customer identity providers have their own qualification requirements. [Previous identity evidence](evidence/platform-coverage.json)
+
+## Performance
+
+The controlled comparison alternated the original and batched PostgreSQL transaction setup in four passes on the same two local API instances and two tenants. Each pass sent three waves of 100 concurrent security-read and policy-evaluation requests. All 1,200 requests succeeded. Mean pass throughput rose from 179.85 to 211.09 requests/s, a 17.4% improvement. Median sequential scoped-transaction latency moved from 4.71–4.99 ms to 2.64–2.69 ms. The comparison measures those two operations. [Mixed-load reproduction commands](../enterprise/local-qualification.md)
+
+The first exact-source gateway regression shared the machine with build and deployment jobs. Its 100-client phase completed 263 of 300 requests. The other 37 returned HTTP 503 during completion, with 18 pool timeouts and 19 statement cancellations. The quieter Docker PostgreSQL rerun completed all 300 at 22.27 requests/s with a p99 of 5.01 seconds. The Docker database became unavailable later in that suite. The complete native PostgreSQL 18 run passed all 300 requests at 25.33 requests/s with a p99 of 3.97 seconds. These are short gateway tests.
+
+The previous revision completed mixed workloads at 10 clients for 60 minutes, 100 clients for 30 minutes and 1,000 clients for 60 seconds. The high-concurrency runs recorded both intentional throttling and service failures. The exact-source mixed rerun is pending. [Previous sustained-load results](platform-verification.md#mixed-load-results)
+
+The [machine-readable matrix](evidence/continuation-coverage.json) records tested paths, source Git objects, API routes, JUnit results and fixture evidence.
+
+## Readiness
+
+| Profile | Decision |
+| --- | --- |
+| Local developer preview | Qualified for the tested Compose workflow, controlled connectors and Studio actions. |
+| Self-hosted enterprise | Supervised evaluation only. Production requires qualification on the intended customer deployment. |
+| Managed SaaS | Blocked pending authorized infrastructure, independent security review, protected key custody and retention, production billing and multi-node reliability. |
+| Hosted hostile-code execution | Disabled. The bounded local Wasm qualification covers its fixed ABI. This host has no reviewed containment runtime for arbitrary hostile jobs. |
+
+The demonstrated write workflow covers the built-in PostgreSQL counter. General connector effects, provider-backed monetary model budgets, MCP task extensions and subscription profiles, customer identity and SIEM interoperability, and independently protected audit anchoring remain open.

@@ -1,0 +1,1702 @@
+{
+  "changes_since_completion_start": {
+    ".github/workflows/enterprise-preview.yml": "66b36d165cf2d99894d766e714660ee5f92ad209",
+    "agentbus/enterprise/__main__.py": "3ca27006385fc4cd0f9b98b45411753358063979",
+    "agentbus/enterprise/_windows_isolation.py": "c1a5e49a8f97e14044fffe6ed8d6f3102f7c9b1d",
+    "agentbus/enterprise/a2a.py": "cf44c3cd2346f7b5683170d9b2ed34a1e59bdb6b",
+    "agentbus/enterprise/a2a_inbound.py": "2d96d8978452029d4a903dd533b6e544ffa30ed7",
+    "agentbus/enterprise/actions.py": "c30567b4a2932855480eb6ef828a7a44d2931a44",
+    "agentbus/enterprise/app.py": "7e01c4d79bfa15c51aab3295e07cf716302759f5",
+    "agentbus/enterprise/auth.py": "0f13f43d709f6e357e85f3c9024f1ec37408c4aa",
+    "agentbus/enterprise/billing.py": "aa7d430684e1467b28eb3b293c7dd66897e04c8a",
+    "agentbus/enterprise/browser_identity.py": "fa1b76f3235198a3266b7dcf66d49522ca95ef1b",
+    "agentbus/enterprise/commercial.py": "d15050bbaf454b744068f056f7465e78886e4e1e",
+    "agentbus/enterprise/config.py": "3be817d709740e14d7779515dafd3adca629d329",
+    "agentbus/enterprise/db.py": "3596202e921b748a481d1c10c11db53fbb72f335",
+    "agentbus/enterprise/gateway/__init__.py": "f710dfb9ce4e568e5c0889a896fc352ccdb9cad8",
+    "agentbus/enterprise/gateway/circuit.py": "204f3d33560b8721a3191481646fae57aac9a55a",
+    "agentbus/enterprise/gateway/stream.py": "a154cbffb2749a89d97102bf4a09d0db53455a5a",
+    "agentbus/enterprise/gateway/upstream.py": "46aca163124a95ea81212eeb18a2c2c91bb723d1",
+    "agentbus/enterprise/gateway/wire.py": "ecaea4bbeb4d8544273ba62297c14abb67dc788d",
+    "agentbus/enterprise/gateway_binding.py": "59aaf8975079dd27f04255c15db72a5e74dd7827",
+    "agentbus/enterprise/isolation.py": "621e3e3efeb4054e7401c61f8fa513f86a4c5121",
+    "agentbus/enterprise/jwks.py": "d81b04316bfc9c86b1e9bf6b4b17776cfdbb1696",
+    "agentbus/enterprise/migrations/012_workflows.sql": "7c0addeb7660035078b9240a2626a1b2268a99da",
+    "agentbus/enterprise/migrations/013_gateway_request_windows.sql": "88fcbbeddd17aac0b018cd6137748e1fd8d0b73e",
+    "agentbus/enterprise/migrations/014_siem_delivery.sql": "3414e02511837fab165bdf6c6f01736ddced5103",
+    "agentbus/enterprise/migrations/015_workload_credential_lifecycle.sql": "0eaf206fbde8df028a2a7526a508d5d34f666597",
+    "agentbus/enterprise/migrations/016_commercial_invoices.sql": "0ed3a8d96c31c4b9f09728439a2a9987032ec48d",
+    "agentbus/enterprise/migrations/017_a2a_tasks.sql": "1d41511c8fbf67c0b6c2aafaeb3fac816789f4cf",
+    "agentbus/enterprise/migrations/018_alert_escalations.sql": "ebf45b1dea5c1b534feb878a95e0e1e3a2757876",
+    "agentbus/enterprise/migrations/019_workflow_authority.sql": "d4bd8dae45acc77329698d7308b2b6ff9422794b",
+    "agentbus/enterprise/migrations/020_multiple_resource_scopes.sql": "d46daa449ae942eb0b7bf701e682a6dc089e18c4",
+    "agentbus/enterprise/migrations/021_a2a_stream_index.sql": "5149485abcac007c481bfa4c6c5b06368f76dd8d",
+    "agentbus/enterprise/migrations/023_workflow_counter_actions.sql": "932ed1704542b73a4fb6177d2033f129fce6c0c6",
+    "agentbus/enterprise/migrations/024_schema_readiness.sql": "0a3c80333925ab039aa55a798d7add9cdb229516",
+    "agentbus/enterprise/operations.py": "fbbe4be89d4892bff45fdbfd8bb6104cc0211d24",
+    "agentbus/enterprise/runtime/api.py": "01a8a9e9a88ccb0bdaecf46409a7bdae0c280f7f",
+    "agentbus/enterprise/runtime/store.py": "ac7ecd41924cbb8d9aadc214287f9cbf8f685500",
+    "agentbus/enterprise/runtime/worker.py": "74d1dcacf80f80e67d587d809b9d78ef454a27e0",
+    "agentbus/enterprise/runtime/workflow_models.py": "1ed0791e07dd79e4794ac3e63129aa478854c33d",
+    "agentbus/enterprise/runtime/workflow_state.py": "917658333fd74314c4b6650bd60392c16ac624e8",
+    "agentbus/enterprise/runtime/workflows.py": "2bf507c9c817c3fbbf14e67303694b5f6723a83e",
+    "agentbus/enterprise/scim.py": "b590c2b2ad7641b1d66f89f35af9750e6b0fe0d3",
+    "agentbus/enterprise/scim_storage.py": "5b59073b7964ac7f11ee2f6e4400acb7a506c639",
+    "agentbus/enterprise/scopes.py": "cfd49a8ca632b068c5f9532624316dc8d6f3f9d4",
+    "agentbus/enterprise/sdk.py": "387979eb76e1b66f6d19fbb070ad09e14bad958c",
+    "agentbus/enterprise/siem_delivery.py": "97d8d0e42b96bc86d7a5d2c00d16f8a7b2110192",
+    "agentbus/enterprise/siem_worker.py": "8134ccd150d5c7e6422fcaa35023885a6aeb31bf",
+    "agentbus/enterprise/workload_credentials.py": "f3145bb7ccbbeca0fcc12f9cf4edd6527041cf7b",
+    "deploy/compose/compose.yaml": "02ce2fdecf7cc51d7692cf1f07e907b24ad0e32a",
+    "deploy/compose/mixed-load-connectors.json": "8e89f2ac7b5f030d91649faa08f0bcace1db73f3",
+    "deploy/compose/mixed-load.override.yaml": "0bf0b022150bf13966a6b19327368612145da08d",
+    "deploy/compose/nginx.conf": "676ec365643a5b4ec7cd4f0c2ce5277c7f278d5f",
+    "deploy/compose/siem.override.yaml": "0e9574ee60fbb8879a80b434f7908ea0d64bb551",
+    "deploy/helm/syndra-enterprise/templates/_helpers.tpl": "aa4cb0e60d7e346094f6ecb221fb1fb188a89240",
+    "deploy/helm/syndra-enterprise/templates/_nginx.tpl": "e6a70c2643ac0255de4b0946150c73aa6445a040",
+    "deploy/helm/syndra-enterprise/templates/api.yaml": "84a541910c6b0eb0b2926e2b74f644a0c1430ade",
+    "deploy/helm/syndra-enterprise/templates/common.yaml": "97eff303d8bdd43713701e79651191a5e5933995",
+    "deploy/helm/syndra-enterprise/templates/network.yaml": "010c1d2ec6174bb4e9a4c63051d0e7ca2c839139",
+    "deploy/helm/syndra-enterprise/templates/siem.yaml": "8c6d72b8fdb9eebf7f8a74f6dc1daf1158c939d3",
+    "deploy/helm/syndra-enterprise/templates/worker.yaml": "19ca277126a54831835041a460640453a020520b",
+    "deploy/helm/syndra-enterprise/values.yaml": "49175855a8ea02da60b677b5318cd406ba0d44d1",
+    "docs/enterprise-readiness/evidence/platform-coverage.json": "5023ec42e421b0953bc9bd87f13bf461c1cec51c",
+    "docs/enterprise-readiness/implementation-matrix.md": "2ee695bb7ce2942b47f3ab15423bffc71b44b179",
+    "docs/enterprise-readiness/platform-verification.md": "ffcdb01fb3b97bc2f5f09f292f281c98432cbcec",
+    "docs/enterprise/README.md": "a6d28c2862cb6ef43de303e96de0766207c2c6db",
+    "docs/enterprise/a2a.md": "5561b39ab699ecb36d0d31fe0bb17eb7a7e111cd",
+    "docs/enterprise/commercial-billing.md": "2f8efc92c565ab66178bb3f4ca3d24c8bd815cdd",
+    "docs/enterprise/gateway-load-2026-11-22.json": "6c1bd85483d8ce2bf14fb1d3a8dd55cefa58d2a3",
+    "docs/enterprise/gateway.md": "5d491371d1e56665df78168b78896dc669acfe33",
+    "docs/enterprise/incident-escalation.md": "b3218108ae55f04ed523d67b4d7bf0231ddb06a8",
+    "docs/enterprise/local-qualification.md": "7d459c3aaeb229ebcc2ab08cdb8dc4ec8b9a942d",
+    "docs/enterprise/project-access.md": "f296f92beb8e4775d31952294ad2787449b29030",
+    "docs/enterprise/siem-delivery.md": "0c847113ce15aeead75e07ba34744158c313008c",
+    "docs/enterprise/wasm-isolation.md": "efbaf25963e5702ed82eb8dac377e0871bdd1f4c",
+    "docs/enterprise/workflows.md": "5741174cb7e7ac76c437bd87e9a7af698d143aac",
+    "protocol/syndra-enterprise-v1.openapi.json": "acffdfe965e13ce20f644b883102daf0ea01175c",
+    "scripts/enterprise_coverage.py": "3cc6f5cfe8d319630747aef9aaad59503d3f269c",
+    "scripts/enterprise_kubernetes_acceptance.py": "edffa105db7c0fc03306a81d2d6161276729c7e6",
+    "scripts/enterprise_mixed_load.py": "af7860e0d348ad4cb5ae7c2849905af774e8aa1e",
+    "scripts/enterprise_preview_acceptance.py": "0a819a01024123b2568e22714c371a3794c61bfb",
+    "scripts/install_smoke.py": "2f6102a4ca1964eb101be09b2662d63ff61f3e64",
+    "studio/scripts/enterprise-billing-smoke.mjs": "acbdb90a085054c488a426de29b858b4d6d27296",
+    "studio/scripts/enterprise-smoke.mjs": "53ed3571e41dd97f26d12c6cdca7233dc030a618",
+    "studio/scripts/enterprise-workflow-smoke.mjs": "d662394e037bc0573d0b02b593e7cd6305a60a4f",
+    "studio/src/enterprise/Agents.tsx": "f4e25c0f851e6a4e07c26436d11403defadfbdc3",
+    "studio/src/enterprise/Billing.test.tsx": "946d34c027ad94b86e9db32d3c6735e4057bb9c7",
+    "studio/src/enterprise/Billing.tsx": "6bf27e8540cbaf1ab38b7792ab99e4dd0a6fa6ef",
+    "studio/src/enterprise/Enforcement.tsx": "10f659cd68d29971b0212d4c8f4263703dac86cc",
+    "studio/src/enterprise/EnterpriseStudio.tsx": "1ba02253ea11defb9b1648aa3c61f67daa91036b",
+    "studio/src/enterprise/ResourceScopeAdministration.test.tsx": "db580e010e7f189496c64d376af352db9bbc7f30",
+    "studio/src/enterprise/ResourceScopeAdministration.tsx": "772ee901a08a7bb399a2a601148b424508e2caaa",
+    "studio/src/enterprise/Runtime.tsx": "8ca50de33add3de4fc6231fa90c5ea4f6e9a1df2",
+    "studio/src/enterprise/Security.test.tsx": "b613cebb6870a713956fe50443e4031171b7a95c",
+    "studio/src/enterprise/Security.tsx": "a2eda078b74ce2380078b86cace15c849ba891bb",
+    "studio/src/enterprise/SiemDelivery.test.tsx": "37eef1ee83a9b4f7493fafed91a34498ea0a06b7",
+    "studio/src/enterprise/SiemDelivery.tsx": "b2e6d08ad68843d684c4b15bef81bb13c98ac799",
+    "studio/src/enterprise/WorkflowAdministration.test.tsx": "b8734fba0269bfff458c3e87f0db66a7bcac0e17",
+    "studio/src/enterprise/WorkflowAdministration.tsx": "c59e4f67b05aa84e7cbb7ca7445e5c3fea7bba7e",
+    "studio/src/enterprise/WorkloadCredentials.test.tsx": "a2093039a44b68f00ed45bc01e7d763bd56f6f87",
+    "studio/src/enterprise/WorkloadCredentials.tsx": "0ca9c3ba5063609a7934a6846173c9a2b8aaf786",
+    "studio/src/enterprise/client.ts": "530ad35e54c474aa5c11d4ae4e43601618071ebf",
+    "tests/enterprise/gateway_sdk.mts": "0435808fdcc69b8b3b47fdcf9189c83e1083d49b",
+    "tests/enterprise/test_a2a.py": "34bb145334bff3567387d505f15efa76abbe4968",
+    "tests/enterprise/test_a2a_inbound.py": "05ae49d491091339543eed0c4b5fb746ea5cdabc",
+    "tests/enterprise/test_alert_escalation.py": "a15ee7a2182c329f9d3e5964dbf3b49173248f09",
+    "tests/enterprise/test_browser_identity.py": "23a4282b0e404f48927bb2550064bd1f2716a55e",
+    "tests/enterprise/test_commercial_billing.py": "19b0cbf1bb2118fc3e37b72bb471c9e3f2ae4b0d",
+    "tests/enterprise/test_gateway.py": "651da7336335c0e1237ee4f6b3971eeabf48ce74",
+    "tests/enterprise/test_gateway_load.py": "d093e16ff77b162391d79fcbe0659fc53b6cf25e",
+    "tests/enterprise/test_gateway_progress.py": "b91d97347e97fe9c75ead2f8261ad7fccce9b302",
+    "tests/enterprise/test_gateway_scaling.py": "b68589f9ab37b9aab01a6bfd206845972b7e8ee5",
+    "tests/enterprise/test_isolation.py": "5f804e6ace8b2d74b85de48a18b4c17d1318ebc0",
+    "tests/enterprise/test_multi_project_access.py": "3412d1546fa960647ad2a6df9eb927d23887aba9",
+    "tests/enterprise/test_runtime.py": "da0d1fa773f3a2c41c3087a05f5e64cbd642ab53",
+    "tests/enterprise/test_schema_readiness.py": "d7ee94ebe499ea45a771d44d0d9309a34075a19a",
+    "tests/enterprise/test_siem_delivery.py": "d69283c6dffead360de1b80aac74178848600a7c",
+    "tests/enterprise/test_signing_keys.py": "75bf2b16bc1ee6283bf367959041f66c9881ae07",
+    "tests/enterprise/test_transaction_scope.py": "b25357c34d2f7bb184312b84a4b114125ef88c8f",
+    "tests/enterprise/test_workflow_counter.py": "71eead5d8a0d59ee3f7b7106f48cd7e98d2e586b",
+    "tests/enterprise/test_workflows.py": "0cab7605897bc042a24f6dc526c761d78d465508",
+    "tests/enterprise/test_workload_credentials.py": "ee14913b66701d3acc946eaebbd9a25590f39175"
+  },
+  "completion_start": "b5577f8b6e02fcec10ac62eb4a25b32b775b69fb",
+  "diff_against_release": "266 files changed, 40896 insertions(+), 74 deletions(-)",
+  "diff_since_preview": "172 files changed, 26515 insertions(+), 1848 deletions(-)",
+  "fixture_evidence": {
+    "continued-access-browser.json": {
+      "results": {
+        "ownerSavedBothGrants": true,
+        "projectInheritedBothEnvironments": true,
+        "scopedNavigation": true,
+        "secondaryGrantCredentialAccess": true,
+        "unauthorizedEnvironmentHidden": true
+      },
+      "tested_commit": "5367b73123a246fe55a8717de42e7ea9a1fe033b"
+    },
+    "continued-compose.json": {
+      "harness_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "qualified": [
+        "studio asset and CSP",
+        "two organizations",
+        "default denial and an allowed MCP read",
+        "independent PostgreSQL verification",
+        "separate runtime worker",
+        "audit chain",
+        "approved counter action executed and independently verified through a workflow",
+        "receipt continuity across service restart",
+        "browser sign-in, registry, approval, incident, SIEM download, administration and outcome evidence",
+        "two browser identities published, ran and reviewed an exact workflow approval"
+      ],
+      "restore": {
+        "elapsed_seconds": 5.772,
+        "matching_organization_audit_heads": 6
+      },
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "studio": {
+        "image": "sha256:8feffb4b487f63b7b10d001047fed238737f336317c3930b2dd190b9ec01e149",
+        "revision": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
+      }
+    },
+    "continued-enterprise-quiet-gateway-load.json": {
+      "logical_cores": 16,
+      "os": "Windows-11-10.0.26200-SP0",
+      "postgres": "16.16",
+      "profiles": [
+        {
+          "authority_failures": [],
+          "concurrency": 10,
+          "distinct_upstream_socket_pairs": 20,
+          "elapsed_seconds": 1.948,
+          "latency_ms": {
+            "p50": 457.885,
+            "p95": 986.105,
+            "p99": 995.67
+          },
+          "peak_simultaneous_upstream_handlers": 5,
+          "requests": 30,
+          "requests_per_second": 15.4,
+          "statuses": {
+            "200": 30
+          },
+          "test_process_cpu_seconds": 1.25,
+          "test_process_peak_working_set_bytes": 183574528
+        },
+        {
+          "authority_failures": [],
+          "concurrency": 100,
+          "distinct_upstream_socket_pairs": 154,
+          "elapsed_seconds": 13.473,
+          "latency_ms": {
+            "p50": 3922.3,
+            "p95": 4907.808,
+            "p99": 5005.406
+          },
+          "peak_simultaneous_upstream_handlers": 3,
+          "requests": 300,
+          "requests_per_second": 22.27,
+          "statuses": {
+            "200": 300
+          },
+          "test_process_cpu_seconds": 6.719,
+          "test_process_peak_working_set_bytes": 210141184
+        }
+      ],
+      "python": "3.12.10",
+      "replicas": 2,
+      "schema_version": 1,
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "upstream_fixed_delay_ms": 20,
+      "upstreams": [
+        "json",
+        "sse"
+      ]
+    },
+    "continued-gateway-load.json": {
+      "logical_cores": 16,
+      "os": "Windows-11-10.0.26200-SP0",
+      "postgres": "16.16",
+      "profiles": [
+        {
+          "authority_failures": [],
+          "concurrency": 10,
+          "distinct_upstream_socket_pairs": 20,
+          "elapsed_seconds": 4.253,
+          "latency_ms": {
+            "p50": 991.46,
+            "p95": 2368.075,
+            "p99": 2384.536
+          },
+          "peak_simultaneous_upstream_handlers": 5,
+          "requests": 30,
+          "requests_per_second": 7.05,
+          "statuses": {
+            "200": 30
+          },
+          "test_process_cpu_seconds": 2.25,
+          "test_process_peak_working_set_bytes": 184623104
+        },
+        {
+          "authority_failures": [
+            {
+              "count": 18,
+              "exception_class": "PoolTimeout",
+              "phase": "complete"
+            },
+            {
+              "count": 19,
+              "exception_class": "QueryCanceled",
+              "phase": "complete"
+            }
+          ],
+          "concurrency": 100,
+          "distinct_upstream_socket_pairs": 156,
+          "elapsed_seconds": 36.49,
+          "latency_ms": {
+            "p50": 9769.634,
+            "p95": 12718.937,
+            "p99": 13710.837
+          },
+          "peak_simultaneous_upstream_handlers": 2,
+          "requests": 300,
+          "requests_per_second": 8.22,
+          "statuses": {
+            "200": 263,
+            "503": 37
+          },
+          "test_process_cpu_seconds": 11.125,
+          "test_process_peak_working_set_bytes": 213929984
+        }
+      ],
+      "python": "3.12.10",
+      "replicas": 2,
+      "schema_version": 1,
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "upstream_fixed_delay_ms": 20,
+      "upstreams": [
+        "json",
+        "sse"
+      ]
+    },
+    "continued-kubernetes.json": {
+      "api_replicas_after_rollout": 2,
+      "database_migrations": 23,
+      "kubernetes": "v1.37.0",
+      "old_database_secret_rejected": true,
+      "restore": {
+        "matching_audit_heads": 1,
+        "sha256": "e7ca7a0deed067f2c09c6a3ca7d8ebd27b8bab4509cfca7d02f7867aea0a1c1e"
+      },
+      "runtime_classes": 0,
+      "second_worker_pool": "check",
+      "service_role": "restricted",
+      "service_tokens_automounted": false,
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "unlabelled_api_egress": "blocked",
+      "unlabelled_api_ingress": "blocked",
+      "verified_workload_survived_restarts": true,
+      "worker_replicas_after_recovery": 2
+    },
+    "continued-native-enterprise-gateway.json": {
+      "logical_cores": 16,
+      "os": "Windows-11-10.0.26200-SP0",
+      "postgres": "18.6",
+      "profiles": [
+        {
+          "authority_failures": [],
+          "concurrency": 10,
+          "distinct_upstream_socket_pairs": 20,
+          "elapsed_seconds": 2.132,
+          "latency_ms": {
+            "p50": 300.337,
+            "p95": 1489.766,
+            "p99": 1495.76
+          },
+          "peak_simultaneous_upstream_handlers": 5,
+          "requests": 30,
+          "requests_per_second": 14.07,
+          "statuses": {
+            "200": 30
+          },
+          "test_process_cpu_seconds": 2.672,
+          "test_process_peak_working_set_bytes": 187535360
+        },
+        {
+          "authority_failures": [],
+          "concurrency": 100,
+          "distinct_upstream_socket_pairs": 154,
+          "elapsed_seconds": 11.843,
+          "latency_ms": {
+            "p50": 3469.325,
+            "p95": 3893.5,
+            "p99": 3968.229
+          },
+          "peak_simultaneous_upstream_handlers": 4,
+          "requests": 300,
+          "requests_per_second": 25.33,
+          "statuses": {
+            "200": 300
+          },
+          "test_process_cpu_seconds": 10.75,
+          "test_process_peak_working_set_bytes": 212041728
+        }
+      ],
+      "python": "3.12.10",
+      "replicas": 2,
+      "schema_version": 1,
+      "source_commit": "fc4e649c83b6e2de983d49f99130c7acc2d7fd1c",
+      "upstream_fixed_delay_ms": 20,
+      "upstreams": [
+        "json",
+        "sse"
+      ]
+    },
+    "continued-release-checks.json": {
+      "dist_audit": {
+        "artifacts": [
+          {
+            "entry_count": 886,
+            "kind": "sdist",
+            "name": "syndra-0.6.0b1.tar.gz",
+            "semantic_sha256": "e7de684579863b065874889ab8aa9f8343f169766851b3ead521f59aa5c04004",
+            "sha256": "bc37c754ee4efa3ffbd3da515c9925cfd1eac56dc32359c8baf11ad68eade0ed",
+            "size_bytes": 2273082
+          },
+          {
+            "entry_count": 514,
+            "kind": "wheel",
+            "name": "syndra-0.6.0b1-py3-none-any.whl",
+            "semantic_sha256": "4c5d2f967857d34230c48f2009733c0ce789ed5d43db552db60676bed637308f",
+            "sha256": "716c1a8f86fb8165e8448032b8e95bfb1d3e90d3502cdc696232565e3ad3339d",
+            "size_bytes": 1850901
+          }
+        ],
+        "expected_version": "0.6.0b1",
+        "finding_count": 0,
+        "findings": [],
+        "network_used": false,
+        "ok": true,
+        "published": false,
+        "reproducibility_findings": [],
+        "reproducible": true
+      },
+      "distribution_smoke": {
+        "sdist": "syndra-0.6.0b1.tar.gz",
+        "sdist_files": 980,
+        "status": "PASS",
+        "studio_assets_verified": 58,
+        "summary": "Wheel and sdist contents, metadata, entry points, and resource hygiene passed.",
+        "version": "0.6.0b1",
+        "wheel": "syndra-0.6.0b1-py3-none-any.whl",
+        "wheel_files": 514
+      },
+      "frontend_status": [
+        "studio lint 0",
+        "studio typecheck 0",
+        "studio tests 0",
+        "studio enterprise build 0",
+        "vscode tests 0",
+        "vscode package 0",
+        "vscode package audit 0",
+        "vscode integration 0",
+        "vscode fresh profile 0",
+        "studio dependencies 0",
+        "vscode dependencies 0",
+        "complete"
+      ],
+      "installed_wheel": {
+        "evaluation": "Evaluation run: 268da5ff369e43e78033d39f90f1df1a",
+        "repository_pythonpath_used": false,
+        "status": "PASS",
+        "summary": "Fresh virtual-environment wheel install and console smoke passed.",
+        "version": "0.6.0b1"
+      },
+      "openapi": {
+        "all_prior_path_methods_present": true,
+        "current_paths": 99,
+        "previous_paths": 98
+      },
+      "packaging_status": [
+        "studio native build 0",
+        "one distribution 0",
+        "two distribution 0",
+        "package contents and reproducibility 0",
+        "distribution smoke 0",
+        "installed wheel smoke 0",
+        "source security 0"
+      ],
+      "python_dependency_audit": {
+        "name": "continued-pip-audit.json",
+        "sha256": "8c53d9981151e7b1e842be0acb72ce223de0074e8bd0e290cdb25a03572e1975",
+        "vulnerabilities": 0
+      },
+      "source_audit": {
+        "finding_count": 0,
+        "findings": [],
+        "network_used": false,
+        "ok": true,
+        "scanned_artifacts": [
+          "syndra-vscode.vsix"
+        ],
+        "scanned_files": 1271
+      },
+      "studio": {
+        "files": 56,
+        "passed": 229,
+        "test_evidence": {
+          "name": "continued-studio-test.log",
+          "sha256": "8d2e08e4440c9bb2da2edc1ea1dd82cbb3c24814f5a5a036afb0a964612e9705"
+        }
+      },
+      "studio_dependency_audit": {
+        "name": "continued-npm-studio-audit.json",
+        "sha256": "5aa929db65c752297d53d6f77cbe04c16df6aaa9ddf78423f7ceb6b7523df81f",
+        "vulnerabilities": {
+          "critical": 0,
+          "high": 0,
+          "info": 0,
+          "low": 0,
+          "moderate": 0,
+          "total": 0
+        }
+      },
+      "tested_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "vs_code": {
+        "artifact_audit": {
+          "name": "continued-vscode-audit.log",
+          "sha256": "27654cb1ec5e5129ce34332c81166234b5540e7a6378258b08c14d29a2f2bf31"
+        },
+        "electron_integration": {
+          "name": "continued-vscode-integration.log",
+          "sha256": "36b71cd51a266c402612339082e891c9fe3e9e740900ffaca7a18f63a2dba4d2"
+        },
+        "fresh_profiles": [
+          "initial",
+          "recovery",
+          "stress",
+          "untrusted",
+          "trusted-recovery"
+        ],
+        "passed": 104,
+        "test_evidence": {
+          "name": "continued-vscode-test.log",
+          "sha256": "9ca4947ddf866e23c50f1b4b759ec9b9e09613b0fc17d43e12f8f2189f41ef8b"
+        }
+      },
+      "vs_code_dependency_audit": {
+        "name": "continued-npm-vscode-audit.json",
+        "sha256": "ef177f4dabf976c6be2c7ced9dc7334746131928f9cfdb2c197c882cc24406cd",
+        "vulnerabilities": {
+          "critical": 0,
+          "high": 0,
+          "info": 0,
+          "low": 0,
+          "moderate": 0,
+          "total": 0
+        }
+      }
+    },
+    "continued-transaction-comparison.json": {
+      "api_instances": 2,
+      "baseline_commit": "4363f42136fda14bf95682e5dab49c9f32c593fd",
+      "clients_per_wave": 100,
+      "database": [
+        {
+          "implementation": "baseline",
+          "latency_ms": {
+            "p50": 4.986,
+            "p95": 6.252
+          }
+        },
+        {
+          "implementation": "batched",
+          "latency_ms": {
+            "p50": 2.641,
+            "p95": 3.446
+          }
+        },
+        {
+          "implementation": "batched",
+          "latency_ms": {
+            "p50": 2.69,
+            "p95": 3.665
+          }
+        },
+        {
+          "implementation": "baseline",
+          "latency_ms": {
+            "p50": 4.706,
+            "p95": 6.193
+          }
+        }
+      ],
+      "database_samples_per_pass": 500,
+      "http": [
+        {
+          "elapsed_seconds": 1.669,
+          "implementation": "baseline",
+          "latency_ms": {
+            "policy_evaluate": {
+              "p50": 333.37,
+              "p95": 535.967
+            },
+            "security_read": {
+              "p50": 310.661,
+              "p95": 527.407
+            }
+          },
+          "requests_per_second": 179.76,
+          "successes": 300
+        },
+        {
+          "elapsed_seconds": 1.379,
+          "implementation": "batched",
+          "latency_ms": {
+            "policy_evaluate": {
+              "p50": 280.712,
+              "p95": 429.264
+            },
+            "security_read": {
+              "p50": 243.561,
+              "p95": 442.349
+            }
+          },
+          "requests_per_second": 217.61,
+          "successes": 300
+        },
+        {
+          "elapsed_seconds": 1.467,
+          "implementation": "batched",
+          "latency_ms": {
+            "policy_evaluate": {
+              "p50": 270.58,
+              "p95": 438.337
+            },
+            "security_read": {
+              "p50": 263.894,
+              "p95": 448.74
+            }
+          },
+          "requests_per_second": 204.56,
+          "successes": 300
+        },
+        {
+          "elapsed_seconds": 1.667,
+          "implementation": "baseline",
+          "latency_ms": {
+            "policy_evaluate": {
+              "p50": 342.175,
+              "p95": 549.322
+            },
+            "security_read": {
+              "p50": 315.174,
+              "p95": 535.799
+            }
+          },
+          "requests_per_second": 179.93,
+          "successes": 300
+        }
+      ],
+      "http_waves_per_pass": 3,
+      "integrated_commit": "4bc318f",
+      "tenants": 2,
+      "tested_commit": "e566a0661645b183f907b64bc51a1e309b52af81"
+    }
+  },
+  "previous_preview": "013330143a30e049d7fa6baba7bdf3fb3a72672a",
+  "prior_sustained_load": {
+    "evidence_path": "docs/enterprise-readiness/evidence/platform-coverage.json",
+    "source_commit": "91afc4831c825f784645bc9bf95a7c4bffcf417c"
+  },
+  "qualification_harness_commit": "fc4e649c83b6e2de983d49f99130c7acc2d7fd1c",
+  "release_baseline": "a6bf56ea14fe8343c5c9a3d0824161bfea0bb5bf",
+  "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+  "test_reports": [
+    {
+      "cases": {
+        "error": 0,
+        "failure": 0,
+        "passed": 108,
+        "skipped": 0
+      },
+      "name": "continued-native-enterprise.xml",
+      "sha256": "5e138206f7424474681990e4f67708d9d73690b75fd7c892a7625c1f74b5c7a6"
+    },
+    {
+      "cases": {
+        "error": 0,
+        "failure": 0,
+        "passed": 2202,
+        "skipped": 13
+      },
+      "name": "continued-native-win.xml",
+      "sha256": "ee92b90c0f7fd9595803b131fb7c0ebf62f387361b21475e7591f9c4952580a6"
+    },
+    {
+      "cases": {
+        "error": 0,
+        "failure": 0,
+        "passed": 2179,
+        "skipped": 36
+      },
+      "name": "continued-native-linux.xml",
+      "sha256": "47fb187395f7470dc8bf0cec87e56543e24391433cf82bca572d5b01c49d7b8e"
+    },
+    {
+      "cases": {
+        "error": 0,
+        "failure": 0,
+        "passed": 13,
+        "skipped": 1
+      },
+      "name": "continued-linux-isolation.xml",
+      "sha256": "10f1317bbfa38ea1cb8718a07336399c9cf62c29c340446d8db606658ef43d06"
+    }
+  ],
+  "verified_scopes": [
+    {
+      "git_blobs": {
+        "agentbus/enterprise/browser_identity.py": "fa1b76f3235198a3266b7dcf66d49522ca95ef1b",
+        "agentbus/enterprise/migrations/004_browser_identity.sql": "739c8375749edc5dc0b355d529640481375b9d53",
+        "studio/src/enterprise/EnterpriseStudio.tsx": "1ba02253ea11defb9b1648aa3c61f67daa91036b",
+        "tests/enterprise/test_browser_identity.py": "23a4282b0e404f48927bb2550064bd1f2716a55e"
+      },
+      "openapi_paths": {
+        "/v1/browser/callback": [
+          "get"
+        ],
+        "/v1/browser/login": [
+          "get"
+        ],
+        "/v1/browser/logout": [
+          "post"
+        ]
+      },
+      "scope": "OIDC PKCE session and deprovisioning boundary",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_browser_code_flow_binds_membership_and_revokes_on_deprovision": [
+          [
+            "test_browser_code_flow_binds_membership_and_revokes_on_deprovision",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/migrations/005_scim_directory.sql": "a75db43eed82b04c3eb2b52387501f86ddf2831c",
+        "agentbus/enterprise/scim.py": "b590c2b2ad7641b1d66f89f35af9750e6b0fe0d3",
+        "agentbus/enterprise/scim_storage.py": "5b59073b7964ac7f11ee2f6e4400acb7a506c639",
+        "studio/src/enterprise/DirectoryAdmin.tsx": "379a0bdd1d96790afb7641a8417ef59600b763d4",
+        "tests/enterprise/test_scim.py": "9b7da11340de6cce54aafd5db74a4e2b6f0120f1"
+      },
+      "openapi_paths": {
+        "/scim/v2/Groups": [
+          "get",
+          "post"
+        ],
+        "/scim/v2/Users": [
+          "get",
+          "post"
+        ],
+        "/v1/directory/credentials": [
+          "get",
+          "post"
+        ]
+      },
+      "scope": "SCIM Users, Groups and delegated workload credentials",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_scim_delegated_credential_binding_and_revocation": [
+          [
+            "test_scim_delegated_credential_binding_and_revocation",
+            "passed"
+          ]
+        ],
+        "test_scim_group_memberships_are_versioned_atomic_and_tenant_scoped": [
+          [
+            "test_scim_group_memberships_are_versioned_atomic_and_tenant_scoped",
+            "passed"
+          ]
+        ],
+        "test_scim_user_filters_projection_versioning_and_delete": [
+          [
+            "test_scim_user_filters_projection_versioning_and_delete",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/actions.py": "c30567b4a2932855480eb6ef828a7a44d2931a44",
+        "agentbus/enterprise/migrations/009_project_access.sql": "dfc74be63fb8921a05ef6930c625a7484c9ce0d6",
+        "agentbus/enterprise/scopes.py": "cfd49a8ca632b068c5f9532624316dc8d6f3f9d4",
+        "studio/src/enterprise/Enforcement.tsx": "10f659cd68d29971b0212d4c8f4263703dac86cc",
+        "tests/enterprise/test_project_access.py": "567cf14cd1b8ae75c735982e659767c35daa62ec"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/approvals": [
+          "post"
+        ],
+        "/v1/agents": [
+          "get",
+          "post"
+        ],
+        "/v1/members/{principal_id}/resource-scope": [
+          "delete",
+          "put"
+        ]
+      },
+      "scope": "Project and environment restrictions on agents and approvals",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_project_access_filters_actions_and_invalidates_moved_approver": [
+          [
+            "test_project_access_filters_actions_and_invalidates_moved_approver",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/enforcement.py": "1ab34e62f796db69c5af6bbd8383bedb1d7ea2ee",
+        "agentbus/enterprise/migrations/008_dispatch_budgets.sql": "7e5c9ed26d1141a0da535553e32c6a2939439c4e",
+        "studio/src/enterprise/Enforcement.tsx": "10f659cd68d29971b0212d4c8f4263703dac86cc",
+        "tests/enterprise/test_action_recovery.py": "65ac60cb2ea418183553ac8309dfa01669ee5e50"
+      },
+      "openapi_paths": {
+        "/v1/dispatch-budgets": [
+          "get",
+          "put"
+        ],
+        "/v1/security/lockdown": [
+          "get",
+          "put"
+        ]
+      },
+      "scope": "Conditional dispatch budget and emergency lockdown",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_lockdown_and_intersecting_dispatch_budgets": [
+          [
+            "test_lockdown_and_intersecting_dispatch_budgets",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/actions.py": "c30567b4a2932855480eb6ef828a7a44d2931a44",
+        "agentbus/enterprise/migrations/007_action_recovery.sql": "78b03ad17099e2277cd1578f348f8397522b3e5d",
+        "agentbus/enterprise/reconciliation.py": "5c623e19b4854e0b7f3f54ce45e8f6f3f2ece230",
+        "agentbus/enterprise/runtime/worker.py": "74d1dcacf80f80e67d587d809b9d78ef454a27e0",
+        "tests/enterprise/test_action_recovery.py": "65ac60cb2ea418183553ac8309dfa01669ee5e50"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/execute": [
+          "post"
+        ],
+        "/v1/actions/{action_id}/receipt": [
+          "get"
+        ]
+      },
+      "scope": "Verified PostgreSQL recovery and uncertainty handling",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_overdue_unobserved_dispatch_stays_uncertain": [
+          [
+            "test_overdue_unobserved_dispatch_stays_uncertain",
+            "passed"
+          ]
+        ],
+        "test_worker_reconciles_committed_counter_after_observer_failure": [
+          [
+            "test_worker_reconciles_committed_counter_after_observer_failure",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/audit_retention.py": "aedcd79e9611b2551bd93d347815aef47aebfb22",
+        "agentbus/enterprise/audit_witness.py": "a79c07c5186fc87a3bc627246de2bde659bc82f6",
+        "agentbus/enterprise/migrations/006_audit_retention.sql": "658196674fe5475ae1078624a96f708fef15e5c0",
+        "studio/src/enterprise/AuditAdministration.tsx": "80702279270fc9f2e8c561c6bedc0a2ea4ec4f00",
+        "tests/enterprise/test_retention.py": "18833ed2bef23a1b7344dc63258a149c38461808"
+      },
+      "openapi_paths": {
+        "/v1/audit/anchor-challenge": [
+          "get"
+        ],
+        "/v1/audit/anchors": [
+          "get",
+          "post"
+        ],
+        "/v1/audit/holds": [
+          "get",
+          "post"
+        ],
+        "/v1/audit/retention/sweep": [
+          "post"
+        ]
+      },
+      "scope": "Legal holds and independently signed audit checkpoints",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_external_process_witness_retains_append_history_and_rejects_a_conflict": [
+          [
+            "test_external_process_witness_retains_append_history_and_rejects_a_conflict",
+            "passed"
+          ]
+        ],
+        "test_retention_and_hold_race_has_a_single_winner": [
+          [
+            "test_retention_and_hold_race_has_a_single_winner",
+            "passed"
+          ]
+        ],
+        "test_retirement_honors_legal_holds_and_preserves_verifiable_audit_exports": [
+          [
+            "test_retirement_honors_legal_holds_and_preserves_verifiable_audit_exports",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/billing.py": "aa7d430684e1467b28eb3b293c7dd66897e04c8a",
+        "agentbus/enterprise/migrations/010_dispatch_entitlements.sql": "cf2b39c831b309ccb0edb808cfd64851e259ca87",
+        "studio/src/enterprise/Enforcement.tsx": "10f659cd68d29971b0212d4c8f4263703dac86cc",
+        "tests/enterprise/test_dispatch_entitlements.py": "fb682107bfaa666db5a6680738ab8dd06ecd6e38"
+      },
+      "openapi_paths": {
+        "/v1/billing": [
+          "get"
+        ]
+      },
+      "scope": "Subscription expiry, dispatch metering and agent entitlements",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_subscription_blocks_expired_trials_and_meters_winning_dispatch": [
+          [
+            "test_subscription_blocks_expired_trials_and_meters_winning_dispatch",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/gateway/__init__.py": "f710dfb9ce4e568e5c0889a896fc352ccdb9cad8",
+        "agentbus/enterprise/gateway/stdio.py": "dc76005823b637089eae10e14893619b2fd05c52",
+        "agentbus/enterprise/gateway/upstream.py": "46aca163124a95ea81212eeb18a2c2c91bb723d1",
+        "agentbus/enterprise/gateway_binding.py": "59aaf8975079dd27f04255c15db72a5e74dd7827",
+        "tests/enterprise/test_gateway.py": "651da7336335c0e1237ee4f6b3971eeabf48ce74"
+      },
+      "openapi_paths": {},
+      "scope": "MCP HTTP and stdio interoperability, gated calls and connection pooling",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_official_mcp_sdk_across_independent_network_peers": [
+          [
+            "test_official_mcp_sdk_across_independent_network_peers[True]",
+            "passed"
+          ],
+          [
+            "test_official_mcp_sdk_across_independent_network_peers[False]",
+            "passed"
+          ]
+        ],
+        "test_official_mcp_stdio_negotiates_and_calls_the_guarded_gateway": [
+          [
+            "test_official_mcp_stdio_negotiates_and_calls_the_guarded_gateway[auto-2026-07-28]",
+            "passed"
+          ],
+          [
+            "test_official_mcp_stdio_negotiates_and_calls_the_guarded_gateway[legacy-2025-11-25]",
+            "passed"
+          ]
+        ],
+        "test_real_mcp_gate_and_postgres_actions": [
+          [
+            "test_real_mcp_gate_and_postgres_actions",
+            "passed"
+          ]
+        ],
+        "test_upstream_connection_reuse_excludes_response_cookies": [
+          [
+            "test_upstream_connection_reuse_excludes_response_cookies",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/runtime/store.py": "ac7ecd41924cbb8d9aadc214287f9cbf8f685500",
+        "agentbus/enterprise/runtime/worker.py": "74d1dcacf80f80e67d587d809b9d78ef454a27e0",
+        "tests/enterprise/test_runtime.py": "da0d1fa773f3a2c41c3087a05f5e64cbd642ab53"
+      },
+      "openapi_paths": {
+        "/v1/runtime/jobs": [
+          "get",
+          "post"
+        ],
+        "/v1/runtime/jobs/{job_id}/cancel": [
+          "post"
+        ]
+      },
+      "scope": "Persistent queue leases, priority, cancellation and recovery",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_runtime_queue_concurrency_pause_and_priority": [
+          [
+            "test_runtime_queue_concurrency_pause_and_priority",
+            "passed"
+          ]
+        ],
+        "test_runtime_uncertain_effect_is_never_replayed": [
+          [
+            "test_runtime_uncertain_effect_is_never_replayed",
+            "passed"
+          ]
+        ],
+        "test_runtime_worker_process_recovery_and_tenant_isolation": [
+          [
+            "test_runtime_worker_process_recovery_and_tenant_isolation",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/actions.py": "c30567b4a2932855480eb6ef828a7a44d2931a44",
+        "agentbus/enterprise/policy.py": "51d7ee351ab715eb7c5ee7b0405c68a3b585856d",
+        "studio/src/enterprise/Policies.tsx": "5469146c22672d7d3d3c9ab65a798e04d08924b0",
+        "tests/enterprise/test_control_plane.py": "56e3310be8aeede2abfa904268199c17f1d2a610"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/approvals": [
+          "post"
+        ],
+        "/v1/policies": [
+          "get",
+          "post"
+        ]
+      },
+      "scope": "Versioned policy and multi-stage approvals",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_governed_counter_approvals_revocation_and_persistence": [
+          [
+            "test_governed_counter_approvals_revocation_and_persistence",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/actions.py": "c30567b4a2932855480eb6ef828a7a44d2931a44",
+        "agentbus/enterprise/observations.py": "781a72e7d318c8aaeadc6dc88862ee57ab36b95a",
+        "tests/enterprise/test_control_plane.py": "56e3310be8aeede2abfa904268199c17f1d2a610"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/execute": [
+          "post"
+        ],
+        "/v1/actions/{action_id}/receipt": [
+          "get"
+        ]
+      },
+      "scope": "Git reference and pinned HTTP document observations",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_registered_git_and_http_read_only_observers": [
+          [
+            "test_registered_git_and_http_read_only_observers",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/observations.py": "781a72e7d318c8aaeadc6dc88862ee57ab36b95a",
+        "agentbus/repair/live/transport.py": "b58e2dc5a91cee0d61cfdd52c7ed23010785f742",
+        "tests/enterprise/test_connected_repair.py": "d5ebd26e7b5e0bc7933753a9caf2617047cafd79"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/execute": [
+          "post"
+        ],
+        "/v1/actions/{action_id}/receipt": [
+          "get"
+        ]
+      },
+      "scope": "Connected repair verification through normal access",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_connected_repair_observes_verified_access_and_later_refund": [
+          [
+            "test_connected_repair_observes_verified_access_and_later_refund",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/evidence.py": "16c30dac5b0e8daec31d5ce4f9bec4ba69962d25",
+        "agentbus/enterprise/operations.py": "fbbe4be89d4892bff45fdbfd8bb6104cc0211d24",
+        "studio/src/enterprise/views.tsx": "bbab4c8eeac6583ff850158692217f7d4d0c5aab",
+        "tests/enterprise/test_retention.py": "18833ed2bef23a1b7344dc63258a149c38461808"
+      },
+      "openapi_paths": {
+        "/v1/security/siem-export": [
+          "post"
+        ]
+      },
+      "scope": "Tenant-scoped SIEM paging with raw details omitted",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_siem_pagination_is_tenant_scoped_and_excludes_raw_event_details": [
+          [
+            "test_siem_pagination_is_tenant_scoped_and_excludes_raw_event_details",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/migrations/011_runtime_trace.sql": "71dd21d9ff48322317db0d0e2822bee3fa62ade3",
+        "agentbus/enterprise/runtime/store.py": "ac7ecd41924cbb8d9aadc214287f9cbf8f685500",
+        "agentbus/enterprise/runtime/worker.py": "74d1dcacf80f80e67d587d809b9d78ef454a27e0",
+        "agentbus/enterprise/telemetry.py": "74762e78f3106d7a1e9b15fe2161a6e1641c5ef7",
+        "tests/enterprise/test_runtime.py": "da0d1fa773f3a2c41c3087a05f5e64cbd642ab53"
+      },
+      "openapi_paths": {
+        "/v1/runtime/jobs": [
+          "get",
+          "post"
+        ]
+      },
+      "scope": "W3C trace correlation from API through PostgreSQL into an OTLP worker",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_runtime_trace_crosses_postgres_and_independent_otlp_worker": [
+          [
+            "test_runtime_trace_crosses_postgres_and_independent_otlp_worker",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/a2a.py": "cf44c3cd2346f7b5683170d9b2ed34a1e59bdb6b",
+        "agentbus/enterprise/sdk.py": "387979eb76e1b66f6d19fbb070ad09e14bad958c",
+        "tests/enterprise/test_a2a.py": "34bb145334bff3567387d505f15efa76abbe4968"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/complete": [
+          "post"
+        ],
+        "/v1/actions/{action_id}/dispatch": [
+          "post"
+        ]
+      },
+      "scope": "A2A 1.0 JSON-RPC message dispatch through tenant approvals",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_official_a2a_peer_is_gated_by_approval_and_records_only_hashes": [
+          [
+            "test_official_a2a_peer_is_gated_by_approval_and_records_only_hashes",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/migrations/012_workflows.sql": "7c0addeb7660035078b9240a2626a1b2268a99da",
+        "agentbus/enterprise/migrations/019_workflow_authority.sql": "d4bd8dae45acc77329698d7308b2b6ff9422794b",
+        "agentbus/enterprise/runtime/store.py": "ac7ecd41924cbb8d9aadc214287f9cbf8f685500",
+        "agentbus/enterprise/runtime/workflow_state.py": "917658333fd74314c4b6650bd60392c16ac624e8",
+        "agentbus/enterprise/runtime/workflows.py": "2bf507c9c817c3fbbf14e67303694b5f6723a83e",
+        "studio/src/enterprise/WorkflowAdministration.tsx": "c59e4f67b05aa84e7cbb7ca7445e5c3fea7bba7e",
+        "tests/enterprise/test_workflows.py": "0cab7605897bc042a24f6dc526c761d78d465508"
+      },
+      "openapi_paths": {
+        "/v1/runtime/workers": [
+          "get"
+        ],
+        "/v1/runtime/workflow-definitions/{definition_id}": [
+          "put"
+        ],
+        "/v1/runtime/workflow-runs/{run_id}": [
+          "get"
+        ],
+        "/v1/runtime/workflow-runs/{run_id}/steps/{step_id}/approval": [
+          "post"
+        ]
+      },
+      "scope": "Versioned DAGs, worker pools, exact approvals and requester revalidation",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_pinned_workflow_preserves_the_canonical_number_representation": [
+          [
+            "test_pinned_workflow_preserves_the_canonical_number_representation",
+            "passed"
+          ]
+        ],
+        "test_two_worker_pools_recover_interrupted_dag_and_pin_revision": [
+          [
+            "test_two_worker_pools_recover_interrupted_dag_and_pin_revision",
+            "passed"
+          ]
+        ],
+        "test_workflow_admission_failure_and_propagated_cancellation": [
+          [
+            "test_workflow_admission_failure_and_propagated_cancellation",
+            "passed"
+          ]
+        ],
+        "test_workflow_claim_rechecks_live_approval_and_isolates_fingerprints": [
+          [
+            "test_workflow_claim_rechecks_live_approval_and_isolates_fingerprints",
+            "passed"
+          ]
+        ],
+        "test_workflows_stop_after_deadline_and_live_authority_changes": [
+          [
+            "test_workflows_stop_after_deadline_and_live_authority_changes",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/gateway/circuit.py": "204f3d33560b8721a3191481646fae57aac9a55a",
+        "agentbus/enterprise/gateway_binding.py": "59aaf8975079dd27f04255c15db72a5e74dd7827",
+        "agentbus/enterprise/migrations/013_gateway_request_windows.sql": "88fcbbeddd17aac0b018cd6137748e1fd8d0b73e",
+        "scripts/enterprise_mixed_load.py": "af7860e0d348ad4cb5ae7c2849905af774e8aa1e",
+        "tests/enterprise/test_gateway_load.py": "d093e16ff77b162391d79fcbe0659fc53b6cf25e",
+        "tests/enterprise/test_gateway_scaling.py": "b68589f9ab37b9aab01a6bfd206845972b7e8ee5"
+      },
+      "openapi_paths": {
+        "/v1/gateway/connectors": [
+          "get"
+        ]
+      },
+      "scope": "Distributed MCP quota and bounded backpressure",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_quota_uses_stricter_limit_until_window_rolls": [
+          [
+            "test_quota_uses_stricter_limit_until_window_rolls",
+            "passed"
+          ]
+        ],
+        "test_shared_quota_survives_restart_and_partitions_by_tenant_and_connector": [
+          [
+            "test_shared_quota_survives_restart_and_partitions_by_tenant_and_connector",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/gateway/stream.py": "a154cbffb2749a89d97102bf4a09d0db53455a5a",
+        "agentbus/enterprise/gateway/upstream.py": "46aca163124a95ea81212eeb18a2c2c91bb723d1",
+        "tests/enterprise/test_gateway_progress.py": "b91d97347e97fe9c75ead2f8261ad7fccce9b302"
+      },
+      "openapi_paths": {},
+      "scope": "Live MCP progress and disconnect reconciliation",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_disconnect_closes_upstream_and_persists_uncertainty": [
+          [
+            "test_disconnect_closes_upstream_and_persists_uncertainty",
+            "passed"
+          ]
+        ],
+        "test_live_progress_exact_tokens_redaction_and_preserved_admission": [
+          [
+            "test_live_progress_exact_tokens_redaction_and_preserved_admission",
+            "passed"
+          ]
+        ],
+        "test_official_mcp_client_and_server_exchange_live_progress": [
+          [
+            "test_official_mcp_client_and_server_exchange_live_progress",
+            "passed"
+          ]
+        ],
+        "test_slow_downstream_writes_abort_the_response_and_release_admission": [
+          [
+            "test_slow_downstream_writes_abort_the_response_and_release_admission",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/migrations/014_siem_delivery.sql": "3414e02511837fab165bdf6c6f01736ddced5103",
+        "agentbus/enterprise/migrations/018_alert_escalations.sql": "ebf45b1dea5c1b534feb878a95e0e1e3a2757876",
+        "agentbus/enterprise/operations.py": "fbbe4be89d4892bff45fdbfd8bb6104cc0211d24",
+        "agentbus/enterprise/siem_delivery.py": "97d8d0e42b96bc86d7a5d2c00d16f8a7b2110192",
+        "agentbus/enterprise/siem_worker.py": "8134ccd150d5c7e6422fcaa35023885a6aeb31bf",
+        "studio/src/enterprise/SiemDelivery.tsx": "b2e6d08ad68843d684c4b15bef81bb13c98ac799",
+        "tests/enterprise/test_alert_escalation.py": "a15ee7a2182c329f9d3e5964dbf3b49173248f09",
+        "tests/enterprise/test_siem_delivery.py": "d69283c6dffead360de1b80aac74178848600a7c"
+      },
+      "openapi_paths": {
+        "/v1/security/alerts/{alert_id}/escalate": [
+          "post"
+        ],
+        "/v1/security/siem/collectors": [
+          "get"
+        ],
+        "/v1/security/siem/collectors/{collector_id}/deliveries/{sequence}/retry": [
+          "post"
+        ]
+      },
+      "scope": "SIEM delivery, dead letters and tenant incident escalation",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_escalation_winner_is_shared_across_replicas_and_sent_to_siem": [
+          [
+            "test_escalation_winner_is_shared_across_replicas_and_sent_to_siem",
+            "passed"
+          ]
+        ],
+        "test_failed_escalation_rolls_back_incident_audit_and_outbox": [
+          [
+            "test_failed_escalation_rolls_back_incident_audit_and_outbox",
+            "passed"
+          ]
+        ],
+        "test_investigation_distinguishes_dispatch_trace_and_revalidates_assignment": [
+          [
+            "test_investigation_distinguishes_dispatch_trace_and_revalidates_assignment",
+            "passed"
+          ]
+        ],
+        "test_siem_concurrent_claim_fencing_and_exhausted_recovery": [
+          [
+            "test_siem_concurrent_claim_fencing_and_exhausted_recovery",
+            "passed"
+          ]
+        ],
+        "test_siem_isolation_atomic_enqueue_retry_and_dead_letter": [
+          [
+            "test_siem_isolation_atomic_enqueue_retry_and_dead_letter",
+            "passed"
+          ]
+        ],
+        "test_standalone_worker_drains_to_a_real_collector": [
+          [
+            "test_standalone_worker_drains_to_a_real_collector",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/jwks.py": "d81b04316bfc9c86b1e9bf6b4b17776cfdbb1696",
+        "agentbus/enterprise/migrations/015_workload_credential_lifecycle.sql": "0eaf206fbde8df028a2a7526a508d5d34f666597",
+        "agentbus/enterprise/workload_credentials.py": "f3145bb7ccbbeca0fcc12f9cf4edd6527041cf7b",
+        "studio/src/enterprise/WorkloadCredentials.tsx": "0ca9c3ba5063609a7934a6846173c9a2b8aaf786",
+        "tests/enterprise/test_signing_keys.py": "75bf2b16bc1ee6283bf367959041f66c9881ae07",
+        "tests/enterprise/test_workload_credentials.py": "ee14913b66701d3acc946eaebbd9a25590f39175"
+      },
+      "openapi_paths": {
+        "/v1/agents/{agent_id}/credentials": [
+          "get",
+          "post"
+        ],
+        "/v1/agents/{agent_id}/credentials/{credential_id}/rotate": [
+          "post"
+        ]
+      },
+      "scope": "Key rotation and atomic workload credential lifecycle",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_refresh_rotates_keys_and_closes_after_cache_expiry": [
+          [
+            "test_refresh_rotates_keys_and_closes_after_cache_expiry",
+            "passed"
+          ]
+        ],
+        "test_scoped_credential_rotation_and_disable_are_revocable": [
+          [
+            "test_scoped_credential_rotation_and_disable_are_revocable",
+            "passed"
+          ]
+        ],
+        "test_signed_organization_cannot_be_replaced_by_header": [
+          [
+            "test_signed_organization_cannot_be_replaced_by_header",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/billing.py": "aa7d430684e1467b28eb3b293c7dd66897e04c8a",
+        "agentbus/enterprise/commercial.py": "d15050bbaf454b744068f056f7465e78886e4e1e",
+        "agentbus/enterprise/migrations/016_commercial_invoices.sql": "0ed3a8d96c31c4b9f09728439a2a9987032ec48d",
+        "studio/src/enterprise/Billing.tsx": "6bf27e8540cbaf1ab38b7792ab99e4dd0a6fa6ef",
+        "tests/enterprise/test_commercial_billing.py": "19b0cbf1bb2118fc3e37b72bb471c9e3f2ae4b0d"
+      },
+      "openapi_paths": {
+        "/v1/billing/invoices/{month}": [
+          "get",
+          "put"
+        ],
+        "/v1/billing/invoices/{month}/test-payment": [
+          "post"
+        ],
+        "/v1/billing/usage/{month}": [
+          "get"
+        ]
+      },
+      "scope": "Seat controls, metered invoices and synthetic payments",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_closed_month_invoices_and_test_payment_are_tenant_scoped_and_idempotent": [
+          [
+            "test_closed_month_invoices_and_test_payment_are_tenant_scoped_and_idempotent",
+            "passed"
+          ]
+        ],
+        "test_seat_limit_serializes_restricted_database_writers": [
+          [
+            "test_seat_limit_serializes_restricted_database_writers",
+            "passed"
+          ]
+        ],
+        "test_seat_limit_spans_normal_members_and_scim_provisioning": [
+          [
+            "test_seat_limit_spans_normal_members_and_scim_provisioning",
+            "passed"
+          ]
+        ],
+        "test_test_billing_fails_closed_without_preview": [
+          [
+            "test_test_billing_fails_closed_without_preview",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/a2a_inbound.py": "2d96d8978452029d4a903dd533b6e544ffa30ed7",
+        "agentbus/enterprise/migrations/017_a2a_tasks.sql": "1d41511c8fbf67c0b6c2aafaeb3fac816789f4cf",
+        "tests/enterprise/test_a2a_inbound.py": "05ae49d491091339543eed0c4b5fb746ea5cdabc"
+      },
+      "openapi_paths": {
+        "/.well-known/agent-card.json": [
+          "get"
+        ],
+        "/v1/a2a": [
+          "post"
+        ]
+      },
+      "scope": "Inbound A2A task interoperability and durable cancellation",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_blocking_a2a_send_returns_native_result_or_recoverable_deadline": [
+          [
+            "test_blocking_a2a_send_returns_native_result_or_recoverable_deadline",
+            "passed"
+          ]
+        ],
+        "test_official_a2a_sdk_scoped_runtime_deduplication_and_cancellation": [
+          [
+            "test_official_a2a_sdk_scoped_runtime_deduplication_and_cancellation",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/_windows_isolation.py": "c1a5e49a8f97e14044fffe6ed8d6f3102f7c9b1d",
+        "agentbus/enterprise/isolation.py": "621e3e3efeb4054e7401c61f8fa513f86a4c5121",
+        "tests/enterprise/test_isolation.py": "5f804e6ace8b2d74b85de48a18b4c17d1318ebc0"
+      },
+      "openapi_paths": {
+        "/v1/runtime/capabilities": [
+          "get"
+        ]
+      },
+      "scope": "Fixed-ABI local WebAssembly execution",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_hosted_lifecycle_stays_disabled_without_reviewed_dependency": [
+          [
+            "test_hosted_lifecycle_stays_disabled_without_reviewed_dependency",
+            "passed"
+          ],
+          [
+            "test_hosted_lifecycle_stays_disabled_without_reviewed_dependency",
+            "passed"
+          ]
+        ],
+        "test_memory_cap_and_bounds": [
+          [
+            "test_memory_cap_and_bounds",
+            "passed"
+          ],
+          [
+            "test_memory_cap_and_bounds",
+            "passed"
+          ]
+        ],
+        "test_parent_kills_timed_out_process_and_cleans_directory": [
+          [
+            "test_parent_kills_timed_out_process_and_cleans_directory",
+            "passed"
+          ],
+          [
+            "test_parent_kills_timed_out_process_and_cleans_directory",
+            "passed"
+          ]
+        ],
+        "test_real_compute_uses_fresh_sandbox_state": [
+          [
+            "test_real_compute_uses_fresh_sandbox_state",
+            "passed"
+          ],
+          [
+            "test_real_compute_uses_fresh_sandbox_state",
+            "passed"
+          ]
+        ],
+        "test_unavailable_ambient_capabilities": [
+          [
+            "test_unavailable_ambient_capabilities[path_open]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[environ_get]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[sock_open]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[proc_exit]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[path_open]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[environ_get]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[sock_open]",
+            "passed"
+          ],
+          [
+            "test_unavailable_ambient_capabilities[proc_exit]",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/actions.py": "c30567b4a2932855480eb6ef828a7a44d2931a44",
+        "agentbus/enterprise/migrations/023_workflow_counter_actions.sql": "932ed1704542b73a4fb6177d2033f129fce6c0c6",
+        "agentbus/enterprise/runtime/store.py": "ac7ecd41924cbb8d9aadc214287f9cbf8f685500",
+        "agentbus/enterprise/runtime/worker.py": "74d1dcacf80f80e67d587d809b9d78ef454a27e0",
+        "agentbus/enterprise/runtime/workflows.py": "2bf507c9c817c3fbbf14e67303694b5f6723a83e",
+        "agentbus/enterprise/sdk.py": "387979eb76e1b66f6d19fbb070ad09e14bad958c",
+        "studio/src/enterprise/WorkflowAdministration.tsx": "c59e4f67b05aa84e7cbb7ca7445e5c3fea7bba7e",
+        "tests/enterprise/test_workflow_counter.py": "71eead5d8a0d59ee3f7b7106f48cd7e98d2e586b"
+      },
+      "openapi_paths": {
+        "/v1/actions/{action_id}/receipt": [
+          "get"
+        ],
+        "/v1/runtime/workflow-runs": [
+          "get",
+          "post"
+        ],
+        "/v1/runtime/workflow-runs/{run_id}": [
+          "get"
+        ]
+      },
+      "scope": "Governed counter workflow effects and recovery",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_counter_conflict_is_verified_without_reapplying": [
+          [
+            "test_counter_conflict_is_verified_without_reapplying",
+            "passed"
+          ]
+        ],
+        "test_expired_counter_claim_cannot_apply_or_settle": [
+          [
+            "test_expired_counter_claim_cannot_apply_or_settle",
+            "passed"
+          ]
+        ],
+        "test_governed_counter_workflow_recovers_committed_effect_after_process_death": [
+          [
+            "test_governed_counter_workflow_recovers_committed_effect_after_process_death",
+            "passed"
+          ]
+        ],
+        "test_workflow_rechecks_the_bound_credential_and_vote_after_claim": [
+          [
+            "test_workflow_rechecks_the_bound_credential_and_vote_after_claim",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/auth.py": "0f13f43d709f6e357e85f3c9024f1ec37408c4aa",
+        "agentbus/enterprise/migrations/020_multiple_resource_scopes.sql": "d46daa449ae942eb0b7bf701e682a6dc089e18c4",
+        "agentbus/enterprise/scim_storage.py": "5b59073b7964ac7f11ee2f6e4400acb7a506c639",
+        "agentbus/enterprise/scopes.py": "cfd49a8ca632b068c5f9532624316dc8d6f3f9d4",
+        "studio/src/enterprise/ResourceScopeAdministration.tsx": "772ee901a08a7bb399a2a601148b424508e2caaa",
+        "tests/enterprise/test_multi_project_access.py": "3412d1546fa960647ad2a6df9eb927d23887aba9"
+      },
+      "openapi_paths": {
+        "/v1/agents": [
+          "get",
+          "post"
+        ],
+        "/v1/members/{principal_id}/resource-scope": [
+          "delete",
+          "put"
+        ],
+        "/v1/members/{principal_id}/resource-scopes": [
+          "delete",
+          "put"
+        ]
+      },
+      "scope": "Multiple project and exact environment grants",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_scim_pause_preserves_grants_but_reactivation_requires_a_new_session": [
+          [
+            "test_scim_pause_preserves_grants_but_reactivation_requires_a_new_session",
+            "passed"
+          ]
+        ],
+        "test_union_keeps_exact_environment_pairs_and_revalidates_live_approval": [
+          [
+            "test_union_keeps_exact_environment_pairs_and_revalidates_live_approval",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/a2a_inbound.py": "2d96d8978452029d4a903dd533b6e544ffa30ed7",
+        "agentbus/enterprise/migrations/021_a2a_stream_index.sql": "5149485abcac007c481bfa4c6c5b06368f76dd8d",
+        "tests/enterprise/test_a2a_inbound.py": "05ae49d491091339543eed0c4b5fb746ea5cdabc"
+      },
+      "openapi_paths": {
+        "/.well-known/agent-card.json": [
+          "get"
+        ],
+        "/v1/a2a": [
+          "post"
+        ]
+      },
+      "scope": "A2A streaming send and durable task subscriptions",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_official_a2a_sdk_send_and_subscription_follow_durable_events_in_order": [
+          [
+            "test_official_a2a_sdk_send_and_subscription_follow_durable_events_in_order",
+            "passed"
+          ]
+        ],
+        "test_stream_cutoff_live_revocation_and_exact_ownership": [
+          [
+            "test_stream_cutoff_live_revocation_and_exact_ownership",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/db.py": "3596202e921b748a481d1c10c11db53fbb72f335",
+        "tests/enterprise/test_transaction_scope.py": "b25357c34d2f7bb184312b84a4b114125ef88c8f"
+      },
+      "openapi_paths": {},
+      "scope": "Batched tenant transaction settings",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_scope_is_local_to_a_pooled_transaction_and_savepoint": [
+          [
+            "test_scope_is_local_to_a_pooled_transaction_and_savepoint",
+            "passed"
+          ]
+        ],
+        "test_statement_deadline_and_lock_timeout_remain_enforced": [
+          [
+            "test_statement_deadline_and_lock_timeout_remain_enforced",
+            "passed"
+          ]
+        ]
+      }
+    },
+    {
+      "git_blobs": {
+        "agentbus/enterprise/app.py": "7e01c4d79bfa15c51aab3295e07cf716302759f5",
+        "agentbus/enterprise/db.py": "3596202e921b748a481d1c10c11db53fbb72f335",
+        "agentbus/enterprise/migrations/024_schema_readiness.sql": "0a3c80333925ab039aa55a798d7add9cdb229516",
+        "tests/enterprise/test_schema_readiness.py": "d7ee94ebe499ea45a771d44d0d9309a34075a19a"
+      },
+      "openapi_paths": {
+        "/healthz": [
+          "get"
+        ],
+        "/readyz": [
+          "get"
+        ]
+      },
+      "scope": "Migration ledger startup and readiness gate",
+      "status": "IMPLEMENTED_AND_TESTED",
+      "tests": {
+        "test_api_requires_all_bundled_migrations_with_matching_checksums": [
+          [
+            "test_api_requires_all_bundled_migrations_with_matching_checksums",
+            "passed"
+          ]
+        ]
+      }
+    }
+  ]
+}
