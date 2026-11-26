@@ -298,6 +298,278 @@
       "verified_workload_survived_restarts": true,
       "worker_replicas_after_recovery": 2
     },
+    "continued-mixed-1000-60s.json": {
+      "audit_growth": 3151,
+      "clients": 1000,
+      "complete": true,
+      "container_resource_peaks": {
+        "api": {
+          "observed_block_read_bytes": 152000,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 95.63,
+          "peak_memory_bytes": 91467284
+        },
+        "db": {
+          "observed_block_read_bytes": 121000000,
+          "observed_block_write_bytes": 58600000,
+          "peak_cpu_percent": 89.52,
+          "peak_memory_bytes": 295803290
+        },
+        "load-east": {
+          "observed_block_read_bytes": 53200,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.06,
+          "peak_memory_bytes": 14344520
+        },
+        "load-west": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.36,
+          "peak_memory_bytes": 14229176
+        },
+        "studio": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 5.66,
+          "peak_memory_bytes": 9847177
+        },
+        "telemetry": {
+          "observed_block_read_bytes": 83300000,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.42,
+          "peak_memory_bytes": 27420262
+        },
+        "worker": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 2.01,
+          "peak_memory_bytes": 61824041
+        }
+      },
+      "database_growth_bytes": 4112384,
+      "elapsed_seconds": 69.484,
+      "harness_commit": "31f0676a2889973819a64bc1bd45f7b5bc9a1d9d",
+      "journeys_per_second": 159.375,
+      "max_active_sessions": 11,
+      "max_sessions": 15,
+      "max_waiting_on_lock": 9,
+      "minimum_client_idle_seconds": 0.5,
+      "network_events": [
+        {
+          "elapsed_seconds": 22.375,
+          "event": "stopped",
+          "peer": "load-west"
+        },
+        {
+          "elapsed_seconds": 31.375,
+          "event": "started",
+          "peer": "load-west"
+        },
+        {
+          "elapsed_seconds": 37.062,
+          "event": "first_success_after_restart",
+          "peer": "load-west"
+        }
+      ],
+      "outcomes": {
+        "gateway_backpressure": 568,
+        "ingress_backpressure": 8730,
+        "ok": 1342,
+        "transport_ReadTimeout": 16,
+        "transport_TimeoutError": 418
+      },
+      "report_sha256": "064b90079586a9ac91faa5a3420170eea28ec829785159d85b1c075cee64f306",
+      "requested_seconds": 60,
+      "samples": 5,
+      "sampling_errors": [],
+      "segments": [
+        {
+          "operation": "counter_approve_and_verify",
+          "outcomes": {
+            "ingress_backpressure": 387,
+            "ok": 63,
+            "transport_TimeoutError": 56
+          },
+          "success_percentiles_ms": {
+            "p50": 16203,
+            "p95": 21969,
+            "p99": 23141
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "mcp:load-east",
+          "outcomes": {
+            "gateway_backpressure": 176,
+            "ingress_backpressure": 1283,
+            "ok": 132,
+            "transport_TimeoutError": 1
+          },
+          "success_percentiles_ms": {
+            "p50": 7641,
+            "p95": 9531,
+            "p99": 10172
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "mcp:load-west",
+          "outcomes": {
+            "gateway_backpressure": 83,
+            "ingress_backpressure": 701,
+            "ok": 92,
+            "transport_ReadTimeout": 4,
+            "transport_TimeoutError": 105
+          },
+          "success_percentiles_ms": {
+            "p50": 8688,
+            "p95": 14031,
+            "p99": 16625
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "policy_evaluate",
+          "outcomes": {
+            "ingress_backpressure": 430,
+            "ok": 114,
+            "transport_TimeoutError": 1
+          },
+          "success_percentiles_ms": {
+            "p50": 5203,
+            "p95": 6672,
+            "p99": 6704
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "security_read",
+          "outcomes": {
+            "ingress_backpressure": 703,
+            "ok": 186,
+            "transport_TimeoutError": 87
+          },
+          "success_percentiles_ms": {
+            "p50": 5375,
+            "p95": 20406,
+            "p99": 25000
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "workflow_execute",
+          "outcomes": {
+            "ingress_backpressure": 496,
+            "ok": 26,
+            "transport_TimeoutError": 1
+          },
+          "success_percentiles_ms": {
+            "p50": 9735,
+            "p95": 20640,
+            "p99": 22375
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "counter_approve_and_verify",
+          "outcomes": {
+            "ingress_backpressure": 543,
+            "ok": 93,
+            "transport_TimeoutError": 5
+          },
+          "success_percentiles_ms": {
+            "p50": 12563,
+            "p95": 18078,
+            "p99": 18828
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "mcp:load-east",
+          "outcomes": {
+            "gateway_backpressure": 204,
+            "ingress_backpressure": 1227,
+            "ok": 168,
+            "transport_TimeoutError": 104
+          },
+          "success_percentiles_ms": {
+            "p50": 8172,
+            "p95": 21234,
+            "p99": 24469
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "mcp:load-west",
+          "outcomes": {
+            "gateway_backpressure": 105,
+            "ingress_backpressure": 987,
+            "ok": 100,
+            "transport_ReadTimeout": 12,
+            "transport_TimeoutError": 1
+          },
+          "success_percentiles_ms": {
+            "p50": 8188,
+            "p95": 9719,
+            "p99": 10437
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "policy_evaluate",
+          "outcomes": {
+            "ingress_backpressure": 419,
+            "ok": 176,
+            "transport_TimeoutError": 10
+          },
+          "success_percentiles_ms": {
+            "p50": 5297,
+            "p95": 10312,
+            "p99": 11375
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "security_read",
+          "outcomes": {
+            "ingress_backpressure": 1049,
+            "ok": 176
+          },
+          "success_percentiles_ms": {
+            "p50": 4281,
+            "p95": 6047,
+            "p99": 6359
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "workflow_execute",
+          "outcomes": {
+            "ingress_backpressure": 505,
+            "ok": 16,
+            "transport_TimeoutError": 47
+          },
+          "success_percentiles_ms": {
+            "p50": 11984,
+            "p95": 18875,
+            "p99": 18875
+          },
+          "tenant": "benchmark-beta"
+        }
+      ],
+      "service_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "service_image": "sha256:1a7001263b2171422a6c876b5d9fb5e9e3f8c615429b69362da4c022397779db",
+      "success_percentiles_ms": {
+        "p50": 6672,
+        "p95": 17828,
+        "p99": 22532
+      },
+      "successful_journeys_per_second": 19.314,
+      "telemetry": {
+        "collector_metric_point_count": 192,
+        "collector_span_count": 15294
+      }
+    },
     "continued-native-enterprise-gateway.json": {
       "logical_cores": 16,
       "os": "Windows-11-10.0.26200-SP0",
@@ -602,6 +874,46 @@
       "integrated_commit": "4bc318f",
       "tenants": 2,
       "tested_commit": "e566a0661645b183f907b64bc51a1e309b52af81"
+    },
+    "continued-verified-oidc.json": {
+      "harness_commit": "fc4e649c83b6e2de983d49f99130c7acc2d7fd1c",
+      "images": {
+        "api": {
+          "image": "sha256:1a7001263b2171422a6c876b5d9fb5e9e3f8c615429b69362da4c022397779db",
+          "revision": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
+        },
+        "studio": {
+          "image": "sha256:8feffb4b487f63b7b10d001047fed238737f336317c3930b2dd190b9ec01e149",
+          "revision": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
+        }
+      },
+      "logout": true,
+      "pkce_s256": true,
+      "raw_report_sha256": "83d915f3597e0b933cf6caffc05102ccd1a5108cf817a127ef36dd30653daf72",
+      "saml_round_trip": false,
+      "seconds": 5.75,
+      "signed_in": true,
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
+    },
+    "continued-verified-saml.json": {
+      "harness_commit": "fc4e649c83b6e2de983d49f99130c7acc2d7fd1c",
+      "images": {
+        "api": {
+          "image": "sha256:1a7001263b2171422a6c876b5d9fb5e9e3f8c615429b69362da4c022397779db",
+          "revision": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
+        },
+        "studio": {
+          "image": "sha256:8feffb4b487f63b7b10d001047fed238737f336317c3930b2dd190b9ec01e149",
+          "revision": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
+        }
+      },
+      "logout": true,
+      "pkce_s256": true,
+      "raw_report_sha256": "ce3a8d92aee0481ce63a17657aed85b232f8227cca10335f56e315bc0cce0dfb",
+      "saml_round_trip": true,
+      "seconds": 4.109,
+      "signed_in": true,
+      "source_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21"
     }
   },
   "previous_preview": "013330143a30e049d7fa6baba7bdf3fb3a72672a",

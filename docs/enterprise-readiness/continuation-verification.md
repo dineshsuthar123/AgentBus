@@ -26,12 +26,13 @@ The OpenAPI contract has 99 paths, up from 98. Every previous path and method is
 | Python distribution | Two archive builds passed the reproducibility comparison. An installed wheel passed offline verification from a fresh virtual environment. |
 | Local Linux WebAssembly | 13 passed, with one Windows-only skip. The process used the bounded local Wasm provider in a disposable container with networking disabled. |
 | Exact-source Compose | The normal SDK registered a workload, obtained exact approval for a counter action, ran it through a worker and independently verified the effect and receipt. Browser qualification also covered approvals, evidence, administration and two identities reviewing a workflow. Backup and restore matched six organization audit heads. |
+| Exact-source identity | Local Keycloak and Edge verified OIDC PKCE, signed brokered SAML, and logout. Both API and Studio image labels matched the application source revision. |
 | Exact-source Kubernetes | One-node Minikube with Calico applied 23 migrations. Two API replicas and two default workers recovered and rolled, and a second worker pool started. Network policies blocked unauthorized ingress and egress. Credential rotation rejected the old database password. Backup and restore matched the organization audit head. |
 | Source and dependencies | The static release check, distribution and VSIX audits and the Python and npm dependency audits reported zero findings in the inspected scope. The Python inventory excluded the editable workspace package. |
 
 The first Kubernetes attempts encountered stale pod readiness after restarting the node and a fixture process that exited with code 137. The successful run used the updated harness, which waits for a current pod IP and a successful PostgreSQL connection. The cluster reported zero runtime classes. Multi-node failure, production ingress, TLS and provider integrations require qualification on the target installation. [Kubernetes harness](../../scripts/enterprise_kubernetes_acceptance.py)
 
-The previous real Keycloak fixture verified OIDC PKCE and signed brokered SAML, including logout on its recorded revision. The current PostgreSQL integration includes the new access rules, credential revocation, SCIM and browser identity tests. Customer identity providers have their own qualification requirements. [Previous identity evidence](evidence/platform-coverage.json)
+The PostgreSQL integration includes the new access rules, credential revocation, SCIM and browser identity tests. The initial Keycloak rerun hit a Windows-reserved TCP port. Moving the fixture's loopback database mapping allowed both identity journeys to pass. Customer identity providers have their own qualification requirements. [Identity harness](../../scripts/enterprise_identity_acceptance.py)
 
 ## Performance
 
@@ -39,7 +40,9 @@ The controlled comparison alternated the original and batched PostgreSQL transac
 
 The first exact-source gateway regression shared the machine with build and deployment jobs. Its 100-client phase completed 263 of 300 requests. The other 37 returned HTTP 503 during completion, with 18 pool timeouts and 19 statement cancellations. The quieter Docker PostgreSQL rerun completed all 300 at 22.27 requests/s with a p99 of 5.01 seconds. The Docker database became unavailable later in that suite. The complete native PostgreSQL 18 run passed all 300 requests at 25.33 requests/s with a p99 of 3.97 seconds. These are short gateway tests.
 
-The previous revision completed mixed workloads at 10 clients for 60 minutes, 100 clients for 30 minutes and 1,000 clients for 60 seconds. The high-concurrency runs recorded both intentional throttling and service failures. The exact-source mixed rerun is pending. [Previous sustained-load results](platform-verification.md#mixed-load-results)
+The exact-source mixed workload used two tenants, two MCP peers, policy, approvals, workflow and telemetry traffic. Its 1,000-client burst completed 1,342 journeys in 69.48 seconds including the drain, or 19.31 successful journeys/s. Successful p50, p95 and p99 latency was 6.67, 17.83 and 22.53 seconds. The service intentionally refused 9,298 journeys through ingress or gateway backpressure, and 434 journeys ended in transport timeouts. The restarted peer returned a success after 5.69 seconds. The database grew by 4.1 MB. PostgreSQL samples showed up to 15 sessions, 9 lock waits and a 296 MB working set.
+
+The previous revision completed mixed workloads at 10 clients for 60 minutes, 100 clients for 30 minutes and 1,000 clients for 60 seconds. The high-concurrency runs recorded both intentional throttling and service failures. The exact-source 30-minute and 60-minute runs are in progress. [Previous sustained-load results](platform-verification.md#mixed-load-results)
 
 The [machine-readable matrix](evidence/continuation-coverage.json) records tested paths, source Git objects, API routes, JUnit results and fixture evidence.
 
