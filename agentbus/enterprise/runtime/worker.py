@@ -17,7 +17,7 @@ from opentelemetry.trace import SpanKind
 from ..actions import ActionService
 from ..auth import IDENTIFIER_PATTERN
 from ..db import Database, TENANT_PATTERN
-from ..telemetry import configure_telemetry, trace_context
+from ..telemetry import configure_telemetry, measure_phase, record_queue_age, trace_context
 from .models import digest
 from .store import RuntimeStore
 from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS
@@ -29,7 +29,8 @@ tracer = trace.get_tracer("syndra.enterprise.runtime")
 def work_once(
     runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = DEFAULT_POOL,
 ) -> bool:
-    claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool)
+    with measure_phase("workflow.claim"):
+        claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool)
     if claim is None:
         return False
     carrier = {"traceparent": claim.traceparent} if claim.traceparent else {}
@@ -37,6 +38,8 @@ def work_once(
         "syndra.runtime.execute", context=trace_context.extract(carrier), kind=SpanKind.CONSUMER,
     ) as span:
         span.set_attribute("syndra.runtime.kind", claim.kind)
+        span.set_attribute("syndra.runtime.queue_age_seconds", claim.queue_age)
+        record_queue_age(claim.kind, claim.queue_age)
         if claim.workflow_run_id is not None and claim.workflow_step is not None:
             span.set_attribute("syndra.runtime.workflow.id", claim.workflow_run_id)
             span.set_attribute("syndra.runtime.workflow.step", claim.workflow_step)

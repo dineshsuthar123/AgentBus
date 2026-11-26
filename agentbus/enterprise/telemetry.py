@@ -1,9 +1,66 @@
 import os
+from contextlib import asynccontextmanager, contextmanager
+from time import monotonic
 
+import anyio
 from opentelemetry import metrics, trace
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 trace_context = TraceContextTextMapPropagator()
+profile_enabled = os.getenv("SYNDRA_ENTERPRISE_PROFILE") == "1"
+_meter = metrics.get_meter("syndra.enterprise.profile")
+_phase_duration = _meter.create_histogram("syndra.enterprise.phase.duration", unit="s")
+_event_loop_delay = _meter.create_histogram("syndra.enterprise.event_loop.delay", unit="s")
+_queue_age = _meter.create_histogram("syndra.runtime.claim.queue_age", unit="s")
+
+
+def record_phase(phase: str, start: float, *, outcome: str = "ok") -> None:
+    duration = monotonic() - start
+    attributes = {"syndra.phase": phase, "syndra.outcome": outcome}
+    _phase_duration.record(duration, attributes)
+    span = trace.get_current_span()
+    if span.is_recording():
+        span.add_event("syndra.phase", {**attributes, "syndra.duration_seconds": duration})
+
+
+@contextmanager
+def measure_phase(phase: str):
+    if not profile_enabled:
+        yield
+        return
+    start = monotonic()
+    outcome = "ok"
+    try:
+        yield
+    except BaseException:
+        outcome = "aborted"
+        raise
+    finally:
+        record_phase(phase, start, outcome=outcome)
+
+
+def record_queue_age(kind: str, seconds: float) -> None:
+    _queue_age.record(max(0, seconds), {"syndra.runtime.kind": kind})
+
+
+@asynccontextmanager
+async def monitor_event_loop():
+    if not profile_enabled:
+        yield
+        return
+
+    async def sample():
+        while True:
+            expected = monotonic() + 0.1
+            await anyio.sleep(0.1)
+            _event_loop_delay.record(max(0, monotonic() - expected))
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(sample)
+        try:
+            yield
+        finally:
+            group.cancel_scope.cancel()
 
 
 def configure_telemetry(service_name: str = "syndra-enterprise") -> None:

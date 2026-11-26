@@ -34,7 +34,7 @@ from .models import (
 )
 from .policy import load_policy
 from .scopes import SCOPED_ROLES, check_agent_scope, create_scope_router, scope_actor, scope_filters
-from .telemetry import trace_context
+from .telemetry import monitor_event_loop, profile_enabled, record_phase, trace_context
 from .registry import agent_public, create_agent, issue_agent_credential, revoke_agent_credential, update_agent
 
 Actor = Annotated[Principal, Depends(require_principal)]
@@ -57,6 +57,7 @@ class RequestBoundary:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        arrived = monotonic() if profile_enabled else 0.0
         if scope["method"] in ("POST", "PATCH", "PUT") and not scope["path"].startswith("/v1/mcp/"):
             payload = bytearray()
             with anyio.move_on_after(10) as deadline:
@@ -95,12 +96,16 @@ class RequestBoundary:
             "syndra.enterprise.request", context=trace_context.extract(headers), kind=SpanKind.SERVER,
         ) as span:
             span.set_attribute("http.request.method", scope["method"])
+            if profile_enabled:
+                record_phase("http.body_and_admission", arrived)
 
             async def respond(message):
                 nonlocal response_status
                 if message["type"] == "http.response.start":
                     response_status = message["status"]
                     span.set_attribute("http.response.status_code", response_status)
+                    if profile_enabled:
+                        record_phase("http.response_headers", arrived)
                     message["headers"] = [
                         *message.get("headers", ()), (b"cache-control", b"no-store"),
                         (b"x-content-type-options", b"nosniff"),
@@ -132,7 +137,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             db.open()
             db.check()
-            yield
+            async with monitor_event_loop():
+                yield
         finally:
             db.close()
 

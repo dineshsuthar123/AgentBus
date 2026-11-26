@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import cache
 from hashlib import sha256
 from importlib.resources import files
@@ -12,6 +12,8 @@ from typing import Iterator
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+
+from .telemetry import measure_phase, profile_enabled
 
 SCHEMA = "syndra_enterprise"
 SERVICE_ROLE = "syndra_enterprise_service"
@@ -68,8 +70,15 @@ class Database:
 
     @contextmanager
     def transaction(self, tenant_id: str) -> Iterator[psycopg.Connection]:
-        with self.pool.connection() as connection, scoped_transaction(connection, tenant_id):
-            yield connection
+        if not profile_enabled:
+            with self.pool.connection() as connection, scoped_transaction(connection, tenant_id):
+                yield connection
+            return
+        with ExitStack() as stack:
+            with measure_phase("db.connection_acquisition"):
+                connection = stack.enter_context(self.pool.connection())
+            with measure_phase("db.transaction"), scoped_transaction(connection, tenant_id):
+                yield connection
 
     def check(self) -> None:
         with self.pool.connection() as connection:

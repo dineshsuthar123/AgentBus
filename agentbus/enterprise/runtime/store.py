@@ -60,6 +60,7 @@ class Claim:
     traceparent: str | None = None
     workflow_run_id: str | None = None
     workflow_step: str | None = None
+    queue_age: float = 0
 
 
 class JobAdmission(Protocol):
@@ -247,38 +248,36 @@ class RuntimeStore:
             organization = lock_organization(conn, tenant_id)
             if organization is None:
                 return None
-            settings = self._settings(conn, tenant_id)
             stop_ineligible_workflows(conn, tenant_id, worker_id)
             expired = conn.execute(
                 """
-                SELECT id FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'
+                SELECT * FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'
                 AND lease_expires_at <= clock_timestamp()
                 ORDER BY lease_expires_at LIMIT 32 FOR UPDATE SKIP LOCKED
                 """,
                 (tenant_id,),
             ).fetchall()
-            for job in expired:
-                row = conn.execute(
-                    "SELECT * FROM runtime_jobs WHERE tenant_id = %s AND id = %s",
-                    (tenant_id, job["id"]),
-                ).fetchone()
+            for row in expired:
                 if row["kind"] == COUNTER_HANDLER and row["effect_started"]:
                     self._recover_counter_job(conn, row)
                 else:
                     self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
-            if settings["paused"] or not organization["enabled"]:
-                return None
-            running = conn.execute(
-                "SELECT count(*) AS total FROM runtime_jobs WHERE tenant_id = %s AND status = 'running'",
-                (tenant_id,),
-            ).fetchone()["total"]
-            if running >= settings["max_running"]:
+            if not organization["enabled"]:
                 return None
             row = conn.execute(
                 f"""
-                WITH next_job AS (
+                WITH capacity AS (
+                    SELECT
+                        NOT COALESCE(s.paused, false)
+                        AND (SELECT count(*) FROM runtime_jobs active
+                             WHERE active.tenant_id = %s AND active.status = 'running')
+                            < COALESCE(s.max_running, 2) AS available
+                    FROM (VALUES (%s::text)) AS tenant(id)
+                    LEFT JOIN runtime_settings s ON s.tenant_id = tenant.id
+                ), next_job AS (
                     SELECT j.tenant_id, j.id FROM runtime_jobs j
                     WHERE j.tenant_id = %s AND j.worker_pool = %s AND j.status = 'queued'
+                        AND (SELECT available FROM capacity)
                         AND j.available_at <= clock_timestamp()
                         AND (j.workflow_run_id IS NULL OR EXISTS (
                             SELECT 1 FROM runtime_workflow_runs r
@@ -311,9 +310,10 @@ class RuntimeStore:
                     heartbeat_at = clock_timestamp(), updated_at = clock_timestamp()
                 FROM next_job n WHERE j.tenant_id = n.tenant_id AND j.id = n.id
                 RETURNING j.id, j.kind, j.payload, j.attempt, j.fence, j.traceparent,
-                    j.workflow_run_id, j.workflow_step
+                    j.workflow_run_id, j.workflow_step,
+                    extract(epoch FROM (j.heartbeat_at - j.available_at))::double precision AS queue_age
                 """,
-                (tenant_id, pool, list(WORKFLOW_START_ROLES), worker_id, lease_seconds),
+                (tenant_id, tenant_id, tenant_id, pool, list(WORKFLOW_START_ROLES), worker_id, lease_seconds),
             ).fetchone()
             if row is None:
                 return None
@@ -326,7 +326,7 @@ class RuntimeStore:
                 payload["document"] = prerequisite_results(conn, tenant_id, row["id"])
             return Claim(
                 tenant_id, row["id"], worker_id, row["fence"], row["kind"], payload,
-                row["traceparent"], row["workflow_run_id"], row["workflow_step"],
+                row["traceparent"], row["workflow_run_id"], row["workflow_step"], row["queue_age"],
             )
 
     @staticmethod
@@ -523,25 +523,22 @@ class RuntimeStore:
         attempt_status = "retry" if status == "queued" else status
         conn.execute(
             """
-            INSERT INTO runtime_attempts (
-                tenant_id, job_id, attempt, fence, worker_id, status, effect_started, error_code
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            WITH attempt AS (
+                INSERT INTO runtime_attempts (
+                    tenant_id, job_id, attempt, fence, worker_id, status, effect_started, error_code
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING tenant_id, job_id
+            )
+            UPDATE runtime_jobs AS job SET status = %s, worker_id = NULL, lease_expires_at = NULL,
+                updated_at = clock_timestamp(), available_at = clock_timestamp() + make_interval(secs => %s),
+                result = %s, error_code = %s
+            FROM attempt WHERE job.tenant_id = attempt.tenant_id AND job.id = attempt.job_id
             """,
             (
                 row["tenant_id"], row["id"], row["attempt"], row["fence"],
                 row["worker_id"], attempt_status, row["effect_started"], error_code,
-            ),
-        )
-        conn.execute(
-            """
-            UPDATE runtime_jobs SET status = %s, worker_id = NULL, lease_expires_at = NULL,
-                updated_at = clock_timestamp(), available_at = clock_timestamp() + make_interval(secs => %s),
-                result = %s, error_code = %s
-            WHERE tenant_id = %s AND id = %s
-            """,
-            (
                 status, delay, Jsonb(result) if result is not None and status != "queued" else None,
-                error_code, row["tenant_id"], row["id"],
+                error_code,
             ),
         )
         append_event(

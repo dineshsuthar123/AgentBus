@@ -8,6 +8,8 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from .telemetry import measure_phase
+
 
 def digest_json(value: Any) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
@@ -15,7 +17,8 @@ def digest_json(value: Any) -> str:
 
 
 def lock_organization(conn, tenant_id: str) -> dict | None:
-    return conn.execute("SELECT * FROM organizations WHERE id = %s FOR UPDATE", (tenant_id,)).fetchone()
+    with measure_phase("db.organization_lock"):
+        return conn.execute("SELECT * FROM organizations WHERE id = %s FOR UPDATE", (tenant_id,)).fetchone()
 
 
 def _event_body(row: dict) -> dict:
@@ -38,16 +41,17 @@ def append_event(conn, tenant_id: str, actor_id: str, kind: str, target_id: str,
     event["digest"] = digest_json(_event_body(event))
     conn.execute(
         """
-        INSERT INTO audit_events
-          (tenant_id,sequence,actor_id,kind,target_id,details,created_at,digest,previous_digest)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        WITH appended AS (
+            INSERT INTO audit_events
+              (tenant_id,sequence,actor_id,kind,target_id,details,created_at,digest,previous_digest)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            RETURNING tenant_id, sequence, digest
+        )
+        UPDATE organizations AS org SET audit_sequence = appended.sequence, audit_digest = appended.digest
+        FROM appended WHERE org.id = appended.tenant_id
         """,
         (tenant_id, event["sequence"], actor_id, kind, target_id, Jsonb(details),
          event["created_at"], event["digest"], event["previous_digest"]),
-    )
-    conn.execute(
-        "UPDATE organizations SET audit_sequence = %s, audit_digest = %s WHERE id = %s",
-        (event["sequence"], event["digest"], tenant_id),
     )
     return event
 

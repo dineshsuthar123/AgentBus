@@ -323,18 +323,29 @@ def create_operations_router() -> APIRouter:
     def operational_summary(request: Request, actor: Actor):
         actor.require("owner", "admin", "operator", "auditor", "viewer", "security_admin", "policy_admin", "developer", "approver")
         with request.app.state.db.transaction(actor.tenant_id) as conn:
-            agents = conn.execute(
-                "SELECT count(*) AS total,count(*) FILTER (WHERE enabled) AS enabled FROM agents",
-            ).fetchone()
-            actions = conn.execute(
+            summary = conn.execute(
                 """
-                SELECT decision,state,verification_state,count(*) AS count FROM actions
-                WHERE created_at >= clock_timestamp() - interval '24 hours'
-                GROUP BY 1,2,3 ORDER BY 1,2,3
+                SELECT
+                    (SELECT jsonb_build_object(
+                        'total', count(*), 'enabled', count(*) FILTER (WHERE enabled)
+                    ) FROM agents WHERE tenant_id = %(tenant)s) AS agents,
+                    (SELECT COALESCE(
+                        jsonb_agg(to_jsonb(a) ORDER BY a.decision, a.state, a.verification_state), '[]'
+                    ) FROM (
+                        SELECT decision, state, verification_state, count(*) AS count
+                        FROM actions
+                        WHERE tenant_id = %(tenant)s AND created_at >= statement_timestamp() - interval '24 hours'
+                        GROUP BY 1, 2, 3
+                    ) a) AS actions,
+                    (SELECT COALESCE(jsonb_agg(to_jsonb(j) ORDER BY j.status), '[]') FROM (
+                        SELECT status, count(*) AS count FROM runtime_jobs
+                        WHERE tenant_id = %(tenant)s GROUP BY status
+                    ) j) AS workflows,
+                    (SELECT count(*) FROM security_alerts
+                     WHERE tenant_id = %(tenant)s AND state = 'OPEN') AS open_alerts
                 """,
-            ).fetchall()
-            workflows = conn.execute("SELECT status,count(*) AS count FROM runtime_jobs GROUP BY status ORDER BY status").fetchall()
-            open_alerts = conn.execute("SELECT count(*) AS count FROM security_alerts WHERE state = 'OPEN'").fetchone()["count"]
-            return {"window_hours": 24, "agents": agents, "actions": actions, "workflows": workflows, "open_alerts": open_alerts}
+                {"tenant": actor.tenant_id},
+            ).fetchone()
+            return {"window_hours": 24, **summary}
 
     return router
