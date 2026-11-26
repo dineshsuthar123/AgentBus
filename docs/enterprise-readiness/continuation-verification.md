@@ -40,9 +40,18 @@ The controlled comparison alternated the original and batched PostgreSQL transac
 
 The first exact-source gateway regression shared the machine with build and deployment jobs. Its 100-client phase completed 263 of 300 requests. The other 37 returned HTTP 503 during completion, with 18 pool timeouts and 19 statement cancellations. The quieter Docker PostgreSQL rerun completed all 300 at 22.27 requests/s with a p99 of 5.01 seconds. The Docker database became unavailable later in that suite. The complete native PostgreSQL 18 run passed all 300 requests at 25.33 requests/s with a p99 of 3.97 seconds. These are short gateway tests.
 
-The exact-source mixed workload used two tenants, two MCP peers, policy, approvals, workflow and telemetry traffic. Its 1,000-client burst completed 1,342 journeys in 69.48 seconds including the drain, or 19.31 successful journeys/s. Successful p50, p95 and p99 latency was 6.67, 17.83 and 22.53 seconds. The service intentionally refused 9,298 journeys through ingress or gateway backpressure, and 434 journeys ended in transport timeouts. The restarted peer returned a success after 5.69 seconds. The database grew by 4.1 MB. PostgreSQL samples showed up to 15 sessions, 9 lock waits and a 296 MB working set.
+The exact-source mixed workload used two tenants, two MCP peers, policy, approvals, workflow and telemetry traffic. A journey can issue several HTTP requests. Throughput uses elapsed time including the drain.
 
-The previous revision completed mixed workloads at 10 clients for 60 minutes, 100 clients for 30 minutes and 1,000 clients for 60 seconds. The high-concurrency runs recorded both intentional throttling and service failures. The exact-source 30-minute and 60-minute runs are in progress. [Previous sustained-load results](platform-verification.md#mixed-load-results)
+| Clients | Scheduled duration | Successful journeys | Successes/s | Successful p50 / p95 / p99 | Intentional refusals | Other failures |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | 30 minutes | 33,639 | 18.65 | 3.953 / 19.157 / 23.141 s | 967 | 427 |
+| 1,000 | 60 seconds | 1,342 | 19.31 | 6.672 / 17.828 / 22.532 s | 9,298 | 434 |
+
+At 100 clients the 427 other failures included 69 HTTP 502 or 503 responses and 358 transport timeouts. The peer returned a successful journey 0.80 seconds after restart. The database grew by 85.5 MB and added 77,539 audit events. PostgreSQL samples showed up to 16 sessions, 11 lock waits and a 549 MB working set.
+
+At 1,000 clients all 434 other failures were transport timeouts. The peer returned a successful journey 5.69 seconds after restart. The database grew by 4.1 MB. PostgreSQL samples showed up to 15 sessions, 9 lock waits and a 296 MB working set.
+
+The 100-client rerun delivered 18.65 successful journeys/s versus 12.16 during the earlier campaign. Its p99 was 23.14 seconds versus 19.66 seconds. The earlier high-concurrency phases overlapped with other workstation qualification activity. The exact-source 60-minute phase is in progress. [Previous sustained-load results](platform-verification.md#mixed-load-results)
 
 The [machine-readable matrix](evidence/continuation-coverage.json) records tested paths, source Git objects, API routes, JUnit results and fixture evidence.
 

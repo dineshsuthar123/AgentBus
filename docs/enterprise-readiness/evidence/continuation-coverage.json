@@ -298,6 +298,261 @@
       "verified_workload_survived_restarts": true,
       "worker_replicas_after_recovery": 2
     },
+    "continued-mixed-100-30m.json": {
+      "audit_growth": 77539,
+      "clients": 100,
+      "complete": true,
+      "container_resource_peaks": {
+        "api": {
+          "observed_block_read_bytes": 283000,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 105.64,
+          "peak_memory_bytes": 106535322
+        },
+        "db": {
+          "observed_block_read_bytes": 299000000,
+          "observed_block_write_bytes": 2060000000,
+          "peak_cpu_percent": 97.09,
+          "peak_memory_bytes": 548824678
+        },
+        "load-east": {
+          "observed_block_read_bytes": 53200,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.49,
+          "peak_memory_bytes": 14575206
+        },
+        "load-west": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 0.35,
+          "peak_memory_bytes": 14522778
+        },
+        "studio": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 2.66,
+          "peak_memory_bytes": 6803161
+        },
+        "telemetry": {
+          "observed_block_read_bytes": 84300000,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 1.17,
+          "peak_memory_bytes": 28290580
+        },
+        "worker": {
+          "observed_block_read_bytes": 0,
+          "observed_block_write_bytes": 0,
+          "peak_cpu_percent": 2.0,
+          "peak_memory_bytes": 61824041
+        }
+      },
+      "database_growth_bytes": 85508096,
+      "elapsed_seconds": 1803.984,
+      "harness_commit": "31f0676a2889973819a64bc1bd45f7b5bc9a1d9d",
+      "journeys_per_second": 19.42,
+      "max_active_sessions": 15,
+      "max_sessions": 16,
+      "max_waiting_on_lock": 11,
+      "minimum_client_idle_seconds": 0.25,
+      "network_events": [
+        {
+          "elapsed_seconds": 901.969,
+          "event": "stopped",
+          "peer": "load-west"
+        },
+        {
+          "elapsed_seconds": 910.469,
+          "event": "started",
+          "peer": "load-west"
+        },
+        {
+          "elapsed_seconds": 911.265,
+          "event": "first_success_after_restart",
+          "peer": "load-west"
+        }
+      ],
+      "outcomes": {
+        "gateway_backpressure": 967,
+        "http_502": 7,
+        "http_503": 62,
+        "ok": 33639,
+        "transport_ReadTimeout": 6,
+        "transport_TimeoutError": 352
+      },
+      "report_sha256": "06e3586b816b0db8955139acb1184852579c061932554a3d98ba1df4d76b0472",
+      "requested_seconds": 1800,
+      "samples": 82,
+      "sampling_errors": [],
+      "segments": [
+        {
+          "operation": "counter_approve_and_verify",
+          "outcomes": {
+            "ok": 1757
+          },
+          "success_percentiles_ms": {
+            "p50": 5141,
+            "p95": 6156,
+            "p99": 8016
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "mcp:load-east",
+          "outcomes": {
+            "gateway_backpressure": 442,
+            "ok": 4819
+          },
+          "success_percentiles_ms": {
+            "p50": 4047,
+            "p95": 4859,
+            "p99": 5907
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "mcp:load-west",
+          "outcomes": {
+            "gateway_backpressure": 23,
+            "http_502": 5,
+            "http_503": 62,
+            "ok": 3405,
+            "transport_ReadTimeout": 4
+          },
+          "success_percentiles_ms": {
+            "p50": 4047,
+            "p95": 4875,
+            "p99": 6078
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "policy_evaluate",
+          "outcomes": {
+            "ok": 1758
+          },
+          "success_percentiles_ms": {
+            "p50": 1141,
+            "p95": 1516,
+            "p99": 1860
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "security_read",
+          "outcomes": {
+            "ok": 3494
+          },
+          "success_percentiles_ms": {
+            "p50": 1422,
+            "p95": 1812,
+            "p99": 2203
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "workflow_execute",
+          "outcomes": {
+            "ok": 1588,
+            "transport_TimeoutError": 173
+          },
+          "success_percentiles_ms": {
+            "p50": 19437,
+            "p95": 23984,
+            "p99": 24765
+          },
+          "tenant": "benchmark-alpha"
+        },
+        {
+          "operation": "counter_approve_and_verify",
+          "outcomes": {
+            "ok": 1759
+          },
+          "success_percentiles_ms": {
+            "p50": 5156,
+            "p95": 6125,
+            "p99": 7031
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "mcp:load-east",
+          "outcomes": {
+            "gateway_backpressure": 469,
+            "ok": 4768
+          },
+          "success_percentiles_ms": {
+            "p50": 4062,
+            "p95": 4828,
+            "p99": 6203
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "mcp:load-west",
+          "outcomes": {
+            "gateway_backpressure": 33,
+            "http_502": 2,
+            "ok": 3464,
+            "transport_ReadTimeout": 2
+          },
+          "success_percentiles_ms": {
+            "p50": 4047,
+            "p95": 4859,
+            "p99": 6219
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "policy_evaluate",
+          "outcomes": {
+            "ok": 1752
+          },
+          "success_percentiles_ms": {
+            "p50": 1156,
+            "p95": 1531,
+            "p99": 1844
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "security_read",
+          "outcomes": {
+            "ok": 3499
+          },
+          "success_percentiles_ms": {
+            "p50": 1422,
+            "p95": 1812,
+            "p99": 2187
+          },
+          "tenant": "benchmark-beta"
+        },
+        {
+          "operation": "workflow_execute",
+          "outcomes": {
+            "ok": 1576,
+            "transport_TimeoutError": 179
+          },
+          "success_percentiles_ms": {
+            "p50": 19484,
+            "p95": 23906,
+            "p99": 24765
+          },
+          "tenant": "benchmark-beta"
+        }
+      ],
+      "service_commit": "02bedd7960c7e8506797aadbec2d4a0caff1df21",
+      "service_image": "sha256:1a7001263b2171422a6c876b5d9fb5e9e3f8c615429b69362da4c022397779db",
+      "success_percentiles_ms": {
+        "p50": 3953,
+        "p95": 19157,
+        "p99": 23141
+      },
+      "successful_journeys_per_second": 18.647,
+      "telemetry": {
+        "collector_metric_point_count": 5202,
+        "collector_span_count": 392738
+      }
+    },
     "continued-mixed-1000-60s.json": {
       "audit_growth": 3151,
       "clients": 1000,
