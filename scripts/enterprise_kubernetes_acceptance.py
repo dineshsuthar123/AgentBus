@@ -44,6 +44,21 @@ def kubedata(*args):
     return json.loads(kube(*args, "-o", "json"))
 
 
+def postgres_fixture_ip():
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        try:
+            status = json.loads(kube("get", "pod", "postgres-fixture", "-o", "json", timeout=8))["status"]
+            address = status.get("podIP")
+            if status.get("phase") == "Running" and address:
+                kube("exec", "postgres-fixture", "--", "pg_isready", "-h", "127.0.0.1", timeout=8)
+                return address
+        except (RuntimeError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(2)
+    raise RuntimeError("The local PostgreSQL fixture did not obtain a running pod and accept connections.")
+
+
 def psql(dsn, sql, *, database=None):
     return kube("exec", "-i", "postgres-fixture", "--", "psql", "-XAtq", "-U", dsn.username,
                 "-d", database or dsn.path.removeprefix("/"), "-v", "ON_ERROR_STOP=1",
@@ -188,7 +203,7 @@ def qualify(helm, revision):
     nodes = json.loads(call(("kubectl", "--context", CONTEXT, "get", "nodes", "-o", "json")))["items"]
     if len(nodes) != 1 or nodes[0]["metadata"]["name"] != CONTEXT:
         raise RuntimeError("This check is scoped to the named single-node Minikube fixture.")
-    host = kubedata("get", "pod", "postgres-fixture")["status"]["podIP"]
+    host = postgres_fixture_ip()
     dsn_admin_obj, admin = get_dsn("syndra-migration-db")
     dsn_service_obj, service = get_dsn("syndra-service-db")
     assert service.username == "syndra_enterprise_service"
