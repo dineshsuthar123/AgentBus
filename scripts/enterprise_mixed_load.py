@@ -24,9 +24,24 @@ ORIGIN = "http://127.0.0.1:17980"
 PROJECT = "syndra-enterprise-load"
 TENANTS = ("benchmark-alpha", "benchmark-beta")
 CONNECTORS = ("load-east", "load-west")
+DATABASE = os.getenv("SYNDRA_ENTERPRISE_LOAD_DATABASE", "syndra")
 OPERATION = "postgres.counter.set"
 ACTIONS = "/v1/actions"
 RUNTIME = "/v1/runtime"
+PROFILES = {
+    "mixed": (
+        "mcp:load-east", "mcp:load-west", "mcp:load-east", "mcp:load-west", "mcp:load-east",
+        "security_read", "policy_evaluate", "counter_approve_and_verify", "workflow_execute", "security_read",
+    ),
+    "policy": ("policy_evaluate",),
+    "gateway": ("mcp:load-east", "mcp:load-west"),
+    "approved-write": ("counter_approve_and_verify",),
+    "workflow": ("workflow_execute",),
+}
+SERVER_REFUSALS = {
+    "ingress_backpressure", "queue_backpressure", "connector_quota",
+    "gateway_backpressure", "policy_quota", "rate_limited",
+}
 COMPOSE = (
     "docker", "compose", "-p", PROJECT, "--env-file", "deploy/compose/.env",
     "-f", "deploy/compose/compose.yaml", "-f", "deploy/compose/mixed-load.override.yaml",
@@ -209,7 +224,7 @@ def connection_resources() -> dict:
             'audit_rows', (SELECT coalesce(sum(audit_sequence), 0) FROM syndra_enterprise.organizations)
         )
     """
-    data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", "syndra",
+    data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", DATABASE,
                               "-A", "-t", "-c", query))
     names = compose("ps", "--status", "running", "--format", "{{.Name}}").splitlines()
     stats = command("docker", "stats", "--no-stream", "--format", "{{json .}}", *names) if names else ""
@@ -234,12 +249,14 @@ def telemetry_entries(since: str) -> dict:
 
 async def run(
     clients: int, duration: int, think_seconds: float, interrupt_at: int | None, progress_path: Path,
+    *, profile: str = "mixed", arrival_rate: int | None = None,
 ) -> dict:
     tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in TENANTS))
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
     failures: list[str] = []
     histograms: dict = defaultdict(Counter)
+    unsuccessful = defaultdict(Counter)
     outcomes: dict = defaultdict(Counter)
     events = []
     recovered = asyncio.Event()
@@ -247,10 +264,7 @@ async def run(
     start = time.monotonic()
     end = start + duration
     deadline = asyncio.Event()
-    mix = (
-        "mcp:load-east", "mcp:load-west", "mcp:load-east", "mcp:load-west", "mcp:load-east",
-        "security_read", "policy_evaluate", "counter_approve_and_verify", "workflow_execute", "security_read",
-    )
+    mix = PROFILES[profile]
 
     def save_progress():
         snapshot = {
@@ -303,32 +317,56 @@ async def run(
                 except (ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
                     failures.append("credential_refresh:" + type(exc).__name__)
 
+    def observe(tenant: Tenant, kind: str, outcome: str, tick: float) -> None:
+        bucket = (tenant.id, kind)
+        outcomes[bucket][outcome] += 1
+        latency = min(25_000, round((time.monotonic() - tick) * 1000))
+        if outcome == "ok":
+            histograms[bucket][latency] += 1
+        else:
+            unsuccessful[outcome][latency] += 1
+
+    async def exercise(http: httpx.AsyncClient, index: int, kind: str, tick: float):
+        tenant = tenants[index % len(tenants)]
+        try:
+            async with asyncio.timeout(25):
+                await journey(http, tenant, kind, index)
+            outcome = "ok"
+        except Classification as exc:
+            outcome = str(exc)
+        except (httpx.RequestError, TimeoutError) as exc:
+            outcome = "transport_" + type(exc).__name__
+        except (ValueError, TypeError, KeyError):
+            outcome = "invalid_response"
+        observe(tenant, kind, outcome, tick)
+        if outcome == "ok" and kind == "mcp:load-west" and recovered.is_set():
+            recovered.clear()
+            events.append({"peer": "load-west", "event": "first_success_after_restart",
+                           "elapsed_seconds": round(time.monotonic() - start, 3)})
+
     async def drive(http: httpx.AsyncClient, index: int):
-        tenant_index = index % len(tenants)
         operation = index
         while time.monotonic() < end:
-            kind = mix[operation % len(mix)]
-            tick = time.monotonic()
-            try:
-                async with asyncio.timeout(25):
-                    await journey(http, tenants[tenant_index], kind, index)
-                outcome = "ok"
-            except Classification as exc:
-                outcome = str(exc)
-            except (httpx.RequestError, TimeoutError) as exc:
-                outcome = "transport_" + type(exc).__name__
-            except (ValueError, TypeError, KeyError):
-                outcome = "invalid_response"
-            bucket = (tenants[tenant_index].id, kind)
-            outcomes[bucket][outcome] += 1
-            if outcome == "ok":
-                histograms[bucket][min(25_000, round((time.monotonic() - tick) * 1000))] += 1
-                if kind == "mcp:load-west" and recovered.is_set():
-                    recovered.clear()
-                    events.append({"peer": "load-west", "event": "first_success_after_restart",
-                                   "elapsed_seconds": round(time.monotonic() - start, 3)})
+            await exercise(http, index, mix[operation % len(mix)], time.monotonic())
             operation += 1
             await asyncio.sleep(think_seconds)
+
+    async def offer(http: httpx.AsyncClient, rate: int):
+        in_flight: set[asyncio.Task] = set()
+        async with asyncio.TaskGroup() as group:
+            for index in range(duration * rate):
+                scheduled = start + (index / rate)
+                await asyncio.sleep(max(0, scheduled - time.monotonic()))
+                kind = mix[(index // len(tenants)) % len(mix)]
+                if time.monotonic() >= end:
+                    observe(tenants[index % len(tenants)], kind, "client_schedule_late", scheduled)
+                    continue
+                if len(in_flight) >= clients:
+                    observe(tenants[index % len(tenants)], kind, "client_admission_full", scheduled)
+                    continue
+                task = group.create_task(exercise(http, index, kind, scheduled))
+                in_flight.add(task)
+                task.add_done_callback(in_flight.discard)
 
     save_progress()
     async with httpx.AsyncClient(
@@ -337,7 +375,10 @@ async def run(
     ) as http:
         tasks.extend(asyncio.create_task(item()) for item in (collect, supervise, renew_credentials))
         try:
-            await asyncio.gather(*(drive(http, index) for index in range(clients)))
+            if arrival_rate is None:
+                await asyncio.gather(*(drive(http, index) for index in range(clients)))
+            else:
+                await offer(http, arrival_rate)
         finally:
             deadline.set()
             await asyncio.gather(*tasks)
@@ -345,12 +386,19 @@ async def run(
     samples.append({"elapsed_seconds": round(elapsed, 3), **await asyncio.to_thread(connection_resources)})
     counters = sum(outcomes.values(), Counter())
     good = sum(histograms.values(), Counter())
+    refused = sum((samples for outcome, samples in unsuccessful.items() if outcome in SERVER_REFUSALS), Counter())
     return {
         "clients": clients, "requested_seconds": duration, "elapsed_seconds": round(elapsed, 3),
-        "minimum_client_idle_seconds": think_seconds,
+        "minimum_client_idle_seconds": think_seconds if arrival_rate is None else None,
+        "profile": profile, "operation_sequence": mix, "open_loop_arrivals_per_second": arrival_rate,
         "outcomes": dict(counters), "journeys_per_second": round(sum(counters.values()) / elapsed, 3),
         "successful_journeys_per_second": round(counters["ok"] / elapsed, 3),
         "success_percentiles_ms": {f"p{p}": percentile(good, p / 100) for p in (50, 95, 99)},
+        "refusal_percentiles_ms": {f"p{p}": percentile(refused, p / 100) for p in (50, 95, 99)},
+        "unsuccessful_percentiles_ms": {
+            outcome: {f"p{p}": percentile(samples, p / 100) for p in (50, 95, 99)}
+            for outcome, samples in unsuccessful.items()
+        },
         "segments": [
             {"tenant": tenant, "operation": kind, "outcomes": dict(outcomes[(tenant, kind)]),
              "success_percentiles_ms": {f"p{p}": percentile(histograms[(tenant, kind)], p / 100)
@@ -367,11 +415,17 @@ def main() -> None:
     parser.add_argument("--clients", type=int, choices=(10, 100, 1000), required=True)
     parser.add_argument("--seconds", type=int, required=True)
     parser.add_argument("--think-ms", type=int, default=250)
+    parser.add_argument("--profile", choices=PROFILES, default="mixed")
+    parser.add_argument("--arrival-rate", type=int, help="Fixed arrivals/s. --clients sets the in-flight limit.")
     parser.add_argument("--interrupt-at", type=int)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not 10 <= args.seconds <= 3600 or not 0 <= args.think_ms <= 10_000:
         parser.error("Use 10 to 3600 seconds and 0 to 10000 milliseconds of client idle time.")
+    if args.arrival_rate is not None and not 1 <= args.arrival_rate <= 500:
+        parser.error("Use 1 to 500 arrivals per second for open-loop measurement.")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", DATABASE):
+        parser.error("Invalid disposable benchmark database name.")
     if args.interrupt_at is not None and not 1 <= args.interrupt_at <= args.seconds - 10:
         parser.error("A peer interruption requires at least ten seconds remaining in the run.")
     source = command("git", "rev-parse", "HEAD")
@@ -379,7 +433,10 @@ def main() -> None:
     image = command("docker", "inspect", api_id, "--format", "{{.Image}}")
     labels = json.loads(command("docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}")) or {}
     progress = args.output.with_suffix(".progress.json")
-    report = asyncio.run(run(args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at, progress))
+    report = asyncio.run(run(
+        args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at, progress,
+        profile=args.profile, arrival_rate=args.arrival_rate,
+    ))
     report["complete"] = True
     report["harness_commit"] = source
     report["service_commit"] = labels.get("org.opencontainers.image.revision")

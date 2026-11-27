@@ -11,8 +11,14 @@ x-load-peer: &load-peer
     - ./mcp-peer.py:/fixtures/mcp-peer.py:ro
 
 services:
+  migrate:
+    environment:
+      SYNDRA_ENTERPRISE_ADMIN_DSN: postgresql://syndra_preview_admin:${SYNDRA_DB_ADMIN_PASSWORD}@db:5432/${SYNDRA_ENTERPRISE_LOAD_DATABASE:-syndra}
+
   api:
     environment:
+      SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/${SYNDRA_ENTERPRISE_LOAD_DATABASE:-syndra}
+      SYNDRA_ENTERPRISE_PROFILE: ${SYNDRA_ENTERPRISE_PROFILE:-0}
       SYNDRA_ENTERPRISE_MCP_CONNECTORS: /fixtures/mixed-load-connectors.json
       OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry:4318
     volumes:
@@ -25,6 +31,8 @@ services:
 
   worker:
     environment:
+      SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/${SYNDRA_ENTERPRISE_LOAD_DATABASE:-syndra}
+      SYNDRA_ENTERPRISE_PROFILE: ${SYNDRA_ENTERPRISE_PROFILE:-0}
       SYNDRA_ENTERPRISE_WORKER_TENANTS: benchmark-alpha,benchmark-beta
       OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry:4318
 
