@@ -34,6 +34,7 @@ def due_action(conn) -> dict | None:
         """
         SELECT action_id,channel,traceparent FROM action_reconciliation_outbox
         WHERE processed_at IS NULL AND available_at <= clock_timestamp()
+          AND (verification_lease_until IS NULL OR verification_lease_until <= clock_timestamp())
         ORDER BY available_at, action_id LIMIT 1
         """
     ).fetchone()

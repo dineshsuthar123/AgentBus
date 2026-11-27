@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -11,6 +13,10 @@ from psycopg.types.json import Jsonb
 from .audit import append_event, digest_json, lock_organization
 from .auth import IDENTIFIER_PATTERN, Principal, validate_current
 from .billing import meter_dispatch
+from .effects import (
+    EFFECT_CHANNEL, EFFECT_OPERATIONS, EffectCatalog, EffectProbe, Observation, VerifiedEffectConnector,
+    claim_probe, record_intent, release_probe, resolve_connector, start_dispatch, unknown_observation,
+)
 from .enforcement import reserve_dispatch_budget
 from .models import ActionInput, ApprovalInput, CounterInput, Outcome
 from .observations import OBSERVATION_INPUTS, OBSERVATION_OPERATIONS, Target, observe
@@ -57,6 +63,7 @@ def _agent_revision(conn, agent: dict) -> int:
 
 def _fingerprint(
     request_digest: str, principal_id: str, agent_revision: int, version: int, target: Target | None = None,
+    effect_connector_digest: str | None = None,
 ) -> str:
     fields = {
         "version": 1, "request": request_digest, "principal": principal_id,
@@ -67,6 +74,8 @@ def _fingerprint(
         if target.repair is None:
             profile.pop("repair")
         fields["observer_digest"] = digest_json(profile)
+    if effect_connector_digest is not None:
+        fields["effect_connector_digest"] = effect_connector_digest
     return digest_json(fields)
 
 
@@ -118,10 +127,28 @@ def _detect_repeated_denials(conn, principal: Principal, action_id: str, agent_i
 
 
 class ActionService:
-    def __init__(self, db, policy: PolicyProvider | None = None, *, observers: dict | None = None):
+    def __init__(
+        self, db, policy: PolicyProvider | None = None, *, observers: dict | None = None,
+        effect_connectors: EffectCatalog | None = None,
+    ):
         self.db = db
         self.policy = policy or DeterministicPolicy()
         self.observers = observers or {}
+        self.effect_connectors = effect_connectors or {}
+
+    def effect_connector_inventory(self, principal: Principal) -> dict:
+        return {"items": [connector.capability() for (tenant, _), connector in sorted(self.effect_connectors.items())
+                          if tenant == principal.tenant_id and principal.role != "service_agent"]}
+
+    def _verified_connector(self, tenant: str, resource: str, arguments: dict) -> VerifiedEffectConnector:
+        target = resolve_connector(self.effect_connectors, tenant, resource)
+        if target is None:
+            raise HTTPException(404, "Verified connector or invoice resource is unavailable")
+        try:
+            target.validate(resource, arguments)
+        except ValueError:
+            raise HTTPException(422, "Verified connector arguments do not match the capability schema") from None
+        return target
 
     def _observer(self, tenant: str, operation: str, resource: str) -> Target | None:
         kind = OBSERVATION_OPERATIONS.get(operation)
@@ -135,6 +162,13 @@ class ActionService:
             raise HTTPException(404, "Policy version not found")
         with tracer.start_as_current_span("syndra.policy.evaluate") as span:
             decision = self.policy.evaluate(active_version, rules, agent, action).public()
+            if action.operation in EFFECT_OPERATIONS:
+                self._verified_connector(agent["tenant_id"], action.resource, action.arguments)
+                if decision["effect"] in ("ALLOW", "REQUIRE_ADDITIONAL_VERIFICATION"):
+                    decision.update(effect="DEFER", decision="DEFER",
+                                    reason="A verified write requires an explicit approval policy")
+                if decision["effect"] == "REQUIRE_APPROVAL":
+                    decision["require_verification"] = True
             span.set_attribute("syndra.policy.decision", decision["effect"])
             return agent, decision
 
@@ -170,7 +204,11 @@ class ActionService:
             action_id = uuid4().hex
             version = decision["policy_version"]
             target = self._observer(tenant, action.operation, action.resource)
-            fingerprint = _fingerprint(request_digest, principal.id, _agent_revision(conn, agent), version, target)
+            effect = resolve_connector(self.effect_connectors, tenant, action.resource) if action.operation in EFFECT_OPERATIONS else None
+            fingerprint = _fingerprint(
+                request_digest, principal.id, _agent_revision(conn, agent), version, target,
+                effect.profile_digest if effect is not None else None,
+            )
             state = ACTION_STATES[decision["effect"]]
             expires_at = datetime.now(timezone.utc) + timedelta(hours=1) if state == "PENDING_APPROVAL" else None
             row = conn.execute(
@@ -195,7 +233,11 @@ class ActionService:
         agent = agent_row(conn, row["agent_id"])
         version, _ = load_policy(conn)
         target = self._observer(row["tenant_id"], row["operation"], row["resource"])
-        fingerprint = _fingerprint(row["request_digest"], row["initiator_id"], _agent_revision(conn, agent), version, target)
+        effect = resolve_connector(self.effect_connectors, row["tenant_id"], row["resource"]) if row["operation"] in EFFECT_OPERATIONS else None
+        fingerprint = _fingerprint(
+            row["request_digest"], row["initiator_id"], _agent_revision(conn, agent), version, target,
+            effect.profile_digest if effect is not None else None,
+        )
         if not agent["enabled"] or fingerprint != row["fingerprint"]:
             raise HTTPException(409, "Agent or policy changed. Submit a new action for review")
         if row["approval_expires_at"] and row["approval_expires_at"] <= datetime.now(timezone.utc):
@@ -281,6 +323,16 @@ class ActionService:
                 "SELECT channel,available_at,processed_at FROM action_reconciliation_outbox WHERE action_id = %s",
                 (action_id,),
             ).fetchone()
+            if row["operation"] in EFFECT_OPERATIONS and result["reconciliation"] is not None:
+                result["effect"] = conn.execute(
+                    """
+                    SELECT e.connector_id,e.connector_revision,e.operation_id,e.deadline_at,o.verification_dispatched_at
+                    FROM verified_effect_intents e JOIN action_reconciliation_outbox o
+                      ON (e.tenant_id, e.action_id) = (o.tenant_id, o.action_id)
+                    WHERE e.tenant_id = %s AND e.action_id = %s
+                    """,
+                    (principal.tenant_id, action_id),
+                ).fetchone()
             if exact_review:
                 result["approvals"] = self._approvals(conn, action_id)
             return result
@@ -297,6 +349,18 @@ class ActionService:
                 principal.require("owner", "admin", "operator", "security_admin")
                 check_agent_scope(conn, principal, agent_row(conn, row["agent_id"]))
             if row["state"] not in ("READY", "PENDING_APPROVAL"):
+                if row["state"] == "DISPATCHED" and row["operation"] in EFFECT_OPERATIONS and conn.execute(
+                    """
+                    SELECT 1 FROM action_reconciliation_outbox WHERE action_id = %s AND channel = 'verified_effect'
+                    AND processed_at IS NULL AND verification_dispatched_at IS NULL
+                    """,
+                    (action_id,),
+                ).fetchone():
+                    return self._complete(
+                        conn, row, actor_id=principal.id, reported={"cancelled": True},
+                        outcome="CANCELLED_BEFORE_EFFECT",
+                        observation={"version": 2, "source": "dispatch.marker", "reason": "operator_cancelled"},
+                    )
                 raise HTTPException(409, "Only undispatched actions can be cancelled")
             updated = conn.execute(
                 """
@@ -314,6 +378,7 @@ class ActionService:
 
     def _dispatch(
         self, conn, principal: Principal, action_id: str, *, channel: str, workflow_job_id: str | None = None,
+        effect_connector: VerifiedEffectConnector | None = None,
     ) -> dict:
         tenant = principal.tenant_id
         organization = lock_organization(conn, tenant)
@@ -326,16 +391,19 @@ class ActionService:
             raise HTTPException(404, "Action not found")
         if row["operation"] == COUNTER_OPERATION:
             expected_channel = "counter"
+        elif row["operation"] in EFFECT_OPERATIONS:
+            expected_channel = EFFECT_CHANNEL
         elif row["operation"] in OBSERVATION_OPERATIONS:
             expected_channel = "observer"
         else:
             expected_channel = "mcp" if row["resource"].startswith("mcp:") else "external"
-        if channel != expected_channel:
+        if channel != expected_channel or (channel == EFFECT_CHANNEL and effect_connector is None):
             raise HTTPException(403, "Action is bound to a different enforcement channel")
-        if channel == "counter":
+        if channel in ("counter", EFFECT_CHANNEL):
+            bindings = "runtime_counter_actions" if channel == "counter" else "runtime_verified_effect_actions"
             active = conn.execute(
-                """
-                SELECT b.job_id FROM runtime_counter_actions b
+                f"""
+                SELECT b.job_id FROM {bindings} b
                 JOIN runtime_jobs j ON (j.tenant_id, j.id) = (b.tenant_id, b.job_id)
                 WHERE b.tenant_id = %s AND b.action_id = %s AND j.status IN ('queued', 'running')
                 """,
@@ -346,8 +414,10 @@ class ActionService:
         if row["state"] != "READY":
             raise HTTPException(409, "Action has no current dispatch permit")
         agent = self._recheck(conn, row)
-        if row["decision_details"]["require_verification"] and channel not in ("counter", "observer"):
+        if row["decision_details"]["require_verification"] and channel not in ("counter", "observer", EFFECT_CHANNEL):
             raise HTTPException(409, "This enforcement channel has no independent observer")
+        if channel == EFFECT_CHANNEL and row["decision"] != "REQUIRE_APPROVAL":
+            raise HTTPException(409, "A verified write requires an explicit approval policy")
         if self._next_stage(row["decision_details"]["approval_stages"], self._approvals(conn, action_id)) is not None:
             raise HTTPException(409, "The approval chain is no longer valid")
         reserve_dispatch_budget(conn, agent, row["operation"])
@@ -356,7 +426,8 @@ class ActionService:
             "UPDATE actions SET state = 'DISPATCHED', dispatched_at = clock_timestamp() WHERE id = %s RETURNING *",
             (action_id,),
         ).fetchone()
-        record_dispatch(conn, row, channel)
+        if channel != EFFECT_CHANNEL:
+            record_dispatch(conn, row, channel)
         append_event(conn, tenant, principal.id, "action.dispatch_permitted", action_id, {"channel": channel})
         return row
 
@@ -374,7 +445,8 @@ class ActionService:
             if principal is not None:
                 if row["initiator_id"] != principal.id or row["agent_id"] != principal.agent_id:
                     raise HTTPException(404, "Action not found")
-                if row["resource"].startswith("mcp:") or row["operation"] in {COUNTER_OPERATION, *OBSERVATION_OPERATIONS}:
+                if (row["resource"].startswith("mcp:") or row["operation"] in EFFECT_OPERATIONS
+                        or row["operation"] in {COUNTER_OPERATION, *OBSERVATION_OPERATIONS}):
                     raise HTTPException(403, "Only the enforcement service may complete this action")
             return self._complete(conn, row, actor_id=actor_id, reported=reported, outcome=outcome, observation=observation)
 
@@ -404,30 +476,43 @@ class ActionService:
             job = due_action(conn)
             if job is None:
                 return False
-            lock_organization(conn, tenant)
-            row = action_row(conn, job["action_id"])
-            if row["state"] != "DISPATCHED":
-                complete_dispatch(conn, row["id"])
-                return False
-            carrier = {"traceparent": job["traceparent"]} if job["traceparent"] else {}
-            with tracer.start_as_current_span("syndra.verification.reconcile", context=trace_context.extract(carrier)) as span:
-                span.set_attribute("syndra.verification.channel", job["channel"])
-                if job["channel"] == "counter":
-                    form = CounterInput.model_validate(row["arguments"])
-                    outcome, evidence = counter_evidence(conn, row["id"], row["resource"], form, applied=None)
-                else:
-                    outcome = "UNCERTAIN"
-                    evidence = {"version": 1, "source": "dispatch.timeout", "channel": job["channel"]}
-                span.set_attribute("syndra.verification.outcome", outcome)
-                self._complete(conn, row, actor_id="reconciliation-worker", reported={"recovered": True},
-                               outcome=outcome, observation=evidence)
-            return True
+            if job["channel"] != EFFECT_CHANNEL:
+                return self._reconcile_legacy(conn, tenant, job)
+            probe = claim_probe(conn, tenant, job["action_id"])
+        if probe is None:
+            return False
+        self._observe_prepared_effect(probe)
+        return True
+
+    def _reconcile_legacy(self, conn, tenant: str, job: dict) -> bool:
+        lock_organization(conn, tenant)
+        row = action_row(conn, job["action_id"])
+        if row["state"] != "DISPATCHED":
+            complete_dispatch(conn, row["id"])
+            return False
+        carrier = {"traceparent": job["traceparent"]} if job["traceparent"] else {}
+        with tracer.start_as_current_span("syndra.verification.reconcile", context=trace_context.extract(carrier)) as span:
+            span.set_attribute("syndra.verification.channel", job["channel"])
+            if job["channel"] == "counter":
+                form = CounterInput.model_validate(row["arguments"])
+                outcome, evidence = counter_evidence(conn, row["id"], row["resource"], form, applied=None)
+            else:
+                outcome = "UNCERTAIN"
+                evidence = {"version": 1, "source": "dispatch.timeout", "channel": job["channel"]}
+            span.set_attribute("syndra.verification.outcome", outcome)
+            self._complete(conn, row, actor_id="reconciliation-worker", reported={"recovered": True},
+                           outcome=outcome, observation=evidence)
+        return True
 
     def execute(self, principal: Principal, action_id: str) -> dict:
         action = self.get(principal, action_id)
         operation = action["operation"]
         if operation == COUNTER_OPERATION:
             return self._execute_counter(principal, action_id, action)
+        if operation in EFFECT_OPERATIONS:
+            with self.db.transaction(principal.tenant_id) as conn:
+                probe = self.prepare_verified_effect(conn, principal, action_id)
+            return self.execute_prepared_effect(probe, principal)
         if operation not in OBSERVATION_OPERATIONS:
             raise HTTPException(422, "Action does not target a supported platform adapter")
         target = self._observer(principal.tenant_id, operation, action["resource"])
@@ -447,6 +532,110 @@ class ActionService:
             reported={"adapter": target.kind}, outcome=outcome,
             observation={"version": 1, "observed_at": datetime.now(timezone.utc).isoformat(), **evidence},
         )
+
+    def prepare_verified_effect(
+        self, conn, principal: Principal, action_id: str, *, workflow_job_id: str | None = None,
+    ) -> EffectProbe:
+        """Persist approval and the irreversible boundary's identity alongside its outbox."""
+        row = action_row(conn, action_id)
+        _check_agent(principal, row["agent_id"])
+        if row["initiator_id"] != principal.id:
+            raise HTTPException(404, "Action not found")
+        if row["operation"] not in EFFECT_OPERATIONS:
+            raise HTTPException(409, "Action has no verified connector")
+        connector = self._verified_connector(principal.tenant_id, row["resource"], row["arguments"])
+        row = self._dispatch(conn, principal, action_id, channel=EFFECT_CHANNEL,
+                             workflow_job_id=workflow_job_id, effect_connector=connector)
+        return record_intent(conn, row, connector, workflow_job_id)
+
+    def _pinned_effect(self, probe: EffectProbe) -> VerifiedEffectConnector | None:
+        target = resolve_connector(self.effect_connectors, probe.tenant_id, probe.resource)
+        if target is None or target.profile_digest != probe.connector_digest:
+            return None
+        return target
+
+    def execute_prepared_effect(
+        self, probe: EffectProbe, principal: Principal, *, workflow_guard: Callable | None = None,
+    ) -> dict:
+        """Consume the single-use permit under live authority, then perform HTTP outside the transaction."""
+        with self.db.transaction(principal.tenant_id) as conn:
+            organization = lock_organization(conn, principal.tenant_id)
+            validate_current(conn, principal)
+            row = action_row(conn, probe.action_id)
+            _check_agent(principal, row["agent_id"])
+            if row["initiator_id"] != principal.id or principal.tenant_id != probe.tenant_id:
+                raise HTTPException(404, "Action not found")
+            if row["state"] == "COMPLETED":
+                return reviewable_action(row)
+            connector = self._pinned_effect(probe)
+            if (row["state"] != "DISPATCHED" or row["fingerprint"] != probe.approval_fingerprint or connector is None
+                    or (row["operation"], row["resource"], row["arguments"]) != (probe.operation, probe.resource, probe.arguments)):
+                raise HTTPException(409, "The verified write has no current dispatch permit")
+            if organization["action_lockdown"]:
+                raise HTTPException(423, "Organization action dispatch is locked down")
+            self._recheck(conn, row)
+            if self._next_stage(row["decision_details"]["approval_stages"], self._approvals(conn, row["id"])) is not None:
+                raise HTTPException(409, "The approval chain is no longer valid")
+            if probe.workflow_job_id is not None and (workflow_guard is None or not workflow_guard(conn)):
+                raise HTTPException(409, "The workflow no longer holds a current dispatch lease")
+            started = start_dispatch(conn, probe)
+            if started is None:
+                return reviewable_action(row)
+        with tracer.start_as_current_span("syndra.verification.effect.dispatch") as span:
+            span.set_attribute("syndra.verification.operation", probe.operation)
+            connector.dispatch(probe)
+        return self._observe_prepared_effect(replace(probe, verification_dispatched_at=started))
+
+    def _observe_prepared_effect(self, probe: EffectProbe) -> dict:
+        connector = self._pinned_effect(probe)
+        carrier = {"traceparent": probe.traceparent} if probe.traceparent else {}
+        with tracer.start_as_current_span("syndra.verification.effect.observe", context=trace_context.extract(carrier)) as span:
+            if probe.verification_dispatched_at is None:
+                observation = Observation("CANCELLED_BEFORE_EFFECT", {
+                    "source": "dispatch.marker", "reason": "dispatch_permit_expired_unused",
+                })
+            elif datetime.now(timezone.utc) >= probe.deadline_at:
+                observation = unknown_observation("verification_deadline_exceeded")
+            elif connector is None:
+                observation = unknown_observation("pinned_connector_unavailable")
+            else:
+                observation = connector.observe(probe)
+            span.set_attribute("syndra.verification.outcome", observation.outcome)
+            terminal = observation.outcome != "UNCERTAIN" or datetime.now(timezone.utc) >= probe.deadline_at
+            with self.db.transaction(probe.tenant_id) as conn:
+                lock_organization(conn, probe.tenant_id)
+                row = action_row(conn, probe.action_id)
+                if row["state"] != "DISPATCHED" or not release_probe(conn, probe, terminal=terminal) or not terminal:
+                    return reviewable_action(row)
+                return self._complete(
+                    conn, row, actor_id="verified-effect-observer",
+                    reported={"adapter": probe.operation},
+                    outcome=observation.outcome, observation={
+                        "version": 2, "connector": probe.connector_id, "connector_version": probe.connector_revision,
+                        "operation_id": probe.operation_id, "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "operator_review_required": observation.outcome in ("UNCERTAIN", "PARTIAL_SUCCESS"),
+                        **observation.evidence,
+                    },
+                )
+
+    def reconcile(self, principal: Principal, action_id: str) -> dict:
+        action = self.get(principal, action_id)
+        if action["operation"] not in EFFECT_OPERATIONS:
+            return self.reconcile_counter(principal, action_id)
+        if principal.role != "service_agent":
+            principal.require("owner", "admin", "operator", "security_admin")
+        if action["state"] == "COMPLETED":
+            return action
+        if action["state"] != "DISPATCHED":
+            raise HTTPException(409, "No dispatched verified action to reconcile")
+        with self.db.transaction(principal.tenant_id) as conn:
+            validate_current(conn, principal)
+            row = action_row(conn, action_id)
+            check_agent_scope(conn, principal, agent_row(conn, row["agent_id"]))
+            probe = claim_probe(conn, principal.tenant_id, action_id, immediate=True)
+        if probe is None:
+            raise HTTPException(409, "The action already has an active reconciliation lease")
+        return self._observe_prepared_effect(probe)
 
     def _execute_counter(self, principal: Principal, action_id: str, action: dict) -> dict:
         with self.db.transaction(principal.tenant_id) as conn:
