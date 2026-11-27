@@ -21,6 +21,12 @@ class DownstreamInterrupted(Exception):
     """The downstream peer disconnected or exceeded its write deadline."""
 
 
+async def watch_disconnect(receive: Receive, scope: anyio.CancelScope) -> None:
+    while (await receive())["type"] != "http.disconnect":
+        pass
+    scope.cancel()
+
+
 class ProgressRelay:
     """Match an isolated upstream token and re-emit only reviewed numeric progress."""
 

@@ -145,6 +145,7 @@ class Connector(_CatalogModel):
     allow_development_http: bool = False
     tools: tuple[Tool, ...] = Field(default=(), max_length=128)
     resources: tuple[Resource, ...] = Field(default=(), max_length=128)
+    allow_resource_subscriptions: bool = False
     prompts: tuple[Prompt, ...] = Field(default=(), max_length=128)
     timeout_seconds: float = Field(default=15, gt=0, le=120)
     max_response_bytes: int = Field(default=524288, ge=1024, le=4194304)
@@ -189,11 +190,16 @@ class Connector(_CatalogModel):
         ):
             if len(names) != len(set(names)):
                 raise ValueError("Duplicate entry in MCP connector catalog")
+        if self.allow_resource_subscriptions and not self.resources:
+            raise ValueError("MCP resource subscriptions require a reviewed resource")
         return self
 
     @property
     def fingerprint(self) -> str:
-        return hashlib.sha256(json_bytes(self.model_dump(mode="json"), sort_keys=True)).hexdigest()
+        profile = self.model_dump(mode="json")
+        if not self.allow_resource_subscriptions:
+            profile.pop("allow_resource_subscriptions")
+        return hashlib.sha256(json_bytes(profile, sort_keys=True)).hexdigest()
 
     def entries(self, method: str) -> tuple[Tool | Resource | Prompt, ...]:
         return getattr(self, _TYPE[method])

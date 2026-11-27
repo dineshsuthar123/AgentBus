@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -22,7 +22,8 @@ from starlette.requests import ClientDisconnect
 from ..telemetry import trace_context
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
 from .circuit import CircuitOpen, UpstreamAttempt, UpstreamCircuit
-from .stream import DownstreamInterrupted, ProgressRelay, ProgressResponse
+from .stream import DownstreamInterrupted, ProgressRelay, ProgressResponse, watch_disconnect
+from .subscriptions import METHOD as SUBSCRIPTION_METHOD, SubscriptionResponse, SubscriptionTarget, requested_resources
 from .upstream import UpstreamError, call_upstream, connector_transport
 from .wire import (
     ACCEPT_TYPES,
@@ -91,6 +92,10 @@ class GatewayAuthority(Protocol):
         self, tenant: str, action_id: str, reported: Mapping[str, Any], uncertain: bool
     ) -> None: ...
 
+    def subscription_access(
+        self, bearer: str, resource: str | None, identity: GatewayIdentity, target: SubscriptionTarget, opening: bool,
+    ) -> tuple[str, ...]: ...
+
 
 @dataclass
 class _Route:
@@ -98,16 +103,24 @@ class _Route:
     semaphore: anyio.Semaphore = field(init=False)
     fingerprint: str = field(init=False)
     transport: httpx.AsyncHTTPTransport | None = field(default=None, init=False)
+    subscription_slots: anyio.Semaphore = field(init=False)
+    subscription_transport: httpx.AsyncHTTPTransport | None = field(default=None, init=False)
     circuit: UpstreamCircuit = field(default_factory=UpstreamCircuit, init=False)
 
     def __post_init__(self) -> None:
         self.semaphore = anyio.Semaphore(self.connector.max_inflight)
+        self.subscription_slots = anyio.Semaphore(min(2, self.connector.max_inflight))
         self.fingerprint = self.connector.fingerprint
 
     def connection_pool(self) -> httpx.AsyncHTTPTransport:
         if self.transport is None:
             self.transport = connector_transport(self.connector.max_inflight)
         return self.transport
+
+    def subscription_pool(self) -> httpx.AsyncHTTPTransport:
+        if self.subscription_transport is None:
+            self.subscription_transport = connector_transport(min(2, self.connector.max_inflight))
+        return self.subscription_transport
 
 
 @dataclass(frozen=True)
@@ -193,12 +206,13 @@ async def _authority_call(method: Any, *args: Any) -> Any:
     try:
         return await anyio.to_thread.run_sync(method, *args)
     except HTTPException as error:
-        if error.status_code in (400, 401, 403, 404, 409, 422, 429):
+        if error.status_code in (400, 401, 403, 404, 409, 422, 423, 429):
             message = {
                 401: "Invalid or expired MCP credentials",
                 403: "MCP access denied",
                 404: "MCP resource not found",
                 409: "MCP operation conflicts with an existing action",
+                423: "MCP operation is restricted by active organizational controls",
                 429: "MCP quota exhausted",
             }.get(error.status_code, "MCP action violates the authority contract")
             raise GatewayError(error.status_code, 1005, message) from error
@@ -248,14 +262,6 @@ async def _catalog_result(
         if decision.get("effect", decision.get("decision")) in {"ALLOW", "REQUIRE_APPROVAL"}:
             entries.append(entry.catalog_entry())
     return {message.method.split("/")[0]: entries, "ttlMs": 0, "cacheScope": "private"}
-
-
-async def _watch_disconnect(request: Request, scope: anyio.CancelScope) -> None:
-    while True:
-        event = await request.receive()
-        if event["type"] == "http.disconnect":
-            scope.cancel()
-            return
 
 
 async def _forward(
@@ -322,7 +328,7 @@ async def _dispatch_to_upstream(
         response_error = None
         with anyio.CancelScope() as upstream_scope:
             async with anyio.create_task_group() as group:
-                group.start_soon(_watch_disconnect, request, upstream_scope)
+                group.start_soon(watch_disconnect, request.receive, upstream_scope)
                 try:
                     with tracer.start_as_current_span("syndra.mcp.upstream") as span:
                         span.set_attribute("rpc.method", message.method)
@@ -361,6 +367,52 @@ async def _dispatch_to_upstream(
             )
 
 
+async def _subscription_response(
+    authority: GatewayAuthority,
+    peer: _Peer,
+    route: _Route,
+    message: Message,
+    global_slots: anyio.Semaphore,
+    render_error: Callable[[GatewayError], Response],
+) -> SubscriptionResponse:
+    resources = requested_resources(message, route.connector)
+    try:
+        global_slots.acquire_nowait()
+    except anyio.WouldBlock as error:
+        raise GatewayError(429, 1004, "MCP subscription concurrency limit reached") from error
+    try:
+        route.subscription_slots.acquire_nowait()
+    except anyio.WouldBlock as error:
+        global_slots.release()
+        raise GatewayError(429, 1004, "MCP connector subscription concurrency limit reached") from error
+
+    def release() -> None:
+        route.subscription_slots.release()
+        global_slots.release()
+
+    async def check_access(uris: tuple[str, ...], *, opening: bool = False) -> tuple[str, ...]:
+        target = SubscriptionTarget(route.connector.name, route.fingerprint, uris)
+        permitted = await _authority_call(
+            authority.subscription_access, peer.bearer, peer.audience, peer.identity, target, opening,
+        )
+        if (
+            not isinstance(permitted, tuple) or any(not isinstance(uri, str) or uri not in uris for uri in permitted)
+            or len(set(permitted)) != len(permitted)
+        ):
+            raise GatewayError(503, 1005, "MCP authority returned an invalid subscription decision")
+        return permitted
+
+    try:
+        permitted = await check_access(resources, opening=True)
+        return SubscriptionResponse(
+            message.request_id, route.connector, route.subscription_pool(),
+            permitted, check_access, render_error, release,
+        )
+    except BaseException:
+        release()
+        raise
+
+
 def create_gateway_router(
     authority: GatewayAuthority,
     connectors: tuple[Connector, ...],
@@ -391,9 +443,13 @@ def create_gateway_router(
                 if reviewed.transport is not None:
                     await reviewed.transport.aclose()
                     reviewed.transport = None
+                if reviewed.subscription_transport is not None:
+                    await reviewed.subscription_transport.aclose()
+                    reviewed.subscription_transport = None
 
     router = APIRouter(lifespan=lifespan)
     global_slots = anyio.Semaphore(max_inflight)
+    subscription_slots = anyio.Semaphore(min(8, max_inflight))
 
     @router.get("/.well-known/oauth-protected-resource/v1/mcp/{connector_name}", include_in_schema=False)
     def resource_metadata(connector_name: str) -> JSONResponse:
@@ -492,6 +548,13 @@ def create_gateway_router(
                         "ttlMs": 0,
                         "cacheScope": "private",
                     }
+                    if route.connector.allow_resource_subscriptions:
+                        result["capabilities"]["resources"]["subscribe"] = True
+            elif message.method == SUBSCRIPTION_METHOD:
+                if not route.connector.allow_resource_subscriptions:
+                    raise GatewayError(404, -32601, "MCP method not found")
+                validate_parameter_headers(message, request.headers, {}, {})
+                return await _subscription_response(authority, peer, route, message, subscription_slots, render_error)
             elif message.method in _LIST_TO_ACCESS:
                 result = await _catalog_result(authority, peer, route, message)
             elif message.method in _LIST_TO_ACCESS.values():

@@ -1,12 +1,12 @@
 # Syndra Guard MCP gateway
 
-The gateway serves `POST /v1/mcp/{connector}` through the enterprise service. It selects the connector using the authenticated agent's organization and the route name. Each invocation goes through the same action creation, policy evaluation, approval chain, and one-time dispatch permit as other enterprise actions. Use `GET /v1/actions/{id}` to inspect a persisted operation.
+The gateway serves `POST /v1/mcp/{connector}` through the enterprise service. It selects the connector using the authenticated agent's organization and the route name. Tool calls, resource reads, and prompt retrieval go through the same action creation, policy evaluation, approval chain, and one-time dispatch permit as other enterprise actions. Use `GET /v1/actions/{id}` to inspect a persisted operation.
 
 ## Wire contract
 
 The gateway speaks MCP `2026-07-28` over Streamable HTTP. It implements `server/discover`, `ping`, reviewed catalog lists, `tools/call`, `resources/read`, and `prompts/get`. It validates the declared version, method and name against the request body and binds reviewed `Mcp-Param-*` fields to the corresponding arguments. Clients send the standard per-request metadata and both JSON and SSE in `Accept`. The gateway accepts bounded JSON or request-scoped SSE from the upstream and returns a validated JSON-RPC result. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
-The HTTP gateway advertises `2026-07-28`. The client-side stdio bridge also supports `2025-11-25` for reviewed tools, resources and prompts. Both paths enforce the gateway's configured catalog. Streaming subscriptions, extension negotiation, and multi-round-trip interactions remain outside the tested surface. [MCP versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+The HTTP gateway advertises `2026-07-28`. The client-side stdio bridge also supports `2025-11-25` for reviewed tools, resources and prompts. Both paths enforce the gateway's configured catalog. The HTTP gateway supports opt-in resource update subscriptions. Task extensions, list-change notifications, subscriptions over stdio, and multi-round-trip interactions remain unavailable. [MCP versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
 
 To launch the bridge, configure the local MCP client to execute `python -m agentbus.enterprise.gateway.stdio`. Set `SYNDRA_GATEWAY_URL` to the reviewed HTTP connector URI and `SYNDRA_GATEWAY_TOKEN` to its scoped agent credential in the process environment. The bridge negotiates with the client over standard streams and makes bounded requests to that fixed endpoint. The MCP client sends `com.syndra/idempotencyKey` in tool-call metadata for consequential operations. Use the normal approval workflow before retrying a pending action with the same key. [MCP stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
 
@@ -18,6 +18,16 @@ To request live progress for a reviewed tool, resource read, or prompt, supply a
 Calls without a progress token retain the JSON response. Before any stream event, authentication, quota, policy, and approval failures retain their HTTP error status. Once SSE starts, later errors are final JSON-RPC messages on that stream. The connector's response byte and wall-clock limits continue to apply. The gateway also bounds downstream writes and holds concurrency slots until the response closes.
 
 Closing the response stream cancels the in-flight HTTP exchange. If the gateway already dispatched the action and has no validated result, it records `UNCERTAIN` and prevents a second dispatch of the same action. Closing the connection alone provides no evidence of what changed upstream. [MCP cancellation specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation)
+
+### Resource update subscriptions
+
+Set `allow_resource_subscriptions` to `true` on a reviewed connector with at least one configured resource and a peer that supports MCP `2026-07-28` subscriptions. The gateway then advertises `resources.subscribe` in discovery. The existing action fingerprint remains stable when the option is off. Enabling it changes the reviewed connector fingerprint. [MCP subscriptions specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions)
+
+Register both `subscriptions/listen` and `resources/read` on the workload. Both operations require an explicit `ALLOW` for the same `mcp:<connector>:<uri>`, with the same project and environment restrictions. The gateway forwards only exact reviewed URIs that pass both current rules. A request can select up to 16 URIs. The acknowledgment lists the intersection of the gateway's permitted URIs and the peer's acknowledged URIs. Catalog change and extension filters are omitted from the acknowledgment. A read requiring approval or additional verification is ineligible for notifications.
+
+An upstream subscription attempt consumes the connector's distributed request quota and the applicable dispatch and plan budgets. The durable admission audit event stores the policy version, number of allowed URIs and a digest of the allowed scope. The gateway checks the original workload credential, tenant, agent, policy and lockdown before acknowledging the permitted resources and before forwarding each update. The notification carries only the reviewed URI and the downstream subscription ID. Fetch actual resource contents with a separate governed `resources/read`.
+
+Subscribe through the official Python SDK's `Client.listen(resource_subscriptions=[...])` on a modern Streamable HTTP connection. The server allows up to eight simultaneous streams per API process and two per connector within its configured concurrency bound. Subscriptions have a separate upstream pool, a 60-second lifetime, ten-second SSE keepalives and a two-second downstream write limit. The configured upstream response byte limit and a 256-event limit apply. The client can close the stream or re-listen after a cutoff or peer interruption. Re-fetch state on reconnect to cover updates that occurred while disconnected. [Official MCP Python SDK subscription interface](https://github.com/modelcontextprotocol/python-sdk/blob/main/src/mcp/client/subscriptions.py)
 
 ## Connector inventory
 
@@ -87,12 +97,12 @@ python -m pytest tests/enterprise/test_gateway.py -q
 With disposable PostgreSQL administrator and service-role DSNs in `SYNDRA_ENTERPRISE_TEST_ADMIN_DSN` and `SYNDRA_ENTERPRISE_TEST_DSN`, run:
 
 ```powershell
-python -m pytest tests/enterprise/test_gateway.py tests/enterprise/test_gateway_scaling.py -q
+python -m pytest tests/enterprise/test_gateway.py tests/enterprise/test_gateway_scaling.py tests/enterprise/test_gateway_subscriptions.py -q
 ```
 
 The quota test sends concurrent tool requests across two real API replicas. It checks upstream dispatch counts, restart continuity, separate tenant and connector buckets, database role isolation, and window rollover. The transport tests cover bounded local admission, cooldown recovery and typed approval and quota errors in the Python and TypeScript SDKs.
 
-Install `mcp==2.3.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.3.0/)
+Install `mcp==2.3.0` to run the optional independent network interoperability cases against the official client and server in both JSON and SSE modes. The subscription case runs both SDK peers over TCP through the normal control plane with PostgreSQL. It checks resource and approval filtering, live policy changes, revoked credentials, lockdown, inactive entitlements, tenant isolation, and slot availability for short reads. SEP-2663 Tasks remains unavailable in the qualified SDK and gateway. [Official MCP Python SDK v2 artifact](https://pypi.org/project/mcp/2.3.0/) · [MCP Python SDK v2 changes](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/whats-new.md) · [MCP Tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)
 
 
 ### Measure local gateway load
