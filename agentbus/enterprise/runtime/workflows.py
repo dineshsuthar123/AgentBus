@@ -11,13 +11,15 @@ from psycopg.types.json import Jsonb
 from ..actions import ActionService
 from ..audit import append_event, lock_organization
 from ..auth import Principal, require_principal, validate_current
+from ..effects import EFFECT_OPERATIONS
 from ..models import Identifier
 from ..telemetry import trace_context
 from .api import runtime_store, translate_error
 from .models import canonical_bytes, digest
 from .store import RuntimeErrorResponse, RuntimeStore
 from .workflow_models import (
-    COUNTER_HANDLER, DefinitionPage, DefinitionRevision, DefinitionWrite, Launch, Run, RunDetail,
+    ACTION_HANDLERS, ACTION_RESERVATIONS, COUNTER_HANDLER,
+    DefinitionPage, DefinitionRevision, DefinitionWrite, Launch, Run, RunDetail,
     RunPage, Vote, WorkerPage, WORKFLOW_START_ROLES,
 )
 from .workflow_state import cancel_pending, prerequisite_results, settle_workflow
@@ -98,13 +100,15 @@ def _steps(conn, run_id: str) -> list[dict]:
         SELECT j.id, j.workflow_step, j.kind, j.worker_pool, j.status, j.attempt, j.fence,
             j.workflow_approval_role AS approval_role, j.workflow_approval_hash,
             j.input_hash, j.result, j.error_code,
-            CASE WHEN b.action_id IS NOT NULL
-                THEN jsonb_build_object('action_id', b.action_id, 'fingerprint', b.fingerprint)
+            CASE WHEN COALESCE(b.action_id, e.action_id) IS NOT NULL
+                THEN jsonb_build_object('action_id', COALESCE(b.action_id, e.action_id),
+                                        'fingerprint', COALESCE(b.fingerprint, e.fingerprint))
             END AS action_binding,
             (SELECT count(*) FROM runtime_workflow_dependencies d
              WHERE d.tenant_id = j.tenant_id AND d.job_id = j.id) AS dependency_count
         FROM runtime_jobs j LEFT JOIN runtime_counter_actions b
             ON (b.tenant_id, b.job_id) = (j.tenant_id, j.id)
+        LEFT JOIN runtime_verified_effect_actions e ON (e.tenant_id, e.job_id) = (j.tenant_id, j.id)
         WHERE j.workflow_run_id = %s ORDER BY j.workflow_step
         """,
         (run_id,),
@@ -169,7 +173,8 @@ def get_definition_revision(definition_id: Identifier, revision: Revision, actor
 
 
 def validate_action_bindings(conn, actor: Principal, steps: list[dict], bindings: dict[str, dict]) -> None:
-    if set(bindings) != {step["id"] for step in steps if step["kind"] == COUNTER_HANDLER}:
+    bound_kinds = {step["id"]: step["kind"] for step in steps if step["kind"] in ACTION_HANDLERS}
+    if set(bindings) != bound_kinds.keys():
         raise HTTPException(422, "WORKFLOW_ACTION_BINDINGS_MISMATCH")
     if not bindings:
         return
@@ -177,7 +182,7 @@ def validate_action_bindings(conn, actor: Principal, steps: list[dict], bindings
     unique = {item["action_id"] for item in bindings.values()}
     if len(unique) != len(bindings):
         raise HTTPException(422, "WORKFLOW_ACTION_BINDINGS_MUST_BE_DISTINCT")
-    for item in bindings.values():
+    for step_id, item in bindings.items():
         action = conn.execute(
             "SELECT * FROM actions WHERE id = %s AND agent_id = %s AND initiator_id = %s",
             (item["action_id"], actor.agent_id, actor.id),
@@ -186,9 +191,17 @@ def validate_action_bindings(conn, actor: Principal, steps: list[dict], bindings
             raise HTTPException(404, "WORKFLOW_ACTION_NOT_FOUND")
         if action["fingerprint"] != item["fingerprint"] or action["state"] != "READY":
             raise HTTPException(409, "WORKFLOW_ACTION_NOT_READY")
-        ActionService.counter_form(action)
+        if bound_kinds[step_id] == COUNTER_HANDLER:
+            ActionService.counter_form(action)
+        elif action["operation"] not in EFFECT_OPERATIONS:
+            raise HTTPException(422, "WORKFLOW_ACTION_CONNECTOR_UNAVAILABLE")
     if conn.execute(
-        "SELECT 1 FROM runtime_counter_actions WHERE action_id = ANY(%s) LIMIT 1", (list(unique),)
+        """
+        SELECT 1 FROM runtime_counter_actions WHERE action_id = ANY(%s)
+        UNION ALL
+        SELECT 1 FROM runtime_verified_effect_actions WHERE action_id = ANY(%s)
+        LIMIT 1
+        """, (list(unique), list(unique)),
     ).fetchone():
         raise HTTPException(409, "WORKFLOW_ACTION_ALREADY_BOUND")
 
@@ -265,16 +278,19 @@ def launch_workflow(form: Launch, actor: Actor, runtime: Runtime):
                     for step in steps for parent in step["depends_on"]
                 ],
             )
-            if bindings:
+            for kind, table in ACTION_RESERVATIONS.items():
+                selected = [step["id"] for step in steps if step["kind"] == kind]
+                if not selected:
+                    continue
                 cursor.executemany(
-                    """
-                    INSERT INTO runtime_counter_actions
+                    f"""
+                    INSERT INTO {table}
                         (tenant_id, job_id, action_id, fingerprint, credential_id, issuer, subject, identity_expires_at)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
-                    [(tenant_id, job_ids[step_id], binding["action_id"], binding["fingerprint"],
+                    [(tenant_id, job_ids[step_id], bindings[step_id]["action_id"], bindings[step_id]["fingerprint"],
                       actor.credential_id, actor.issuer, actor.subject, actor.expires_at)
-                     for step_id, binding in bindings.items()],
+                     for step_id in selected],
                 )
         append_event(conn, tenant_id, actor.id, "runtime.workflow.queued", run_id,
                      {"definition_id": form.definition_id, "revision": form.revision,

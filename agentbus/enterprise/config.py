@@ -27,6 +27,8 @@ class Settings:
     browser_token_url: str | None = None
     browser_keycloak_idp_hint: str | None = None
     a2a_public_endpoint: str | None = None
+    effect_connectors: str | None = None
+    model_providers: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -46,6 +48,8 @@ class Settings:
             browser_token_url=os.getenv("SYNDRA_ENTERPRISE_BROWSER_TOKEN_URL"),
             browser_keycloak_idp_hint=os.getenv("SYNDRA_ENTERPRISE_BROWSER_KEYCLOAK_IDP_HINT"),
             a2a_public_endpoint=os.getenv("SYNDRA_ENTERPRISE_A2A_PUBLIC_ENDPOINT"),
+            effect_connectors=os.getenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS"),
+            model_providers=os.getenv("SYNDRA_ENTERPRISE_MODEL_PROVIDERS"),
         )
 
     def oauth(self) -> OAuthVerifier | None:

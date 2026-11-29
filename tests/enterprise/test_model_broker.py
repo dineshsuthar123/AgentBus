@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
 
 import pytest
@@ -18,7 +19,7 @@ from test_control_plane import (
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from agentbus.enterprise.model_broker import create_model_broker_router, load_model_providers
+from agentbus.enterprise.model_broker import load_model_providers
 from agentbus.enterprise.model_broker.providers import PROVIDER_PATHS
 
 MODELS = "/v1/models"
@@ -84,9 +85,7 @@ def binding(tenant: str, origin: str, model_id: str = "demo", provider: str = "o
 
 
 def settings_app(settings: Settings, path):
-    application = create_app(settings)
-    application.include_router(create_model_broker_router(load_model_providers(str(path), preview=True)))
-    return application
+    return create_app(replace(settings, model_providers=str(path)))
 
 
 def configure(owner, *, model="demo", tokens=1_000, nano=10_000):

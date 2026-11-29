@@ -24,6 +24,8 @@ from .auth import (
 )
 from .config import Settings
 from .db import Database
+from .effects import load_effect_connectors
+from .model_broker import create_model_broker_router, load_model_providers
 from .enforcement import create_enforcement_router
 from .evidence import load_audit_page
 from .observations import load_observers
@@ -127,7 +129,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     db = Database(settings.dsn)
     auth = Authentication(db, preview=settings.preview, oauth=settings.oauth())
-    actions = ActionService(db, observers=load_observers(settings.observers, preview=settings.preview))
+    actions = ActionService(
+        db, observers=load_observers(settings.observers, preview=settings.preview),
+        effect_connectors=load_effect_connectors(settings.effect_connectors, preview=settings.preview),
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -485,7 +490,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/v1/actions/{action_id}/reconcile")
     def reconcile(action_id: Identifier, actor: Actor):
-        return actions.reconcile_counter(actor, action_id)
+        return actions.reconcile(actor, action_id)
 
     @app.get("/v1/actions/{action_id}/receipt")
     def receipt(action_id: Identifier, actor: Actor):
@@ -595,8 +600,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_operations_router())
     app.include_router(create_enforcement_router())
     app.include_router(create_billing_router())
+    app.include_router(create_model_broker_router(load_model_providers(settings.model_providers, preview=settings.preview)))
     app.include_router(create_scope_router())
     app.include_router(create_retention_router())
+
+    @app.get("/v1/effect-connectors")
+    def effect_connector_inventory(actor: Actor):
+        actor.require("owner", "admin", "security_admin", "operator", "auditor")
+        return actions.effect_connector_inventory(actor)
+
     from .siem_delivery import create_siem_router, load_siem_collectors
     app.include_router(create_siem_router(load_siem_collectors(settings.preview)))
     from .workload_credentials import create_workload_credential_router

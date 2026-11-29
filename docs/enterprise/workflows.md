@@ -25,3 +25,12 @@ Use the `action.counter.execute.v1` step to run a conditional PostgreSQL counter
 An active binding reserves the action for its workflow step. The worker checks the original credential, action policy, current approvals, dispatch quotas, lockdown and lease together under the organization lock. The transaction writes the conditional update, recovery outbox and workflow effect marker together. A separate read verifies the result. After a worker crash, recovery reads the action marker and history before unblocking dependent steps. References to a completed action remain available in workflow evidence. A cancellation before dispatch releases the ordinary action permit and preserves the workflow binding record.
 
 [Workflow API and authorization](../../agentbus/enterprise/runtime/workflows.py) · [Worker tests](../../tests/enterprise/test_workflows.py) · [SIEM delivery](siem-delivery.md)
+## Connector-backed workflow steps
+
+Use `action.connector.execute.v1` to run a previously submitted and approved verified action. Bind its action ID and fingerprint in the SDK or the workflow launch form. The action's approval chain and any workflow step approval are checked at intent creation and again before the single-use dispatch marker is consumed.
+
+Run a worker in the `verified-effects` pool with the same `SYNDRA_ENTERPRISE_EFFECT_CONNECTORS` catalog as the API and the reconciliation workers. Enable connector workflow submissions after upgrading all workers that share the tenant queue. Workers from earlier revisions do not understand this handler's recovery contract.
+
+The worker commits the workflow boundary and connector intent together. After a worker exit, the outbox checks the independent target history. Confirmed success advances the graph. An unused permit can be cancelled, and ambiguous or partial outcomes require observation and remain explicitly unresolved. [Verified connector contract](verified-connectors.md)
+
+Set `SYNDRA_ENTERPRISE_WORKER_WAKE=1` to use a dedicated PostgreSQL listener alongside periodic claim scans. The shared notification carries no tenant or job data, and only commits can signal it. PostgreSQL job rows remain the authority after reconnects and worker exits. Direct PostgreSQL connections or session pooling support the listener. [PostgreSQL notification delivery](https://www.postgresql.org/docs/17/sql-notify.html)

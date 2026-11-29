@@ -425,63 +425,61 @@
         "title": "Attempt",
         "type": "object"
       },
-      "BudgetInput": {
-        "additionalProperties": false,
+      "BudgetLimitsView": {
         "properties": {
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "environment": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Environment"
-          },
-          "monthly_limit": {
-            "exclusiveMinimum": 0.0,
-            "maximum": 10000000.0,
-            "title": "Monthly Limit",
+          "monthly_nano_usd": {
+            "title": "Monthly Nano Usd",
             "type": "integer"
           },
-          "operation": {
-            "anyOf": [
-              {
-                "maxLength": 160,
-                "minLength": 1,
-                "pattern": "^[a-zA-Z0-9_.:/-]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Operation"
+          "monthly_tokens": {
+            "title": "Monthly Tokens",
+            "type": "integer"
           },
-          "project": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project"
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
-          "monthly_limit"
+          "revision",
+          "monthly_tokens",
+          "monthly_nano_usd"
         ],
-        "title": "BudgetInput",
+        "title": "BudgetLimitsView",
+        "type": "object"
+      },
+      "BudgetUsageView": {
+        "properties": {
+          "held_nano_usd": {
+            "title": "Held Nano Usd",
+            "type": "integer"
+          },
+          "held_tokens": {
+            "title": "Held Tokens",
+            "type": "integer"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "used_nano_usd": {
+            "title": "Used Nano Usd",
+            "type": "integer"
+          },
+          "used_tokens": {
+            "title": "Used Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "held_tokens",
+          "held_nano_usd",
+          "used_tokens",
+          "used_nano_usd"
+        ],
+        "title": "BudgetUsageView",
         "type": "object"
       },
       "Capabilities": {
@@ -510,6 +508,56 @@
           "supported_workflows"
         ],
         "title": "Capabilities",
+        "type": "object"
+      },
+      "CatalogModelView": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderOutcomeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelPolicyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "enum": [
+              "openai_compatible",
+              "azure_openai",
+              "ollama"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "provider",
+          "policy",
+          "enabled",
+          "last_outcome"
+        ],
+        "title": "CatalogModelView",
         "type": "object"
       },
       "Change": {
@@ -738,6 +786,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "action.connector.execute.v1": "#/components/schemas/VerifiedEffectStep",
                   "action.counter.execute.v1": "#/components/schemas/CounterStep",
                   "digest.verify.v1": "#/components/schemas/DigestStep",
                   "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep"
@@ -753,6 +802,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/CounterStep"
+                },
+                {
+                  "$ref": "#/components/schemas/VerifiedEffectStep"
                 }
               ]
             },
@@ -874,6 +926,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "action.connector.execute.v1": "#/components/schemas/VerifiedEffectStep",
                   "action.counter.execute.v1": "#/components/schemas/CounterStep",
                   "digest.verify.v1": "#/components/schemas/DigestStep",
                   "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep"
@@ -889,6 +942,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/CounterStep"
+                },
+                {
+                  "$ref": "#/components/schemas/VerifiedEffectStep"
                 }
               ]
             },
@@ -2094,6 +2150,647 @@
         "title": "MembershipInput",
         "type": "object"
       },
+      "ModelBudgetView": {
+        "properties": {
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetLimitsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetUsageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "budget",
+          "usage"
+        ],
+        "title": "ModelBudgetView",
+        "type": "object"
+      },
+      "ModelCatalogView": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogModelView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ModelCatalogView",
+        "type": "object"
+      },
+      "ModelDispatchView": {
+        "properties": {
+          "actual_nano_usd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Nano Usd"
+          },
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "cancel_requested": {
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dispatch_deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Deadline"
+          },
+          "dispatch_policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Policy Version"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "evidence_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Digest"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_token_ceiling": {
+            "title": "Input Token Ceiling",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "outcome_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Code"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "output_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Digest"
+          },
+          "output_token_ceiling": {
+            "title": "Output Token Ceiling",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "price_revision": {
+            "title": "Price Revision",
+            "type": "integer"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "openai_compatible",
+              "azure_openai",
+              "ollama"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Status"
+          },
+          "reserved_nano_usd": {
+            "title": "Reserved Nano Usd",
+            "type": "integer"
+          },
+          "reserved_tokens": {
+            "title": "Reserved Tokens",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "reserved",
+              "dispatched",
+              "uncertain",
+              "settled",
+              "cancelled",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "usage_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "provider_reported",
+                  "operator_attested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Source"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "project",
+          "environment",
+          "model_id",
+          "provider",
+          "price_revision",
+          "month",
+          "input_token_ceiling",
+          "output_token_ceiling",
+          "reserved_tokens",
+          "reserved_nano_usd",
+          "state",
+          "cancel_requested",
+          "expires_at",
+          "dispatch_deadline",
+          "dispatch_policy_version",
+          "input_tokens",
+          "output_tokens",
+          "actual_nano_usd",
+          "usage_source",
+          "output_digest",
+          "provider_status",
+          "outcome_code",
+          "evidence_digest",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ModelDispatchView",
+        "type": "object"
+      },
+      "ModelPolicyInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "maximum": 4.611686018427388e+18,
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "input_nano_usd": {
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Input Nano Usd",
+            "type": "integer"
+          },
+          "max_input_tokens": {
+            "maximum": 65536.0,
+            "minimum": 64.0,
+            "title": "Max Input Tokens",
+            "type": "integer"
+          },
+          "max_output_tokens": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "output_nano_usd": {
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Output Nano Usd",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "max_input_tokens",
+          "max_output_tokens",
+          "input_nano_usd",
+          "output_nano_usd"
+        ],
+        "title": "ModelPolicyInput",
+        "type": "object"
+      },
+      "ModelPolicyView": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "input_nano_usd": {
+            "title": "Input Nano Usd",
+            "type": "integer"
+          },
+          "max_input_tokens": {
+            "title": "Max Input Tokens",
+            "type": "integer"
+          },
+          "max_output_tokens": {
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "output_nano_usd": {
+            "title": "Output Nano Usd",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model_id",
+          "revision",
+          "enabled",
+          "max_input_tokens",
+          "max_output_tokens",
+          "input_nano_usd",
+          "output_nano_usd",
+          "created_at"
+        ],
+        "title": "ModelPolicyView",
+        "type": "object"
+      },
+      "ModelRequestView": {
+        "properties": {
+          "actual_nano_usd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Nano Usd"
+          },
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "cancel_requested": {
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dispatch_deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Deadline"
+          },
+          "dispatch_policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Policy Version"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "evidence_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Digest"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input_token_ceiling": {
+            "title": "Input Token Ceiling",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "outcome_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Code"
+          },
+          "output_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Digest"
+          },
+          "output_token_ceiling": {
+            "title": "Output Token Ceiling",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "price_revision": {
+            "title": "Price Revision",
+            "type": "integer"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "openai_compatible",
+              "azure_openai",
+              "ollama"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Status"
+          },
+          "reserved_nano_usd": {
+            "title": "Reserved Nano Usd",
+            "type": "integer"
+          },
+          "reserved_tokens": {
+            "title": "Reserved Tokens",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "reserved",
+              "dispatched",
+              "uncertain",
+              "settled",
+              "cancelled",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "usage_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "provider_reported",
+                  "operator_attested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Source"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "project",
+          "environment",
+          "model_id",
+          "provider",
+          "price_revision",
+          "month",
+          "input_token_ceiling",
+          "output_token_ceiling",
+          "reserved_tokens",
+          "reserved_nano_usd",
+          "state",
+          "cancel_requested",
+          "expires_at",
+          "dispatch_deadline",
+          "dispatch_policy_version",
+          "input_tokens",
+          "output_tokens",
+          "actual_nano_usd",
+          "usage_source",
+          "output_digest",
+          "provider_status",
+          "outcome_code",
+          "evidence_digest",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ModelRequestView",
+        "type": "object"
+      },
+      "ModelRequestsView": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelRequestView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ModelRequestsView",
+        "type": "object"
+      },
       "MonthlyUsage": {
         "properties": {
           "closed": {
@@ -2197,6 +2894,128 @@
           "action"
         ],
         "title": "PolicySimulation",
+        "type": "object"
+      },
+      "PromptInput": {
+        "additionalProperties": false,
+        "properties": {
+          "prompt": {
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptInput",
+        "type": "object"
+      },
+      "ProviderOutcomeView": {
+        "properties": {
+          "outcome_code": {
+            "title": "Outcome Code",
+            "type": "string"
+          },
+          "provider_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Status"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome_code",
+          "provider_status",
+          "updated_at"
+        ],
+        "title": "ProviderOutcomeView",
+        "type": "object"
+      },
+      "ReconcileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_reference": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._:/-]+$",
+            "title": "Evidence Reference",
+            "type": "string"
+          },
+          "input_tokens": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "accepted",
+              "not_accepted"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "output_tokens": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcome",
+          "input_tokens",
+          "output_tokens",
+          "evidence_reference"
+        ],
+        "title": "ReconcileInput",
+        "type": "object"
+      },
+      "ReserveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "max_output_tokens": {
+            "maximum": 16384.0,
+            "minimum": 1.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "model_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "model_id",
+          "idempotency_key",
+          "max_output_tokens"
+        ],
+        "title": "ReserveInput",
         "type": "object"
       },
       "RetentionPolicy": {
@@ -3310,6 +4129,78 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VerifiedEffectStep": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "admin",
+                  "security_admin",
+                  "policy_admin",
+                  "operator",
+                  "approver"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Role"
+          },
+          "depends_on": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 31,
+            "title": "Depends On",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "action.connector.execute.v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_attempts": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/Input"
+          },
+          "pool": {
+            "const": "verified-effects",
+            "default": "verified-effects",
+            "title": "Pool",
+            "type": "string"
+          },
+          "priority": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "title": "Priority",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "VerifiedEffectStep",
+        "type": "object"
+      },
       "Vote": {
         "additionalProperties": false,
         "properties": {
@@ -3460,6 +4351,95 @@
           "status"
         ],
         "title": "WorkloadCredentialMetadata",
+        "type": "object"
+      },
+      "agentbus__enterprise__enforcement__BudgetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "monthly_limit": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000.0,
+            "title": "Monthly Limit",
+            "type": "integer"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9_.:/-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          }
+        },
+        "required": [
+          "monthly_limit"
+        ],
+        "title": "BudgetInput",
+        "type": "object"
+      },
+      "agentbus__enterprise__model_broker__models__BudgetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "maximum": 4.611686018427388e+18,
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "monthly_nano_usd": {
+            "maximum": 9000000000000000.0,
+            "minimum": 0.0,
+            "title": "Monthly Nano Usd",
+            "type": "integer"
+          },
+          "monthly_tokens": {
+            "maximum": 1000000000000.0,
+            "minimum": 1.0,
+            "title": "Monthly Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "monthly_tokens",
+          "monthly_nano_usd"
+        ],
+        "title": "BudgetInput",
         "type": "object"
       },
       "agentbus__enterprise__models__CredentialInput": {
@@ -7029,7 +8009,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BudgetInput"
+                "$ref": "#/components/schemas/agentbus__enterprise__enforcement__BudgetInput"
               }
             }
           },
@@ -7064,6 +8044,27 @@
         "tags": [
           "Enforcement controls"
         ]
+      }
+    },
+    "/v1/effect-connectors": {
+      "get": {
+        "operationId": "effect_connector_inventory_v1_effect_connectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Effect Connector Inventory"
       }
     },
     "/v1/gateway/connectors": {
@@ -7561,6 +8562,502 @@
         "summary": "Assign Scopes",
         "tags": [
           "Project access"
+        ]
+      }
+    },
+    "/v1/models/budget": {
+      "get": {
+        "operationId": "model_budget_v1_models_budget_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelBudgetView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Model Budget",
+        "tags": [
+          "Model governance"
+        ]
+      },
+      "put": {
+        "operationId": "update_model_budget_v1_models_budget_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/agentbus__enterprise__model_broker__models__BudgetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelBudgetView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Model Budget",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/catalog": {
+      "get": {
+        "operationId": "model_catalog_v1_models_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalogView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Model Catalog",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/policies/{model_id}": {
+      "put": {
+        "operationId": "publish_model_policy_v1_models_policies__model_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPolicyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPolicyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish Model Policy",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/requests": {
+      "get": {
+        "operationId": "list_model_requests_v1_models_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "reserved",
+                    "dispatched",
+                    "uncertain",
+                    "settled",
+                    "cancelled",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 250,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRequestsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Model Requests",
+        "tags": [
+          "Model governance"
+        ]
+      },
+      "post": {
+        "operationId": "reserve_model_request_v1_models_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reserve Model Request",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/requests/{request_id}": {
+      "get": {
+        "operationId": "inspect_model_request_v1_models_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inspect Model Request",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/requests/{request_id}/cancel": {
+      "post": {
+        "operationId": "cancel_model_request_v1_models_requests__request_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Model Request",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/requests/{request_id}/dispatch": {
+      "post": {
+        "operationId": "dispatch_model_request_v1_models_requests__request_id__dispatch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDispatchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dispatch Model Request",
+        "tags": [
+          "Model governance"
+        ]
+      }
+    },
+    "/v1/models/requests/{request_id}/reconcile": {
+      "post": {
+        "operationId": "reconcile_model_request_v1_models_requests__request_id__reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRequestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reconcile Model Request",
+        "tags": [
+          "Model governance"
         ]
       }
     },

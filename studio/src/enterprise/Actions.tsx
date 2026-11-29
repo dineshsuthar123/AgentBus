@@ -6,7 +6,9 @@ import { field, searchIncludes, useDetail, useMutation, useRecords } from "./hoo
 
 type ActionDetailRecord = Action & {
   reconciliation?: { channel: string; available_at: string; processed_at: string | null } | null;
+  effect?: { connector_id: string; connector_revision: string; operation_id: string; deadline_at: string } | null;
 };
+const reconcileRoles = ["owner", "admin", "operator", "security_admin", "service_agent"];
 
 type Mode = "actions" | "approvals" | "verification" | "gateway";
 const emptyStates: Record<Mode, string> = {
@@ -16,13 +18,16 @@ const emptyStates: Record<Mode, string> = {
   gateway: "No governed MCP action records.",
 };
 
-export function ActionsView({ client, mode, initialAction }: { client: Client; mode: Mode; initialAction: string }) {
+export function ActionsView({ client, mode, initialAction, role = "" }: {
+  client: Client; mode: Mode; initialAction: string; role?: string;
+}) {
   const records = useRecords<Action>(client, "/v1/actions");
   const [selected, setSelected] = useState(initialAction);
   const [search, setSearch] = useState("");
   const page = records.data?.filter((action) => {
     if (mode === "approvals") return action.state === "PENDING_APPROVAL";
-    if (mode === "verification") return Boolean(action.verification_state);
+    if (mode === "verification") return Boolean(action.verification_state)
+      || (action.operation === "http.business.invoice.set_status" && action.state === "DISPATCHED");
     if (mode === "gateway") return action.resource.startsWith("mcp:");
     return true;
   }) ?? [];
@@ -49,18 +54,31 @@ export function ActionsView({ client, mode, initialAction }: { client: Client; m
       </section>
       <section className="ent-panel ent-detail">
         <h2>Action evidence</h2>
-        {selected ? <ActionDetail key={selected} client={client} selected={selected} observed={records.updated?.getTime() ?? 0} onChange={records.refresh} />
+        {selected ? <ActionDetail key={selected} client={client} selected={selected} observed={records.updated?.getTime() ?? 0}
+          onChange={records.refresh} canReconcile={reconcileRoles.includes(role)} />
           : <Empty>Select an operation to inspect its decision and outcome.</Empty>}
       </section>
     </div>
   </div>;
 }
 
-function ActionDetail({ client, selected, observed, onChange }: { client: Client; selected: string; observed: number; onChange: () => void }) {
+function ActionDetail({ client, selected, observed, onChange, canReconcile }: {
+  client: Client; selected: string; observed: number; onChange: () => void; canReconcile: boolean;
+}) {
   const [revision, setRevision] = useState(0);
   const detail = useDetail<ActionDetailRecord>(client, requestPath("actions", selected), observed + revision);
   const mutation = useMutation();
   const action = detail?.data;
+  const receipt = useDetail<{ sha256: string; receipt: unknown }>(
+    client, action?.effect && action.verification_state ? requestPath("actions", selected, "/receipt") : "", observed + revision,
+  );
+  function reconcile() {
+    void mutation.run(async () => {
+      await client.mutate(requestPath("actions", selected, "/reconcile"), "POST", undefined);
+      onChange();
+      setRevision((value) => value + 1);
+    }, "Observation requested.");
+  }
   function approve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
@@ -86,10 +104,23 @@ function ActionDetail({ client, selected, observed, onChange }: { client: Client
         <dt>Reconciliation</dt>
         <dd>{action.reconciliation.processed_at ? "Recorded" : "Pending"} ? {action.reconciliation.channel}</dd>
       </>}
+      {action.effect && <>
+        <dt>Connector</dt><dd>{action.effect.connector_id} · {action.effect.connector_revision}</dd>
+        <dt>External operation ID</dt><dd><code>{action.effect.operation_id}</code></dd>
+        <dt>Verification deadline</dt><dd>{dateLabel(action.effect.deadline_at)}</dd>
+      </>}
     </dl>
     <div className="ent-fingerprint"><Fingerprint size={18} /><span>Operation fingerprint<code>{action.fingerprint}</code></span></div>
     {action.arguments && <details open={action.state === "PENDING_APPROVAL"}><summary>Exact operation inputs</summary><JsonBlock label="Arguments" value={action.arguments} /></details>}
     {action.approvals && <details><summary>Approval history ({action.approvals.length})</summary><JsonBlock label="Approval records" value={action.approvals} /></details>}
+    {action.effect && action.state === "DISPATCHED" && canReconcile &&
+      <button type="button" disabled={mutation.pending} onClick={reconcile}>Check external outcome</button>}
+    {receipt?.error && <Feedback error={receipt.error} />}
+    {receipt?.data && <details>
+      <summary>Verification receipt</summary>
+      <p>SHA-256 <code>{receipt.data.sha256}</code></p>
+      <JsonBlock label="Verification receipt" value={receipt.data.receipt} />
+    </details>}
     {action.state === "PENDING_APPROVAL" && action.arguments && <form className="ent-form ent-approve" onSubmit={approve}>
       <label>Decision reason<textarea name="reason" maxLength={512} rows={2} /></label>
       <label className="ent-checkbox"><input type="checkbox" required /> I reviewed the exact operation and its fingerprint.</label>

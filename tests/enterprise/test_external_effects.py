@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import ExitStack
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -13,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 from fastapi import HTTPException
@@ -20,10 +22,12 @@ from fastapi import HTTPException
 from test_control_plane import (
     action, add_agent, add_member, client, create_app, network_app, psycopg, success, tenants,
 )
+from test_runtime import worker_process
 
 from agentbus.enterprise.actions import ActionService
 from agentbus.enterprise.audit import digest_json
 from agentbus.enterprise.effects import INVOICE_OPERATION, claim_probe, load_effect_connectors
+from agentbus.enterprise.runtime.models import digest
 
 
 @pytest.fixture
@@ -171,8 +175,7 @@ def accounts(tenants, business_api, tmp_path):
     tenant = alpha["tenant_id"]
     catalog = tmp_path / "effects.json"
     catalog.write_text(json.dumps([{"tenant": tenant, **business_api["entry"]}]), encoding="utf-8")
-    application = create_app(settings)
-    application.state.actions.effect_connectors = load_effect_connectors(str(catalog), preview=True)
+    application = create_app(replace(settings, effect_connectors=str(catalog)))
     with ExitStack() as stack:
         url = stack.enter_context(network_app(application))
         owner = stack.enter_context(client(url, alpha["credential"]["token"]))
@@ -390,3 +393,103 @@ def test_effect_catalog_requires_pinned_preview_boundary_and_distinct_credential
         path.write_text(json.dumps([invalid]), encoding="utf-8")
         with pytest.raises(ValueError, match="Invalid verified connector configuration"):
             load_effect_connectors(str(path), preview=True)
+
+
+@pytest.mark.parametrize(("boundary", "expected"), [
+    ("before-dispatch", "cancelled"), ("after-commit", "succeeded"),
+])
+def test_connector_workflow_recovers_without_replaying_effect(accounts, business_api, monkeypatch, boundary, expected):
+    document = {"reference": "invoice-workflow"}
+    definition = success(accounts.owner.put("/v1/runtime/workflow-definitions/invoice-review", json={
+        "expected_revision": 0, "name": "Verify an invoice status",
+        "steps": [
+            {"id": "write", "kind": "action.connector.execute.v1", "approval_role": "approver", "max_attempts": 1},
+            {"id": "review", "kind": "digest.verify.v1", "depends_on": ["write"], "max_attempts": 1,
+             "payload": {"document": document, "expected_sha256": digest(document)}},
+        ],
+    }), 201)
+    inventory = success(accounts.owner.get("/v1/effect-connectors"))
+    assert len(inventory["items"]) == 1
+    action = accounts.create("recovery", "workflow-write")
+    accounts.approve(action["id"])
+    run = success(accounts.workload.post("/v1/runtime/workflow-runs", json={
+        "definition_id": "invoice-review", "revision": definition["revision"], "idempotency_key": "invoice-workflow",
+        "attempt_budget": 2, "action_bindings": {
+            "write": {"action_id": action["id"], "fingerprint": action["fingerprint"]},
+        },
+    }), 202)
+    write = next(step for step in run["steps"] if step["workflow_step"] == "write")
+    path = f"/v1/runtime/workflow-runs/{run['id']}"
+    assert accounts.outsider.get(path).status_code == 404
+    assert accounts.workload.post(f"/v1/actions/{action['id']}/execute").status_code == 409
+    success(accounts.reviewer.post(path + "/steps/write/approval", json={
+        "fingerprint": write["approval_fingerprint"], "decision": "approve",
+    }))
+    program = """
+import os
+from agentbus.enterprise.actions import ActionService
+from agentbus.enterprise.db import Database
+from agentbus.enterprise.effects import BusinessHttpConnector, load_effect_connectors
+from agentbus.enterprise.runtime.store import RuntimeStore
+from agentbus.enterprise.runtime.worker import work_once
+
+class CrashAfterCommit(BusinessHttpConnector):
+    def dispatch(self, probe):
+        super().dispatch(probe)
+        os._exit(47)
+
+class CrashBeforeDispatch(ActionService):
+    def execute_prepared_effect(self, *args, **kwargs):
+        os._exit(46)
+
+db = Database(os.environ["SYNDRA_ENTERPRISE_DSN"])
+db.open()
+catalog = load_effect_connectors(os.environ["SYNDRA_ENTERPRISE_EFFECT_CONNECTORS"], preview=True)
+if os.environ["SYNDRA_TEST_WORKFLOW_BOUNDARY"] == "before-dispatch":
+    actions = CrashBeforeDispatch(db, effect_connectors=catalog)
+else:
+    connector, = catalog.values()
+    actions = ActionService(db, effect_connectors={
+        (connector.tenant, connector.name): CrashAfterCommit(**connector.model_dump()),
+    })
+assert work_once(RuntimeStore(db), os.environ["SYNDRA_TEST_WORKFLOW_TENANT"], "interrupted-effect-worker",
+                 10, pool="verified-effects", actions=actions)
+raise AssertionError("Expected interruption")
+"""
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS", str(accounts.catalog))
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_PREVIEW", "1")
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_WORKER_WAKE", "1")
+    result = subprocess.run([sys.executable, "-c", program], env={
+        **os.environ, "SYNDRA_ENTERPRISE_DSN": accounts.settings.dsn,
+        "SYNDRA_TEST_WORKFLOW_TENANT": accounts.tenant, "SYNDRA_TEST_WORKFLOW_BOUNDARY": boundary,
+    }, timeout=15)
+    assert result.returncode == (46 if boundary == "before-dispatch" else 47)
+    action_path = f"/v1/actions/{action['id']}"
+    assert success(accounts.owner.get(action_path))["state"] == "DISPATCHED"
+    _expire(accounts, action["id"])
+    with psycopg.connect(os.environ["SYNDRA_ENTERPRISE_TEST_ADMIN_DSN"]) as connection:
+        connection.execute(
+            """
+            UPDATE syndra_enterprise.runtime_jobs SET lease_expires_at = clock_timestamp() - interval '1 second'
+            WHERE (tenant_id, id) = (%s, %s)
+            """, (accounts.tenant, write["id"]),
+        )
+    monkeypatch.delenv(business_api["entry"]["writer_credential_env"])
+    with worker_process(accounts.settings.dsn, accounts.tenant, pool="verified-effects"), worker_process(
+        accounts.settings.dsn, accounts.tenant,
+    ):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            current = success(accounts.owner.get(path))
+            if current["status"] != "running":
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("The replacement workers did not settle the connector workflow")
+    assert current["status"] == expected
+    persisted = success(accounts.owner.get(action_path))
+    assert persisted["verification_state"] == (
+        "CANCELLED_BEFORE_EFFECT" if boundary == "before-dispatch" else "VERIFIED_SUCCESS"
+    )
+    assert business_api["calls"]["recovery"] == (0 if boundary == "before-dispatch" else 1)
+    assert success(accounts.owner.get(action_path + "/receipt"))["sha256"]

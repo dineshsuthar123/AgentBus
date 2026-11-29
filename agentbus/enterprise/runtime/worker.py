@@ -11,16 +11,19 @@ import time
 import uuid
 
 import psycopg
+from fastapi import HTTPException
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 
 from ..actions import ActionService
 from ..auth import IDENTIFIER_PATTERN
 from ..db import Database, TENANT_PATTERN
+from ..effects import load_effect_connectors
 from ..telemetry import configure_telemetry, measure_phase, record_queue_age, trace_context
 from .models import digest
+from .notifications import workflow_notifications
 from .store import RuntimeStore
-from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS
+from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS, VERIFIED_EFFECT_HANDLER
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("syndra.enterprise.runtime")
@@ -28,9 +31,13 @@ tracer = trace.get_tracer("syndra.enterprise.runtime")
 
 def work_once(
     runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = DEFAULT_POOL,
+    actions: ActionService | None = None,
 ) -> bool:
+    supported_kinds = (*DIGEST_HANDLERS, COUNTER_HANDLER)
+    if pool == "verified-effects" and actions is not None and actions.effect_connectors:
+        supported_kinds = (*supported_kinds, VERIFIED_EFFECT_HANDLER)
     with measure_phase("workflow.claim"):
-        claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool)
+        claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool, supported_kinds=supported_kinds)
     if claim is None:
         return False
     carrier = {"traceparent": claim.traceparent} if claim.traceparent else {}
@@ -44,13 +51,26 @@ def work_once(
             span.set_attribute("syndra.runtime.workflow.id", claim.workflow_run_id)
             span.set_attribute("syndra.runtime.workflow.step", claim.workflow_step)
         if claim.kind == COUNTER_HANDLER:
-            actions = ActionService(runtime.db)
+            actions = actions or ActionService(runtime.db)
             dispatched = runtime.apply_counter_job(claim, actions)
             if dispatched is not None:
                 action_id, resource, form, applied = dispatched
                 action = actions._observe_counter(tenant_id, action_id, resource, form, applied=applied)
                 result, error, known = runtime.counter_result(action)
                 runtime.finish(claim, result, error_code=error, observed=known)
+            return True
+        if claim.kind == VERIFIED_EFFECT_HANDLER and actions is not None:
+            prepared = runtime.prepare_verified_job(claim, actions)
+            if prepared is not None:
+                probe, principal = prepared
+                try:
+                    actions.execute_prepared_effect(
+                        probe, principal, workflow_guard=lambda conn: runtime.permits_verified_dispatch(conn, claim),
+                    )
+                except HTTPException:
+                    # The outbox independently decides whether a dispatch marker was consumed.
+                    pass
+                runtime.finish_verified_job(claim)
             return True
         if claim.kind not in DIGEST_HANDLERS:
             runtime.finish(claim, error_code="UNSUPPORTED_WORKFLOW")
@@ -88,14 +108,19 @@ def main() -> int:
         return 2
     db = Database(dsn, max_size=2)
     runtime = RuntimeStore(db)
-    actions = ActionService(db)
+    actions = ActionService(db, effect_connectors=load_effect_connectors(
+        os.getenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS"),
+        preview=os.getenv("SYNDRA_ENTERPRISE_PREVIEW") == "1",
+    ))
     configure_telemetry(service_name="syndra-enterprise-worker")
     worker_id = f"worker-{uuid.uuid4().hex}"
     next_registration = dict.fromkeys(tenants, 0.0)
     stop = threading.Event()
+    wake = threading.Event()
 
     def request_stop(*_) -> None:
         stop.set()
+        wake.set()
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
@@ -103,25 +128,29 @@ def main() -> int:
         db.open()
         db.check()
         logger.info("Worker ready in pool %s for %d configured tenants.", pool, len(tenants))
-        while not stop.is_set():
-            processed = False
-            for tenant_id in tenants:
-                if stop.is_set():
-                    break
-                try:
-                    now = time.monotonic()
-                    if now >= next_registration[tenant_id]:
-                        runtime.register_worker(tenant_id, worker_id, pool)
-                        next_registration[tenant_id] = now + 10
-                    processed = actions.reconcile_due(tenant_id) or processed
-                    processed = work_once(runtime, tenant_id, worker_id, lease_seconds=30, pool=pool) or processed
-                except psycopg.Error as exc:
-                    # DSNs, connection details, and payload fragments are kept out of worker logs.
-                    logger.warning("Worker database operation unavailable (%s).", type(exc).__name__)
-                    stop.wait(2)
-                    break
-            if not processed:
-                stop.wait(0.5)
+        with workflow_notifications(dsn, wake, enabled=os.getenv("SYNDRA_ENTERPRISE_WORKER_WAKE") == "1"):
+            while not stop.is_set():
+                processed = False
+                for tenant_id in tenants:
+                    if stop.is_set():
+                        break
+                    try:
+                        now = time.monotonic()
+                        if now >= next_registration[tenant_id]:
+                            runtime.register_worker(tenant_id, worker_id, pool)
+                            next_registration[tenant_id] = now + 10
+                        processed = actions.reconcile_due(tenant_id) or processed
+                        processed = work_once(
+                            runtime, tenant_id, worker_id, lease_seconds=30, pool=pool, actions=actions,
+                        ) or processed
+                    except psycopg.Error as exc:
+                        # DSNs, connection details, and payload fragments are kept out of worker logs.
+                        logger.warning("Worker database operation unavailable (%s).", type(exc).__name__)
+                        stop.wait(2)
+                        break
+                if not processed:
+                    wake.wait(0.5)
+                    wake.clear()
     finally:
         db.close()
     logger.info("Worker stopped.")

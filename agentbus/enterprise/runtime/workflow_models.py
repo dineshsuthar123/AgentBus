@@ -12,6 +12,12 @@ from .models import DigestPayload, canonical_bytes
 DEFAULT_POOL = "default"
 DIGEST_HANDLERS = ("digest.verify.v1", "digest.verify_dependencies.v1")
 COUNTER_HANDLER = "action.counter.execute.v1"
+VERIFIED_EFFECT_HANDLER = "action.connector.execute.v1"
+ACTION_HANDLERS = (COUNTER_HANDLER, VERIFIED_EFFECT_HANDLER)
+ACTION_RESERVATIONS = {
+    COUNTER_HANDLER: "runtime_counter_actions",
+    VERIFIED_EFFECT_HANDLER: "runtime_verified_effect_actions",
+}
 WORKFLOW_START_ROLES = ("owner", "admin", "operator", "developer", "service_agent")
 Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -44,9 +50,17 @@ class CounterStep(Step):
     payload: Input = Field(default_factory=Input)
 
 
+class VerifiedEffectStep(Step):
+    kind: Literal["action.connector.execute.v1"]
+    pool: Literal["verified-effects"] = "verified-effects"
+    payload: Input = Field(default_factory=Input)
+
+
 class Definition(Input):
     name: str = Field(min_length=1, max_length=120)
-    steps: list[Annotated[DigestStep | DependencyDigestStep | CounterStep, Field(discriminator="kind")]] = Field(
+    steps: list[Annotated[
+        DigestStep | DependencyDigestStep | CounterStep | VerifiedEffectStep, Field(discriminator="kind"),
+    ]] = Field(
         min_length=1, max_length=32
     )
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Activity, BookOpen, CheckCheck, Command, Fingerprint, Gauge, GitBranch, ListChecks, LockKeyhole, ScanLine, Settings, LogOut, Moon, Search, Server, ShieldCheck, Sun, Workflow } from "lucide-react";
+import { Activity, BookOpen, CheckCheck, Command, Cpu, Fingerprint, Gauge, GitBranch, ListChecks, LockKeyhole, ScanLine, Settings, LogOut, Moon, Search, Server, ShieldCheck, Sun, Workflow } from "lucide-react";
 import { createClient, resourceScopes, describeError, getBrowserBootstrap, type BrowserBootstrap, type BrowserCredentials, type Principal } from "./client";
 import { ActionsView } from "./Actions";
 import { AgentsView } from "./Agents";
@@ -7,6 +7,9 @@ import { PoliciesView } from "./Policies";
 import { RuntimeView } from "./Runtime";
 import { GatewayInventory, Investigations, Organization } from "./Security";
 import { AuditView, Overview } from "./views";
+import { VerifiedConnectors } from "./VerifiedConnectors";
+import { ModelGovernance } from "./ModelGovernance";
+import { canViewModelGovernance } from "./modelAccess";
 
 const destinations = [
   { id: "overview", name: "Command center", summary: "Tenant activity and control status", icon: Gauge },
@@ -14,6 +17,7 @@ const destinations = [
   { id: "policies", name: "Policy studio", summary: "Rules, versions and simulation", icon: ShieldCheck },
   { id: "gateway", name: "Gateway activity", summary: "Governed MCP requests", icon: Server },
   { id: "runtime", name: "Runtime", summary: "Workflows, workers, and job attempts", icon: Workflow },
+  { id: "models", name: "Model governance", summary: "Model access, spending limits, and usage", icon: Cpu },
   { id: "approvals", name: "Approvals", summary: "Exact operation review", icon: ListChecks },
   { id: "actions", name: "Actions", summary: "Policy decisions and dispatch records", icon: Activity },
   { id: "verification", name: "Verification", summary: "Observed action outcomes", icon: CheckCheck },
@@ -180,9 +184,9 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
   const client = useMemo(() => createClient(credentials, () => expire(credentials)), [credentials, expire]);
   const [requestedView, setView] = useState(currentView);
   const grants = resourceScopes(principal);
-  const allowed = grants.length
+  const allowed = (grants.length
     ? destinations.filter((item) => ["agents", "actions", "approvals", "verification"].includes(item.id))
-    : destinations;
+    : destinations).filter((item) => item.id !== "models" || canViewModelGovernance(principal));
   const view = allowed.some((item) => item.id === requestedView) ? requestedView : allowed[0].id;
   const [selectedAction, setSelectedAction] = useState("");
   const [query, setQuery] = useState("");
@@ -254,9 +258,13 @@ function Console({ session, expire, themeControl, notice, onDisconnect }: {
         {view === "agents" && <AgentsView client={client} principal={principal} />}
         {view === "policies" && <PoliciesView client={client} role={principal.role} />}
         {view === "runtime" && <RuntimeView client={client} principal={principal} />}
-        {view === "gateway" && <GatewayInventory client={client} />}
+        {view === "models" && <ModelGovernance client={client} principal={principal} />}
+        {view === "gateway" && <>
+          <GatewayInventory client={client} />
+          {["owner", "admin", "security_admin", "operator", "auditor"].includes(principal.role) && <VerifiedConnectors client={client} />}
+        </>}
         {(view === "actions" || view === "approvals" || view === "verification" || view === "gateway") && (
-          <ActionsView key={view} client={client} mode={view} initialAction={selectedAction} />
+          <ActionsView key={view} client={client} mode={view} initialAction={selectedAction} role={principal.role} />
         )}
         {view === "audit" && <AuditView client={client} role={principal.role} />}
         {view === "investigations" && <Investigations client={client} role={principal.role} openAction={(id) => navigate("actions", id)} />}

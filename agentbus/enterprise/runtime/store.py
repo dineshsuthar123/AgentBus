@@ -16,10 +16,11 @@ from ..actions import ActionService
 from ..audit import append_event, lock_organization
 from ..auth import Principal, validate_current
 from ..db import Database
+from ..effects import EffectProbe
 from ..models import CounterInput
 from ..telemetry import trace_context
 from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
-from .workflow_models import COUNTER_HANDLER, WORKFLOW_START_ROLES
+from .workflow_models import ACTION_RESERVATIONS, COUNTER_HANDLER, VERIFIED_EFFECT_HANDLER, WORKFLOW_START_ROLES
 from .workflow_state import cancel_pending, prerequisite_results, settle_workflow, stop_ineligible_workflows
 
 JOB_COLUMNS = """
@@ -240,7 +241,8 @@ class RuntimeStore:
             )
 
     def claim(
-        self, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = "default"
+        self, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = "default",
+        supported_kinds: tuple[str, ...] | None = None,
     ) -> Claim | None:
         if not 1 <= lease_seconds <= 300:
             raise ValueError("lease duration must be between 1 and 300 seconds")
@@ -260,6 +262,8 @@ class RuntimeStore:
             for row in expired:
                 if row["kind"] == COUNTER_HANDLER and row["effect_started"]:
                     self._recover_counter_job(conn, row)
+                elif row["kind"] == VERIFIED_EFFECT_HANDLER and row["effect_started"]:
+                    self._settle_verified_effect(conn, row)
                 else:
                     self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
             if not organization["enabled"]:
@@ -278,6 +282,7 @@ class RuntimeStore:
                     SELECT j.tenant_id, j.id FROM runtime_jobs j
                     WHERE j.tenant_id = %s AND j.worker_pool = %s AND j.status = 'queued'
                         AND (SELECT available FROM capacity)
+                        AND (%s::text[] IS NULL OR j.kind = ANY(%s))
                         AND j.available_at <= clock_timestamp()
                         AND (j.workflow_run_id IS NULL OR EXISTS (
                             SELECT 1 FROM runtime_workflow_runs r
@@ -313,7 +318,10 @@ class RuntimeStore:
                     j.workflow_run_id, j.workflow_step,
                     extract(epoch FROM (j.heartbeat_at - j.available_at))::double precision AS queue_age
                 """,
-                (tenant_id, tenant_id, tenant_id, pool, list(WORKFLOW_START_ROLES), worker_id, lease_seconds),
+                (tenant_id, tenant_id, tenant_id, pool,
+                 None if supported_kinds is None else list(supported_kinds),
+                 None if supported_kinds is None else list(supported_kinds),
+                 list(WORKFLOW_START_ROLES), worker_id, lease_seconds),
             ).fetchone()
             if row is None:
                 return None
@@ -382,12 +390,13 @@ class RuntimeStore:
         return bool(updated)
 
     @staticmethod
-    def _counter_action(conn, row):
+    def _bound_action(conn, row):
+        table = ACTION_RESERVATIONS[row["kind"]]
         return conn.execute(
-            """
+            f"""
             SELECT a.*, b.credential_id, b.issuer, b.subject, b.identity_expires_at,
                    b.fingerprint AS bound_fingerprint, r.deadline_at > clock_timestamp() AS in_time
-            FROM runtime_counter_actions b
+            FROM {table} b
             JOIN actions a ON (a.tenant_id, a.id) = (b.tenant_id, b.action_id)
             JOIN runtime_workflow_runs r ON (r.tenant_id, r.id) = (b.tenant_id, %s)
             WHERE b.tenant_id = %s AND b.job_id = %s
@@ -414,7 +423,7 @@ class RuntimeStore:
             if row["cancel_requested"] or not organization["enabled"]:
                 self._settle(conn, row, "cancelled", None)
                 return None
-            action = self._counter_action(conn, row)
+            action = self._bound_action(conn, row)
             if action is None or action["fingerprint"] != action["bound_fingerprint"]:
                 self._settle(conn, row, "failed", "WORKFLOW_ACTION_BINDING_INVALID")
                 return None
@@ -476,7 +485,7 @@ class RuntimeStore:
         )
 
     def _recover_counter_job(self, conn, row) -> None:
-        action = self._counter_action(conn, row)
+        action = self._bound_action(conn, row)
         if (action is None or action["fingerprint"] != action["bound_fingerprint"]
                 or action["state"] not in {"DISPATCHED", "COMPLETED"}):
             self._settle(conn, row, "failed", "WORKFLOW_ACTION_OUTCOME_UNCONFIRMED")
@@ -488,6 +497,94 @@ class RuntimeStore:
             )
             result, error, known = self.counter_result(observed_action)
             self._settle(conn, row, "failed" if error else "succeeded", error, result=result, observed=known)
+
+    @staticmethod
+    def _external_effect_allowed(conn, claim: Claim) -> bool:
+        return conn.execute(
+            f"""
+            SELECT NOT j.cancel_requested AND j.lease_expires_at > clock_timestamp()
+                AND r.status = 'running' AND NOT r.paused AND NOT r.cancel_requested
+                AND r.deadline_at > clock_timestamp()
+                AND ({LIVE_WORKFLOW_APPROVAL}) AS allowed
+            FROM runtime_jobs j JOIN runtime_workflow_runs r
+                ON (r.tenant_id, r.id) = (j.tenant_id, j.workflow_run_id)
+            WHERE (j.tenant_id, j.id) = (%s, %s)
+            """,
+            (claim.tenant_id, claim.job_id),
+        ).fetchone()["allowed"]
+
+    def prepare_verified_job(self, claim: Claim, actions: ActionService) -> tuple[EffectProbe, Principal] | None:
+        """Pin the action intent and workflow effect boundary in the same transaction."""
+        with self.db.transaction(claim.tenant_id) as conn:
+            organization = lock_organization(conn, claim.tenant_id)
+            if organization is None:
+                return None
+            stop_ineligible_workflows(conn, claim.tenant_id, claim.worker_id)
+            row = self._owned_job(conn, claim)
+            if row is None or row["kind"] != VERIFIED_EFFECT_HANDLER or row["effect_started"]:
+                return None
+            if not organization["enabled"] or not self._external_effect_allowed(conn, claim):
+                return None
+            action = self._bound_action(conn, row)
+            if action is None or action["fingerprint"] != action["bound_fingerprint"]:
+                self._settle(conn, row, "failed", "WORKFLOW_ACTION_BINDING_INVALID")
+                return None
+            principal = Principal(
+                claim.tenant_id, row["requester_id"], "service_agent", agent_id=action["agent_id"],
+                credential_id=action["credential_id"], issuer=action["issuer"], subject=action["subject"],
+                expires_at=action["identity_expires_at"],
+            )
+            try:
+                with conn.transaction():
+                    if not self._record_effect_started(conn, claim, row):
+                        raise RuntimeErrorResponse(409, "WORKER_LEASE_EXPIRED")
+                    probe = actions.prepare_verified_effect(conn, principal, action["id"], workflow_job_id=claim.job_id)
+                    if not self._external_effect_allowed(conn, claim):
+                        raise RuntimeErrorResponse(409, "WORKFLOW_EFFECT_AUTHORITY_CHANGED")
+            except RuntimeErrorResponse:
+                return None
+            except HTTPException:
+                self._settle(conn, row, "failed", "WORKFLOW_CONNECTOR_PERMIT_DENIED")
+                return None
+            return probe, principal
+
+    def permits_verified_dispatch(self, conn, claim: Claim) -> bool:
+        row = self._owned_job(conn, claim)
+        return bool(row and row["kind"] == VERIFIED_EFFECT_HANDLER and row["effect_started"]
+                    and self._external_effect_allowed(conn, claim))
+
+    def _settle_verified_effect(self, conn, row) -> bool:
+        action = self._bound_action(conn, row)
+        if action is None or action["fingerprint"] != action["bound_fingerprint"]:
+            self._settle(conn, row, "failed", "WORKFLOW_ACTION_OUTCOME_UNCONFIRMED")
+            return True
+        if action["state"] == "DISPATCHED":
+            # The outbox owns observation. Never requeue or revive the expired
+            # execution lease while it is waiting for independent evidence.
+            return False
+        outcome = action["verification_state"]
+        if action["state"] == "CANCELLED" or outcome == "CANCELLED_BEFORE_EFFECT":
+            self._settle(conn, row, "cancelled", None, observed=True)
+            return True
+        if action["state"] != "COMPLETED":
+            self._settle(conn, row, "failed", "WORKFLOW_ACTION_OUTCOME_UNCONFIRMED")
+            return True
+        result, error, known = self.counter_result(action)
+        self._settle(conn, row, "failed" if error else "succeeded", error, result=result, observed=known)
+        return True
+
+    def finish_verified_job(self, claim: Claim) -> bool:
+        with self.db.transaction(claim.tenant_id) as conn:
+            if lock_organization(conn, claim.tenant_id) is None:
+                return False
+            row = self._owned_job(conn, claim)
+            if row is None or row["kind"] != VERIFIED_EFFECT_HANDLER or not row["effect_started"]:
+                return False
+            if not conn.execute(
+                "SELECT %s > clock_timestamp() AS valid", (row["lease_expires_at"],),
+            ).fetchone()["valid"]:
+                return False
+            return self._settle_verified_effect(conn, row)
 
     def finish(
         self, claim: Claim, result: dict[str, Any] | None = None, *,
