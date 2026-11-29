@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from .audit import append_event, lock_organization, verify_events
-from .audit_witness import AnchorReceipt, AuditSequence, WitnessKeys, load_witness_keys, verify_receipt
+from .audit_witness import AnchorReceipt, AuditSequence, WitnessKeys, WitnessRegistry, load_witness_registry, verify_receipt
 from .auth import Principal, require_principal, validate_current
 from .models import Identifier, Input
 
@@ -104,7 +104,11 @@ def _anchor(conn, tenant: str, sequence: int, witness: str) -> dict | None:
 
 
 def create_retention_router(witness_keys: WitnessKeys | None = None) -> APIRouter:
-    keys = load_witness_keys(os.getenv("SYNDRA_ENTERPRISE_WITNESS_KEYS_FILE")) if witness_keys is None else witness_keys
+    registry = (
+        load_witness_registry(os.getenv("SYNDRA_ENTERPRISE_WITNESS_KEYS_FILE"))
+        if witness_keys is None else WitnessRegistry.from_keys(witness_keys)
+    )
+    keys = registry.verification_keys
     router = APIRouter(prefix="/v1/audit", tags=["Audit retention and anchoring"])
 
     @router.get("/retention")
@@ -241,14 +245,17 @@ def create_retention_router(witness_keys: WitnessKeys | None = None) -> APIRoute
                 if existing["receipt"] == receipt:
                     return existing
                 raise HTTPException(409, "This witness checkpoint already has a different receipt")
+            registered_key = registry.registrations[(actor.tenant_id, form.witness_id)]
+            if registered_key.status != "active":
+                raise HTTPException(422, "Only the active witness key can register a new checkpoint")
             if _local_digest(conn, actor.tenant_id, form.sequence) != form.digest:
                 raise HTTPException(409, "Witness checkpoint does not match the local audit chain")
             previous = conn.execute(
                 """
-                SELECT sequence,digest FROM audit_anchors WHERE tenant_id = %s AND witness_id = %s
+                SELECT sequence,digest FROM audit_anchors WHERE tenant_id = %s AND witness_id = ANY(%s)
                 ORDER BY sequence DESC LIMIT 1
                 """,
-                (actor.tenant_id, form.witness_id),
+                (actor.tenant_id, [entry.witness_id for entry in registry.members(registered_key)]),
             ).fetchone()
             if previous and (previous["sequence"], previous["digest"]) != (form.previous_sequence, form.previous_digest):
                 raise HTTPException(409, "Witness checkpoint must extend the last registered receipt")

@@ -12,7 +12,7 @@ Run the witness on an operator-controlled host with separate access to its Ed255
 ]
 ```
 
-Set `SYNDRA_ENTERPRISE_WITNESS_KEYS_FILE` to the registry path on the API host. With Compose, set `SYNDRA_ENTERPRISE_WITNESS_KEYS_SOURCE` to the absolute registry path and add `deploy/compose/audit-retention.override.yaml`. The registry is loaded when the API starts. Give a rotated key a new witness identity and retain the earlier public key for receipt verification.
+Set `SYNDRA_ENTERPRISE_WITNESS_KEYS_FILE` to the registry path on the API host. With Compose, set `SYNDRA_ENTERPRISE_WITNESS_KEYS_SOURCE` to the absolute registry path and add `deploy/compose/audit-retention.override.yaml`. The registry is loaded when the API starts. A registry entry without rotation metadata is an active key in its own witness stream.
 
 Request a checkpoint in Enterprise Studio's **Audit ledger** or with `GET /v1/audit/anchor-challenge`. Without an explicit sequence, the endpoint selects the end of the eligible prefix when one exists, otherwise the current audit head. The request carries the tenant, sequence, and digest. Transfer it to the independent witness and sign it there.
 
@@ -24,6 +24,47 @@ python -m agentbus.enterprise.audit_witness \
 ```
 
 The witness stores and signs each checkpoint in a single SQLite transaction. An exact retry returns the original receipt. A different digest at an existing sequence, a new checkpoint below its current head, and signing with a different key under an existing identity are rejected. Retain and independently back up the witness ledger. A signature proves that the witness recorded the stated checkpoint. The separate administration, private-key custody, and integrity of that witness remain operator responsibilities. [Ed25519 format and verification](https://www.rfc-editor.org/rfc/rfc8032.html)
+
+## Publish and verify over HTTPS
+
+Use `agentbus.enterprise.audit_witness_remote` to operate a witness in a separate process. The witness holds its Ed25519 private key and SQLite checkpoint ledger. The enterprise API continues to use the existing public-key registry and receipt intake. Deploy the witness certificates, registry, signing key and ledger under separate operator control.
+
+Configure different bearer credentials in `SYNDRA_AUDIT_WITNESS_APPEND_TOKEN` and `SYNDRA_AUDIT_WITNESS_READ_TOKEN`. Give the first to the publisher and the second to the independent verifier. The server requires both credentials. Each process is scoped to one configured organization and witness stream. Set the bind address explicitly when serving on an operator-controlled private network. The default bind address is loopback.
+
+```bash
+python -m agentbus.enterprise.audit_witness_remote serve \
+  --tenant preview-alpha --witness-id records-office \
+  --registry trusted-witnesses.json \
+  --ledger /var/lib/syndra-witness/ledger.sqlite3 \
+  --private-key /run/secrets/audit-witness.pem \
+  --certificate /run/secrets/witness-tls.pem --tls-key /run/secrets/witness-tls-key.pem
+```
+
+The publisher sends the existing audit challenge to the pinned HTTPS origin and verifies the returned v1 receipt before submitting it to `POST /v1/audit/anchors`. The client requires a matching IP subject alternative name on the TLS certificate. A private CA can be supplied with `--ca-file`. [TLS service identity](https://www.rfc-editor.org/rfc/rfc9525.html#section-6.4)
+
+```bash
+python -m agentbus.enterprise.audit_witness_remote publish \
+  --tenant preview-alpha --witness-id records-office \
+  --registry trusted-witnesses.json --origin https://127.0.0.1:9443 \
+  --ca-file witness-ca.pem < checkpoint.json > receipt.json
+```
+
+The verifier can run the same command with `head` to fetch the current independently signed receipt. Save verified receipts under separate control. Supply `--trusted-floor previous-receipt.json` on later `head` or `check` invocations to verify that the current head extends the saved checkpoint through up to 32 linked receipts. Use `check` with a local challenge from `GET /v1/audit/anchor-challenge?sequence=<witnessed-sequence>` on stdin to compare the local digest with the independent witness. A missing local sequence, a local sequence behind the external head, a digest conflict, or a broken witness link requires operator investigation. The comparison detects rollback or modification through the witnessed boundary.
+
+### Rotate and revoke a witness key
+
+Keep the original witness ID as the stable `stream_id` and give each replacement key a fresh `witness_id`. Register outstanding receipts before rotation. Mark the previous key `retired`, add the replacement as `active`, and update the operator-pinned registries. Restart the witness with the replacement private key against the existing ledger. Restart every enterprise replica with the updated public registry before depending on the updated trust policy.
+
+```json
+[
+  {"tenant_id": "preview-alpha", "witness_id": "records-office", "status": "retired", "public_key": "<old base64 public key>"},
+  {"tenant_id": "preview-alpha", "witness_id": "records-office-v2", "stream_id": "records-office", "status": "active", "public_key": "<new base64 public key>"}
+]
+```
+
+The first receipt under the replacement key links to the previous stream checkpoint. An exact retry of a registered retired-key receipt stays verifiable. A retired key cannot register a new receipt. Mark a compromised key `revoked` to exclude its signatures from receipt intake, independent verification, and authorization to delete a new database prefix. The witness ledger keeps key bindings and status transitions and refuses stale signing configurations. The v1 receipt continues to identify the signing key in `witness_id`.
+
+Local qualification covers authenticated TLS, software-held Ed25519 keys, separate process and storage, rotation, revocation, and detecting a restored witness ledger with a saved verifier checkpoint. Production hardware-backed key custody, immutable storage and recovery across separated administrator accounts require qualification on the target infrastructure.
 
 ## Operate retention
 
