@@ -19,7 +19,7 @@ from jsonschema import Draft202012Validator
 from opentelemetry import trace
 from starlette.requests import ClientDisconnect
 
-from ..telemetry import trace_context
+from ..telemetry import measure_phase, profile_enabled, trace_context
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
 from .circuit import CircuitOpen, UpstreamAttempt, UpstreamCircuit
 from .stream import DownstreamInterrupted, ProgressRelay, ProgressResponse, watch_disconnect
@@ -204,6 +204,9 @@ def _action_error(action: Mapping[str, Any], action_id: str) -> GatewayError:
 
 async def _authority_call(method: Any, *args: Any) -> Any:
     try:
+        if profile_enabled:
+            with measure_phase(f"gateway.{getattr(method, '__name__', 'authority')}"):
+                return await anyio.to_thread.run_sync(method, *args)
         return await anyio.to_thread.run_sync(method, *args)
     except HTTPException as error:
         if error.status_code in (400, 401, 403, 404, 409, 422, 423, 429):

@@ -101,6 +101,8 @@ def create_billing_router() -> APIRouter:
             return {
                 "subscription": account,
                 "test_invoices_enabled": request.app.state.settings.preview,
+                **({"stripe_sandbox_enabled": True}
+                   if actor.tenant_id in request.app.state.stripe_sandbox_tenants else {}),
                 "seats": {"active_humans": seats, "limit": seat_limit},
                 "usage": {"dispatches": meter["dispatched"] if meter else 0, "registered_agents": agents},
                 "limits": {"monthly_dispatches": dispatching, "registered_agents": registered},

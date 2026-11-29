@@ -14,6 +14,7 @@ from fastapi.security import HTTPBearer
 
 from .db import TENANT_PATTERN
 from .jwks import SigningKeys, check_token_lifetime, key_id
+from .telemetry import measure_phase
 
 ROLES = (
     "owner", "admin", "security_admin", "policy_admin", "developer",
@@ -117,6 +118,7 @@ class Authentication:
         self.preview = preview
         self.oauth = oauth
 
+    @measure_phase("identity.credential_validation")
     def identify(
         self, token: str, *, organization: str | None = None, audience: str | None = None,
     ) -> Principal:

@@ -36,6 +36,7 @@ from .models import (
 )
 from .policy import load_policy
 from .scopes import SCOPED_ROLES, check_agent_scope, create_scope_router, scope_actor, scope_filters
+from .stripe_sandbox import create_stripe_sandbox_router, load_stripe_sandbox_destinations
 from .telemetry import monitor_event_loop, profile_enabled, record_phase, trace_context
 from .registry import agent_public, create_agent, issue_agent_credential, revoke_agent_credential, update_agent
 
@@ -133,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db, observers=load_observers(settings.observers, preview=settings.preview),
         effect_connectors=load_effect_connectors(settings.effect_connectors, preview=settings.preview),
     )
+    stripe_sandbox = load_stripe_sandbox_destinations(settings.stripe_sandbox_destinations, preview=settings.preview)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -154,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.dependency_overrides[require_principal] = scope_actor
     app.state.actions = actions
     app.state.settings = settings
+    app.state.stripe_sandbox_tenants = frozenset(item.tenant for item in stripe_sandbox.values())
     app.add_middleware(RequestBoundary)
 
     @app.exception_handler(RequestValidationError)
@@ -600,6 +603,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_operations_router())
     app.include_router(create_enforcement_router())
     app.include_router(create_billing_router())
+    app.include_router(create_stripe_sandbox_router(stripe_sandbox))
     app.include_router(create_model_broker_router(load_model_providers(settings.model_providers, preview=settings.preview)))
     app.include_router(create_scope_router())
     app.include_router(create_retention_router())

@@ -2983,6 +2983,41 @@
         "title": "ReconcileInput",
         "type": "object"
       },
+      "RefundView": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "event_created_at": {
+            "title": "Event Created At",
+            "type": "integer"
+          },
+          "refund_id": {
+            "title": "Refund Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "requires_action",
+              "succeeded",
+              "failed",
+              "canceled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refund_id",
+          "amount_minor",
+          "status",
+          "event_created_at"
+        ],
+        "title": "RefundView",
+        "type": "object"
+      },
       "ReserveInput": {
         "additionalProperties": false,
         "properties": {
@@ -3436,6 +3471,105 @@
           "max_running"
         ],
         "title": "RuntimeSettings",
+        "type": "object"
+      },
+      "SandboxInvoiceView": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "const": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "invoice_month": {
+            "format": "date",
+            "title": "Invoice Month",
+            "type": "string"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next After"
+          },
+          "payment_intent_id": {
+            "title": "Payment Intent Id",
+            "type": "string"
+          },
+          "refunded_minor": {
+            "title": "Refunded Minor",
+            "type": "integer"
+          },
+          "refunds": {
+            "items": {
+              "$ref": "#/components/schemas/RefundView"
+            },
+            "title": "Refunds",
+            "type": "array"
+          },
+          "review_required": {
+            "title": "Review Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invoice_month",
+          "payment_intent_id",
+          "amount_minor",
+          "currency",
+          "refunded_minor",
+          "review_required",
+          "refunds",
+          "next_after"
+        ],
+        "title": "SandboxInvoiceView",
+        "type": "object"
+      },
+      "SandboxSubscriptionView": {
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "review_required": {
+            "title": "Review Required",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "bound",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subscription_id": {
+            "title": "Subscription Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subscription_id",
+          "ended_at",
+          "status",
+          "review_required"
+        ],
+        "title": "SandboxSubscriptionView",
         "type": "object"
       },
       "ScimName": {
@@ -4223,6 +4357,29 @@
           "decision"
         ],
         "title": "Vote",
+        "type": "object"
+      },
+      "WebhookReceipt": {
+        "properties": {
+          "disposition": {
+            "enum": [
+              "applied",
+              "ignored",
+              "review_required"
+            ],
+            "title": "Disposition",
+            "type": "string"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disposition",
+          "duplicate"
+        ],
+        "title": "WebhookReceipt",
         "type": "object"
       },
       "WorkerPage": {
@@ -7537,6 +7694,151 @@
         "summary": "Void Invoice",
         "tags": [
           "Entitlements"
+        ]
+      }
+    },
+    "/v1/billing/stripe-sandbox/invoices/{month}": {
+      "get": {
+        "operationId": "stripe_sandbox_invoice_v1_billing_stripe_sandbox_invoices__month__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Month",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^re_[A-Za-z0-9]{1,96}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxInvoiceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stripe Sandbox Invoice",
+        "tags": [
+          "Stripe sandbox"
+        ]
+      }
+    },
+    "/v1/billing/stripe-sandbox/subscription": {
+      "get": {
+        "operationId": "stripe_sandbox_subscription_v1_billing_stripe_sandbox_subscription_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxSubscriptionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stripe Sandbox Subscription",
+        "tags": [
+          "Stripe sandbox"
+        ]
+      }
+    },
+    "/v1/billing/stripe-sandbox/webhooks/{destination}": {
+      "post": {
+        "operationId": "stripe_sandbox_webhook_v1_billing_stripe_sandbox_webhooks__destination__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination",
+            "required": true,
+            "schema": {
+              "title": "Destination",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stripe Sandbox Webhook",
+        "tags": [
+          "Stripe sandbox"
         ]
       }
     },

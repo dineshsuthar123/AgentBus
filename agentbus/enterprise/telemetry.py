@@ -9,9 +9,16 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 trace_context = TraceContextTextMapPropagator()
 profile_enabled = os.getenv("SYNDRA_ENTERPRISE_PROFILE") == "1"
 _meter = metrics.get_meter("syndra.enterprise.profile")
-_phase_duration = _meter.create_histogram("syndra.enterprise.phase.duration", unit="s")
-_event_loop_delay = _meter.create_histogram("syndra.enterprise.event_loop.delay", unit="s")
-_queue_age = _meter.create_histogram("syndra.runtime.claim.queue_age", unit="s")
+_phase_buckets = (0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30)
+_phase_duration = _meter.create_histogram(
+    "syndra.enterprise.phase.duration", unit="s", explicit_bucket_boundaries_advisory=_phase_buckets,
+)
+_event_loop_delay = _meter.create_histogram(
+    "syndra.enterprise.event_loop.delay", unit="s", explicit_bucket_boundaries_advisory=_phase_buckets,
+)
+_queue_age = _meter.create_histogram(
+    "syndra.runtime.claim.queue_age", unit="s", explicit_bucket_boundaries_advisory=(*_phase_buckets, 60, 300, 3600),
+)
 
 
 def record_phase(phase: str, start: float, *, outcome: str = "ok") -> None:

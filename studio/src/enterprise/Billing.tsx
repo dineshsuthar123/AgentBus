@@ -9,6 +9,7 @@ interface Billing {
   usage: { dispatches: number; registered_agents: number };
   limits: { monthly_dispatches: number | null; registered_agents: number | null };
   test_invoices_enabled: boolean;
+  stripe_sandbox_enabled?: boolean;
 }
 
 interface MonthlyUsage {
@@ -71,7 +72,36 @@ export function Subscription({ client, canEdit }: { client: Client; canEdit: boo
       </dl>}
     </section>
     {account?.test_invoices_enabled && <TestInvoices client={client} canEdit={canEdit} usage={usage?.data} />}
+    {account?.stripe_sandbox_enabled && <SandboxBilling client={client} period={period} />}
   </>;
+}
+
+function SandboxBilling({ client, period }: { client: Client; period: string }) {
+  const [revision, setRevision] = useState(0);
+  const subscription = useDetail<{ status: string; ended_at: string | null; review_required: boolean }>(
+    client, "/v1/billing/stripe-sandbox/subscription", revision,
+  );
+  const invoice = useDetail<{ amount_minor: number; refunded_minor: number; currency: string; review_required: boolean }>(
+    client, period ? requestPath("billing/stripe-sandbox/invoices", period) : "", revision,
+  );
+  return <section className="ent-panel ent-view">
+    <h2>Stripe sandbox</h2>
+    <button type="button" onClick={() => setRevision((value) => value + 1)}>Refresh sandbox status</button>
+    {(!subscription || (period && !invoice)) && <p role="status">Loading sandbox status</p>}
+    <Feedback error={subscription?.error || invoice?.error} />
+    <dl className="ent-definitions">
+      {subscription?.data && <>
+        <dt>Subscription</dt><dd><Status value={subscription.data.status} /></dd>
+        {subscription.data.ended_at && <><dt>Ended</dt><dd>{dateLabel(subscription.data.ended_at)}</dd></>}
+      </>}
+      {invoice?.data && <>
+        <dt>Refunded for selected month</dt>
+        <dd>{formatAmount(invoice.data.refunded_minor, invoice.data.currency)} of {formatAmount(invoice.data.amount_minor, invoice.data.currency)}</dd>
+      </>}
+      {(invoice?.data?.review_required || subscription?.data?.review_required) &&
+        <><dt>Reconciliation</dt><dd>Some events require operator review.</dd></>}
+    </dl>
+  </section>;
 }
 
 function TestInvoices({ client, canEdit, usage }: { client: Client; canEdit: boolean; usage?: MonthlyUsage }) {

@@ -29,6 +29,7 @@ class Settings:
     a2a_public_endpoint: str | None = None
     effect_connectors: str | None = None
     model_providers: str | None = None
+    stripe_sandbox_destinations: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -50,6 +51,7 @@ class Settings:
             a2a_public_endpoint=os.getenv("SYNDRA_ENTERPRISE_A2A_PUBLIC_ENDPOINT"),
             effect_connectors=os.getenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS"),
             model_providers=os.getenv("SYNDRA_ENTERPRISE_MODEL_PROVIDERS"),
+            stripe_sandbox_destinations=os.getenv("SYNDRA_ENTERPRISE_STRIPE_SANDBOX_DESTINATIONS"),
         )
 
     def oauth(self) -> OAuthVerifier | None:

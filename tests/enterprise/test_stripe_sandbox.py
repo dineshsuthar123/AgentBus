@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from dataclasses import replace
 from datetime import date
 import hashlib
 import hmac
@@ -21,7 +22,7 @@ from psycopg.rows import dict_row
 from agentbus.enterprise.billing import configure_subscription
 from agentbus.enterprise.db import scoped_transaction
 from agentbus.enterprise.stripe_sandbox import (
-    create_stripe_sandbox_router, load_stripe_sandbox_destinations, verify_stripe_signature,
+    load_stripe_sandbox_destinations, verify_stripe_signature,
 )
 
 
@@ -88,11 +89,11 @@ def merchant(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def checkout(tenants, merchant):
+def checkout(tenants, merchant, tmp_path):
     (alpha, beta), settings = tenants
     secrets, catalog, _ = merchant
     alpha_id, beta_id = alpha["tenant_id"], beta["tenant_id"]
-    profiles = catalog(alpha_id, beta_id)
+    catalog(alpha_id, beta_id)
     month = date(2020, 1, 1)
     with psycopg.connect(os.environ["SYNDRA_ENTERPRISE_TEST_ADMIN_DSN"], autocommit=True, row_factory=dict_row) as admin:
         for tenant, destination, suffix in ((alpha_id, "alpha", "Alpha"), (beta_id, "beta", "Beta")):
@@ -122,8 +123,7 @@ def checkout(tenants, merchant):
         urls = []
         apis = []
         for _ in range(2):
-            api = create_app(settings)
-            api.include_router(create_stripe_sandbox_router(profiles))
+            api = create_app(replace(settings, stripe_sandbox_destinations=str(tmp_path / "stripe-sandbox.json")))
             urls.append(stack.enter_context(network_app(api)))
             apis.append(api)
         owner = stack.enter_context(client(urls[0], alpha["credential"]["token"]))
