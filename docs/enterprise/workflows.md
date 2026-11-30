@@ -29,7 +29,7 @@ An active binding reserves the action for its workflow step. The worker checks t
 
 Use `action.connector.execute.v1` to run a previously submitted and approved verified action. Bind its action ID and fingerprint in the SDK or the workflow launch form. The action's approval chain and any workflow step approval are checked at intent creation and again before the single-use dispatch marker is consumed.
 
-Run a worker in the `verified-effects` pool with the same `SYNDRA_ENTERPRISE_EFFECT_CONNECTORS` catalog as the API and the reconciliation workers. Enable connector workflow submissions after upgrading all workers that share the tenant queue. Workers from earlier revisions do not understand this handler's recovery contract.
+Run a worker in the `verified-effects` pool with the same `SYNDRA_ENTERPRISE_EFFECT_CONNECTORS` catalog as the API and the reconciliation workers. Enable connector workflow launches after upgrading all workers that share the tenant queue. Workers from earlier revisions do not understand this handler's recovery contract.
 
 The worker commits the workflow boundary and connector intent together. After a worker exit, the outbox checks the independent target history. Confirmed success advances the graph. An unused permit can be cancelled, and ambiguous or partial outcomes require observation and remain explicitly unresolved. [Verified connector contract](verified-connectors.md)
 

@@ -262,12 +262,17 @@ def run(with_benchmark: bool, with_browser: bool = False, with_restore: bool = F
 
 
 def main() -> None:
+    global COMPOSE
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benchmark", action="store_true")
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--restore", action="store_true")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--compose-override", type=Path, action="append", default=[],
+                        help="Apply the same Compose override files used to start the preview")
     args = parser.parse_args()
+    COMPOSE = (*COMPOSE, *(value for path in args.compose_override for value in ("-f", str(path.resolve()))))
     result = json.dumps(run(args.benchmark, args.browser, args.restore), indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.write_text(result, encoding="utf-8")

@@ -16,6 +16,12 @@ python -m scripts.enterprise_mixed_load --clients 100 --seconds 1800 --think-ms 
 python -m scripts.enterprise_mixed_load --clients 10 --seconds 3600 --think-ms 250 --interrupt-at 1800 --output load-10.json
 ```
 
+For the separate preview browser and backup check, start the preview with the MCP overlay and the override selecting the labelled API, worker, migration and Studio images. Pass that same override to the acceptance runner. Studio listens on port 17880 for this check.
+
+```powershell
+python -m scripts.enterprise_preview_acceptance --browser --restore --compose-override preview-images.yaml --output preview-acceptance.json
+```
+
 A journey performs a gateway read, security summary, policy evaluation, approved and independently verified counter write, or an observed worker result. The load driver uses closed-loop clients. It measures complete journeys, which can comprise several HTTP requests. Intentional ingress, gateway, workflow queue and policy limits are recorded separately from transport failures and HTTP errors. Latency percentiles apply to successful journeys. Container samples include CPU, memory, block I/O and process counts. PostgreSQL samples include sessions, lock waits, database size and audit sequence growth.
 
 An interruption stops the approved west MCP peer and starts the same peer again. The report records the first successful call after restart. A progress file records elapsed time and outcomes during a run. Only the final report has `complete: true`. Run this workload on a dedicated host if resource attribution and representative capacity are required.

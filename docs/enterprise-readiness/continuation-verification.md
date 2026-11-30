@@ -1,6 +1,6 @@
 # Syndra Enterprise continuation verification
 
-Application, Studio and contract source revision `02bedd7960c7e8506797aadbec2d4a0caff1df21` on `feature/syndra-enterprise-20261120`. The previous platform campaign remains available with its own source and image revisions. [Previous platform verification](platform-verification.md)
+Application, Studio and contract source revision `02bedd7960c7e8506797aadbec2d4a0caff1df21` on `feature/syndra-enterprise-20261120`. The production campaign records the newer application revision. [Production campaign](production-campaign.md) ? [Previous platform verification](platform-verification.md)
 
 ## Implementation matrix
 
