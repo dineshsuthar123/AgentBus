@@ -213,6 +213,11 @@ def percentile(histogram: Counter, p: float) -> int:
     return 0
 
 
+def latency_summary(histogram: Counter) -> dict[str, int]:
+    quantiles = (("p50", 0.50), ("p95", 0.95), ("p99", 0.99), ("p99_9", 0.999))
+    return {name: percentile(histogram, quantile) for name, quantile in quantiles}
+
+
 def connection_resources() -> dict:
     query = """
         SELECT json_build_object(
@@ -393,16 +398,15 @@ async def run(
         "profile": profile, "operation_sequence": mix, "open_loop_arrivals_per_second": arrival_rate,
         "outcomes": dict(counters), "journeys_per_second": round(sum(counters.values()) / elapsed, 3),
         "successful_journeys_per_second": round(counters["ok"] / elapsed, 3),
-        "success_percentiles_ms": {f"p{p}": percentile(good, p / 100) for p in (50, 95, 99)},
-        "refusal_percentiles_ms": {f"p{p}": percentile(refused, p / 100) for p in (50, 95, 99)},
+        "success_percentiles_ms": latency_summary(good),
+        "refusal_percentiles_ms": latency_summary(refused),
         "unsuccessful_percentiles_ms": {
-            outcome: {f"p{p}": percentile(samples, p / 100) for p in (50, 95, 99)}
+            outcome: latency_summary(samples)
             for outcome, samples in unsuccessful.items()
         },
         "segments": [
             {"tenant": tenant, "operation": kind, "outcomes": dict(outcomes[(tenant, kind)]),
-             "success_percentiles_ms": {f"p{p}": percentile(histograms[(tenant, kind)], p / 100)
-                                       for p in (50, 95, 99)}}
+             "success_percentiles_ms": latency_summary(histograms[(tenant, kind)])}
             for tenant, kind in sorted(outcomes)
         ],
         "samples": samples, "sampling_errors": failures, "network_events": events,
