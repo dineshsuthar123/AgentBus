@@ -27,7 +27,16 @@ def _event_body(row: dict) -> dict:
 
 
 def append_event(conn, tenant_id: str, actor_id: str, kind: str, target_id: str, details: dict) -> dict:
-    organization = lock_organization(conn, tenant_id)
+    with measure_phase("db.audit_head_lock"):
+        organization = conn.execute(
+            """
+            SELECT audit_sequence, audit_digest FROM organizations
+            WHERE id = %s FOR NO KEY UPDATE
+            """,
+            (tenant_id,),
+        ).fetchone()
+    if organization is None:
+        raise RuntimeError("Cannot append audit evidence without an organization")
     event = {
         "tenant_id": tenant_id,
         "sequence": organization["audit_sequence"] + 1,

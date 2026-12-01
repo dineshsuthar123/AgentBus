@@ -30,7 +30,7 @@ class BudgetInput(Input):
 
 
 def reserve_dispatch_budget(conn, agent: dict, operation: str) -> None:
-    """Meter all matching limits under the organization lock held by dispatch."""
+    """Meter matching scopes in ID order while the dispatch authority barrier is held."""
     rows = conn.execute(
         """
         SELECT tenant_id,id,monthly_limit FROM dispatch_budgets

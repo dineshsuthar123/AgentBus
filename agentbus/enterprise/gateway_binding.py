@@ -1,8 +1,9 @@
 from fastapi import HTTPException
 
 from .actions import ActionService, agent_row
-from .audit import append_event, digest_json, lock_organization
+from .audit import append_event, digest_json
 from .auth import Authentication
+from .authority import dispatch_authority, dispatch_epoch
 from .billing import meter_dispatch
 from .enforcement import reserve_dispatch_budget
 from .gateway import GatewayAction, GatewayIdentity
@@ -59,15 +60,9 @@ class ControlPlaneGateway:
             raise HTTPException(403, "MCP subscription identity changed")
         tenant = identity.tenant
         with self.actions.db.transaction(tenant) as conn:
-            organization = (
-                lock_organization(conn, tenant) if opening else conn.execute(
-                    "SELECT action_lockdown FROM organizations WHERE id = %s", (tenant,),
-                ).fetchone()
-            )
+            dispatch_authority(conn, principal, shared=True, detail="MCP subscriptions are locked down")
             agent = agent_row(conn, identity.agent_id)
             check_agent_scope(conn, principal, agent)
-            if organization is None or organization["action_lockdown"]:
-                raise HTTPException(423, "MCP subscriptions are locked down")
             version, rules = load_policy(conn)
             permitted = []
             for uri in target.uris:
@@ -85,6 +80,7 @@ class ControlPlaneGateway:
                 reserve_dispatch_budget(conn, agent, SUBSCRIPTION_METHOD)
                 meter_dispatch(conn, tenant)
                 append_event(conn, tenant, principal.id, "mcp.subscription.dispatch_permitted", target.connector, {
-                    "policy_version": version, "resource_count": len(permitted), "resource_scope_digest": digest_json(permitted),
+                    "policy_version": version, "authority_epoch": dispatch_epoch(conn, tenant),
+                    "resource_count": len(permitted), "resource_scope_digest": digest_json(permitted),
                 })
             return tuple(permitted)

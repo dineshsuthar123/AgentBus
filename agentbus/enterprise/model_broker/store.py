@@ -9,11 +9,13 @@ from fastapi import HTTPException
 from ..actions import agent_row
 from ..audit import append_event, digest_json, lock_organization
 from ..auth import Principal, validate_current
+from ..authority import live_authority
 from ..billing import meter_dispatch
 from ..commercial import UTC_MONTH
 from ..enforcement import reserve_dispatch_budget
 from ..models import ActionInput
 from ..policy import DeterministicPolicy, load_policy
+from ..telemetry import measure_phase
 from .models import (
     DISPATCH_LEASE_SECONDS, MAX_OPEN_REQUESTS, RESERVATION_SECONDS,
     BudgetInput, ModelPolicyInput, ReconcileInput, ReserveInput,
@@ -270,7 +272,15 @@ class ModelBroker:
         agent_id = _require_workload(actor)
         request_digest = _request_digest(form.model_id, form.prompt, form.max_output_tokens)
         with self.db.transaction(actor.tenant_id) as conn:
-            organization = _locked_organization(conn, actor)
+            organization = live_authority(conn, actor, shared=True)
+            with measure_phase("db.model_budget_lock"):
+                budget = conn.execute(
+                    """
+                    SELECT monthly_tokens, monthly_nano_usd FROM model_budgets
+                    WHERE tenant_id = %s FOR UPDATE
+                    """,
+                    (actor.tenant_id,),
+                ).fetchone()
             _expire_reservations(conn, actor.tenant_id, actor.id)
             prior = conn.execute(
                 """
@@ -297,7 +307,6 @@ class ModelBroker:
             ).fetchone()["total"]
             if active >= MAX_OPEN_REQUESTS:
                 raise HTTPException(429, "Organization model request concurrency limit is exhausted")
-            budget = conn.execute("SELECT monthly_tokens,monthly_nano_usd FROM model_budgets").fetchone()
             if budget is None:
                 raise HTTPException(409, "Configure an organization model budget before reserving")
             reserved_tokens = price["max_input_tokens"] + form.max_output_tokens

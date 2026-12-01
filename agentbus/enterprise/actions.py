@@ -12,6 +12,9 @@ from psycopg.types.json import Jsonb
 
 from .audit import append_event, digest_json, lock_organization
 from .auth import IDENTIFIER_PATTERN, Principal, validate_current
+from .authority import (
+    dispatch_authority, dispatch_epoch, live_authority, lock_shared_organization, verified_effect_epoch_current,
+)
 from .billing import meter_dispatch
 from .effects import (
     EFFECT_CHANNEL, EFFECT_OPERATIONS, EffectCatalog, EffectProbe, Observation, VerifiedEffectConnector,
@@ -23,7 +26,7 @@ from .observations import OBSERVATION_INPUTS, OBSERVATION_OPERATIONS, Target, ob
 from .policy import DeterministicPolicy, PolicyProvider, load_policy
 from .scopes import check_agent_scope
 from .reconciliation import complete_dispatch, counter_evidence, due_action, record_dispatch
-from .telemetry import trace_context
+from .telemetry import measure_phase, trace_context
 
 COUNTER_OPERATION = "postgres.counter.set"
 COUNTER_PREFIX = "counter:"
@@ -41,8 +44,12 @@ def agent_row(conn, agent_id: str) -> dict:
     return row
 
 
-def action_row(conn, action_id: str) -> dict:
-    row = conn.execute("SELECT * FROM actions WHERE id = %s", (action_id,)).fetchone()
+def action_row(conn, action_id: str, *, lock: bool = False) -> dict:
+    if lock:
+        with measure_phase("db.action_authority_lock"):
+            row = conn.execute("SELECT * FROM actions WHERE id = %s FOR UPDATE", (action_id,)).fetchone()
+    else:
+        row = conn.execute("SELECT * FROM actions WHERE id = %s", (action_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Action not found")
     return row
@@ -54,6 +61,16 @@ def reviewable_action(row: dict, *, include_arguments: bool = False) -> dict:
     if include_arguments:
         data["arguments"] = row["arguments"]
     return data
+
+
+def _submission_by_key(conn, principal: Principal, action: ActionInput, request_digest: str) -> dict | None:
+    previous = conn.execute(
+        "SELECT * FROM actions WHERE initiator_id = %s AND idempotency_key = %s",
+        (principal.id, action.idempotency_key),
+    ).fetchone()
+    if previous is not None and previous["request_digest"] != request_digest:
+        raise HTTPException(409, "Idempotency key is already bound to a different action")
+    return previous
 
 
 def _agent_revision(conn, agent: dict) -> int:
@@ -189,18 +206,11 @@ class ActionService:
         request_digest = digest_json(action.model_dump(exclude={"idempotency_key"}))
         tenant = principal.tenant_id
         with self.db.transaction(tenant) as conn:
-            organization = lock_organization(conn, tenant)
-            validate_current(conn, principal)
-            old = conn.execute(
-                "SELECT * FROM actions WHERE initiator_id = %s AND idempotency_key = %s",
-                (principal.id, action.idempotency_key),
-            ).fetchone()
-            if old is not None:
-                if old["request_digest"] != request_digest:
-                    raise HTTPException(409, "Idempotency key is already bound to a different action")
-                return reviewable_action(old)
+            organization = live_authority(conn, principal, shared=True)
+            previous = _submission_by_key(conn, principal, action, request_digest)
+            if previous is not None:
+                return reviewable_action(previous)
             agent, decision = self._resolve(conn, action)
-            _increment_usage(conn, tenant, organization["monthly_action_limit"])
             action_id = uuid4().hex
             version = decision["policy_version"]
             target = self._observer(tenant, action.operation, action.resource)
@@ -216,12 +226,22 @@ class ActionService:
                 INSERT INTO actions
                   (tenant_id,id,agent_id,initiator_id,operation,resource,arguments,idempotency_key,request_digest,
                    fingerprint,policy_version,decision,decision_details,approval_expires_at,state)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT (tenant_id, initiator_id, idempotency_key) DO NOTHING
+                RETURNING *
                 """,
                 (tenant, action_id, action.agent_id, principal.id, action.operation, action.resource, Jsonb(action.arguments),
                  action.idempotency_key, request_digest, fingerprint, version, decision["effect"], Jsonb(decision), expires_at, state),
             ).fetchone()
-            conn.execute("UPDATE agents SET last_seen_at = clock_timestamp() WHERE id = %s", (action.agent_id,))
+            if row is None:
+                previous = _submission_by_key(conn, principal, action, request_digest)
+                if previous is None:
+                    raise RuntimeError("Committed action idempotency winner is unavailable")
+                return reviewable_action(previous)
+            with measure_phase("db.action_creation_quota"):
+                _increment_usage(conn, tenant, organization["monthly_action_limit"])
+            with measure_phase("db.agent_last_seen_lock"):
+                conn.execute("UPDATE agents SET last_seen_at = clock_timestamp() WHERE id = %s", (action.agent_id,))
             append_event(conn, tenant, principal.id, "action.submitted", action_id, {
                 "agent_id": action.agent_id, "policy_version": version, "decision": decision["effect"], "fingerprint": fingerprint,
             })
@@ -374,18 +394,18 @@ class ActionService:
 
     def dispatch(self, principal: Principal, action_id: str, *, channel: str) -> dict:
         with self.db.transaction(principal.tenant_id) as conn:
-            return self._dispatch(conn, principal, action_id, channel=channel)
+            return self._dispatch(
+                conn, principal, action_id, channel=channel,
+                shared_authority=channel in ("external", "mcp", "observer"),
+            )
 
     def _dispatch(
         self, conn, principal: Principal, action_id: str, *, channel: str, workflow_job_id: str | None = None,
-        effect_connector: VerifiedEffectConnector | None = None,
+        effect_connector: VerifiedEffectConnector | None = None, shared_authority: bool = False,
     ) -> dict:
         tenant = principal.tenant_id
-        organization = lock_organization(conn, tenant)
-        validate_current(conn, principal)
-        if organization["action_lockdown"]:
-            raise HTTPException(423, "Organization action dispatch is locked down")
-        row = action_row(conn, action_id)
+        dispatch_authority(conn, principal, shared=shared_authority)
+        row = action_row(conn, action_id, lock=shared_authority)
         _check_agent(principal, row["agent_id"])
         if row["initiator_id"] != principal.id:
             raise HTTPException(404, "Action not found")
@@ -423,12 +443,21 @@ class ActionService:
         reserve_dispatch_budget(conn, agent, row["operation"])
         meter_dispatch(conn, tenant)
         row = conn.execute(
-            "UPDATE actions SET state = 'DISPATCHED', dispatched_at = clock_timestamp() WHERE id = %s RETURNING *",
+            """
+            UPDATE actions SET state = 'DISPATCHED', dispatched_at = clock_timestamp()
+            WHERE id = %s AND state = 'READY'
+              AND (approval_expires_at IS NULL OR approval_expires_at > clock_timestamp())
+            RETURNING *
+            """,
             (action_id,),
         ).fetchone()
+        if row is None:
+            raise HTTPException(409, "Action has no current dispatch permit")
         if channel != EFFECT_CHANNEL:
             record_dispatch(conn, row, channel)
-        append_event(conn, tenant, principal.id, "action.dispatch_permitted", action_id, {"channel": channel})
+        append_event(conn, tenant, principal.id, "action.dispatch_permitted", action_id, {
+            "channel": channel, "authority_epoch": dispatch_epoch(conn, tenant),
+        })
         return row
 
     def complete(
@@ -438,10 +467,11 @@ class ActionService:
         if principal is not None:
             principal.require("service_agent")
         with self.db.transaction(tenant) as conn:
-            lock_organization(conn, tenant)
             if principal is not None:
-                validate_current(conn, principal)
-            row = action_row(conn, action_id)
+                live_authority(conn, principal, shared=True)
+            else:
+                lock_shared_organization(conn, tenant)
+            row = action_row(conn, action_id, lock=True)
             if principal is not None:
                 if row["initiator_id"] != principal.id or row["agent_id"] != principal.agent_id:
                     raise HTTPException(404, "Action not found")
@@ -573,6 +603,8 @@ class ActionService:
                 raise HTTPException(409, "The verified write has no current dispatch permit")
             if organization["action_lockdown"]:
                 raise HTTPException(423, "Organization action dispatch is locked down")
+            if not verified_effect_epoch_current(conn, probe.tenant_id, probe.action_id):
+                raise HTTPException(409, "The verified write has no current dispatch authority epoch")
             self._recheck(conn, row)
             if self._next_stage(row["decision_details"]["approval_stages"], self._approvals(conn, row["id"])) is not None:
                 raise HTTPException(409, "The approval chain is no longer valid")

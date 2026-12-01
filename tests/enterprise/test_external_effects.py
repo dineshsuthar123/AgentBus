@@ -307,6 +307,56 @@ def test_unused_permit_can_be_cancelled_or_expires_without_a_write(accounts, bus
     assert business_api["calls"]["ordinary"] == 0
 
 
+def test_lockdown_epoch_invalidates_prepared_effect_even_after_lift(accounts, business_api):
+    selected = accounts.create("ordinary", "prepared-before-lockdown")
+    accounts.approve(selected["id"])
+    permit = _prepare(accounts, selected["id"])
+    for enabled in (True, False):
+        success(accounts.owner.put("/v1/security/lockdown", json={"enabled": enabled, "reason": "test interruption"}))
+
+    with pytest.raises(HTTPException) as rejected:
+        accounts.service.execute_prepared_effect(permit, accounts.principal)
+    assert rejected.value.status_code == 409
+    assert "epoch" in rejected.value.detail
+    assert business_api["calls"]["ordinary"] == 0
+    _expire(accounts, selected["id"])
+    assert accounts.service.reconcile_due(accounts.tenant)
+    outcome = success(accounts.workload.get(f"/v1/actions/{selected['id']}"))
+    assert outcome["verification_state"] == "CANCELLED_BEFORE_EFFECT"
+    assert business_api["calls"]["ordinary"] == 0
+
+
+def test_legacy_effect_marker_cannot_bypass_epoch_gate(accounts, business_api):
+    selected = accounts.create("ordinary", "old-marker")
+    accounts.approve(selected["id"])
+    _prepare(accounts, selected["id"])
+    for enabled in (True, False):
+        success(accounts.owner.put("/v1/security/lockdown", json={"enabled": enabled, "reason": "test interruption"}))
+
+    with pytest.raises(psycopg.errors.CheckViolation, match="epoch"):
+        with accounts.app.state.db.transaction(accounts.tenant) as conn:
+            conn.execute(
+                """
+                UPDATE action_reconciliation_outbox SET verification_dispatched_at = clock_timestamp()
+                WHERE action_id = %s AND verification_dispatched_at IS NULL
+                """,
+                (selected["id"],),
+            )
+    with accounts.app.state.db.transaction(accounts.tenant) as conn:
+        evidence = conn.execute(
+            """
+            SELECT a.verification_dispatched_at, b.dispatch_epoch AS bound, g.dispatch_epoch AS current
+            FROM action_reconciliation_outbox a
+            JOIN verified_effect_authority b ON (b.tenant_id, b.action_id) = (a.tenant_id, a.action_id)
+            JOIN organization_dispatch_epochs g ON g.tenant_id = a.tenant_id
+            WHERE a.action_id = %s
+            """,
+            (selected["id"],),
+        ).fetchone()
+    assert evidence == {"verification_dispatched_at": None, "bound": 0, "current": 2}
+    assert business_api["calls"]["ordinary"] == 0
+
+
 def test_replacement_probe_recovers_committed_write_after_process_exit(accounts, business_api, monkeypatch):
     action = accounts.create("recovery", "abrupt")
     accounts.approve(action["id"])
