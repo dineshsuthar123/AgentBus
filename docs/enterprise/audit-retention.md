@@ -1,5 +1,7 @@
 # Audit retention, legal holds and independent checkpoints
 
+Enrolled organizations can also require a separately witnessed Merkle checkpoint and verified archive before active retirement. [Version 2 checkpoints](audit-checkpoints.md)
+
 An organization owner can configure the number of days that audit events remain eligible for retirement. The default is indefinite retention. Retirement removes only a bounded contiguous prefix of expired events. The API verifies an independently signed checkpoint at the last sequence in that prefix, checks every event digest and link, and refuses to cross an active legal hold. The database records the retired range and preserves its signed boundary. It also retains the checkpoint when later batches retire more events.
 
 ## Configure an independent witness

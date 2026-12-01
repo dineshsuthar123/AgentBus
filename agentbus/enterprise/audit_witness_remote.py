@@ -23,6 +23,8 @@ from fastapi import FastAPI, HTTPException, Path as RoutePath, Request
 from fastapi.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
+from .audit_merkle import AuditTreeProposal, AuditTreeReceipt, receipt_head, verify_tree_receipt
+from .audit_merkle_witness import AuditTreeWitness
 from .audit_witness import AnchorChallenge, AnchorReceipt, WitnessLedger, WitnessRegistry, load_witness_registry, verify_receipt
 
 
@@ -30,6 +32,8 @@ MAX_BODY = 4096
 REQUEST_SECONDS = 6
 MAX_CHAIN_LINKS = 32
 ROUTE = "/v1/witness/checkpoints"
+MERKLE_ROUTE = "/v2/witness/trees"
+MERKLE_MAX_BODY = 12 * 1024
 APPEND_TOKEN_ENV = "SYNDRA_AUDIT_WITNESS_APPEND_TOKEN"
 READ_TOKEN_ENV = "SYNDRA_AUDIT_WITNESS_READ_TOKEN"
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
@@ -75,6 +79,7 @@ def create_witness_app(ledger: WitnessLedger, *, append_token: str, read_token: 
     if compare_digest(append_header, read_header):
         raise ValueError("Audit witness publish and read credentials must be distinct")
     ledger.prepare()
+    tree = AuditTreeWitness(ledger)
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False)
 
     def authorize(request: Request, expected: str) -> None:
@@ -82,11 +87,10 @@ def create_witness_app(ledger: WitnessLedger, *, append_token: str, read_token: 
         if len(headers) != 1 or not headers[0].isascii() or not compare_digest(headers[0], expected):
             raise HTTPException(401, "Audit witness credential required", headers={"WWW-Authenticate": "Bearer"})
 
-    def receipt_response(receipt: AnchorReceipt) -> JSONResponse:
+    def receipt_response(receipt: AnchorReceipt | AuditTreeReceipt) -> JSONResponse:
         return JSONResponse(receipt.model_dump(mode="json"), headers={"cache-control": "no-store"})
 
-    @app.post(ROUTE)
-    async def append(request: Request) -> JSONResponse:
+    async def read_challenge(request: Request, limit: int) -> bytes:
         authorize(request, append_header)
         media = request.headers.get("content-type", "").partition(";")[0].lower().strip()
         if media != "application/json" or request.headers.get("content-encoding", "identity").lower() != "identity":
@@ -95,13 +99,18 @@ def create_witness_app(ledger: WitnessLedger, *, append_token: str, read_token: 
         try:
             with anyio.fail_after(REQUEST_SECONDS):
                 async for chunk in request.stream():
-                    if len(body) + len(chunk) > MAX_BODY:
+                    if len(body) + len(chunk) > limit:
                         raise HTTPException(413, "Audit witness challenge exceeds its size limit")
                     body.extend(chunk)
         except (TimeoutError, ClientDisconnect) as error:
             raise HTTPException(408, "Audit witness challenge was interrupted") from error
+        return bytes(body)
+
+    @app.post(ROUTE)
+    async def append(request: Request) -> JSONResponse:
+        payload = await read_challenge(request, MAX_BODY)
         try:
-            challenge = AnchorChallenge.model_validate_json(bytes(body))
+            challenge = AnchorChallenge.model_validate_json(payload)
         except ValueError as error:
             raise HTTPException(422, "Invalid audit witness challenge") from error
         if challenge.tenant_id != ledger.selected.tenant_id:
@@ -132,6 +141,41 @@ def create_witness_app(ledger: WitnessLedger, *, append_token: str, read_token: 
     def checkpoint(request: Request, sequence: Annotated[int, RoutePath(ge=1, le=2**63 - 1)]) -> JSONResponse:
         return read(request, sequence)
 
+    @app.post(MERKLE_ROUTE)
+    async def append_tree(request: Request) -> JSONResponse:
+        payload = await read_challenge(request, MERKLE_MAX_BODY)
+        try:
+            proposal = AuditTreeProposal.model_validate_json(payload)
+        except ValueError as error:
+            raise HTTPException(422, "Invalid audit tree proposal") from error
+        if (proposal.head.tenant_id, proposal.head.witness_stream) != (ledger.selected.tenant_id, ledger.selected.stream):
+            raise HTTPException(404, "Audit tree stream not found")
+        try:
+            receipt = await anyio.to_thread.run_sync(tree.append, proposal)
+        except ValueError as error:
+            raise HTTPException(409, "Audit witness refused the tree checkpoint") from error
+        except (OSError, sqlite3.Error) as error:
+            raise HTTPException(503, "Audit witness ledger unavailable") from error
+        return receipt_response(receipt)
+
+    def read_tree(request: Request, size: int | None = None) -> JSONResponse:
+        authorize(request, read_header)
+        try:
+            receipt = tree.checkpoint(size)
+        except (ValueError, OSError, sqlite3.Error) as error:
+            raise HTTPException(503, "Audit witness ledger unavailable") from error
+        if receipt is None:
+            raise HTTPException(404, "Audit tree checkpoint not found")
+        return receipt_response(receipt)
+
+    @app.get(MERKLE_ROUTE + "/head")
+    def tree_head(request: Request) -> JSONResponse:
+        return read_tree(request)
+
+    @app.get(MERKLE_ROUTE + "/{size}")
+    def tree_at(request: Request, size: Annotated[int, RoutePath(ge=1, le=2**63 - 1)]) -> JSONResponse:
+        return read_tree(request, size)
+
     return app
 
 
@@ -147,6 +191,8 @@ class RemoteWitness:
         selected = registry.registrations.get((tenant, witness_id))
         if selected is None:
             raise ValueError("Audit witness stream has no configured trust")
+        self.registry = registry
+        self.stream = selected.stream
         self.keys = {tenant: {
             member.witness_id: registry.verification_keys[tenant][member.witness_id]
             for member in registry.members(selected) if member.status != "revoked"
@@ -154,11 +200,8 @@ class RemoteWitness:
         self._headers = {"Authorization": "Bearer " + _token(token), "Accept-Encoding": "identity"}
         self._tls = ssl.create_default_context(cafile=str(ca_file) if ca_file else None)
 
-    async def _fetch(self, suffix: str, challenge: AnchorChallenge | None = None) -> AnchorReceipt:
-        if challenge is not None and challenge.tenant_id != self.tenant:
-            raise WitnessError("Audit challenge belongs to another organization")
-        method = "GET" if challenge is None else "POST"
-        data = None if challenge is None else challenge.model_dump(mode="json")
+    async def _exchange(self, path: str, data: dict | None) -> bytes:
+        method = "GET" if data is None else "POST"
         body = bytearray()
         try:
             with anyio.fail_after(REQUEST_SECONDS):
@@ -166,7 +209,7 @@ class RemoteWitness:
                     verify=self._tls, trust_env=False, follow_redirects=False, timeout=REQUEST_SECONDS,
                     headers=self._headers,
                 ) as http:
-                    async with http.stream(method, self.origin + ROUTE + suffix, json=data) as response:
+                    async with http.stream(method, self.origin + path, json=data) as response:
                         if response.status_code != 200:
                             raise WitnessError(f"Audit witness refused the request with HTTP {response.status_code}")
                         media = response.headers.get("content-type", "").partition(";")[0].lower().strip()
@@ -176,9 +219,19 @@ class RemoteWitness:
                             if len(body) + len(chunk) > MAX_BODY:
                                 raise WitnessError("Audit witness response exceeds its size limit")
                             body.extend(chunk)
-            receipt = AnchorReceipt.model_validate_json(bytes(body))
         except (TimeoutError, httpx.HTTPError, ValueError) as error:
             raise WitnessError("Audit witness response could not be established") from error
+        return bytes(body)
+
+    async def _fetch(self, suffix: str, challenge: AnchorChallenge | None = None) -> AnchorReceipt:
+        if challenge is not None and challenge.tenant_id != self.tenant:
+            raise WitnessError("Audit challenge belongs to another organization")
+        data = None if challenge is None else challenge.model_dump(mode="json")
+        raw = await self._exchange(ROUTE + suffix, data)
+        try:
+            receipt = AnchorReceipt.model_validate_json(raw)
+        except ValueError as error:
+            raise WitnessError("Audit witness receipt is malformed") from error
         if receipt.tenant_id != self.tenant or not verify_receipt(receipt, self.keys):
             raise WitnessError("Audit witness returned an untrusted receipt")
         return receipt
@@ -186,6 +239,35 @@ class RemoteWitness:
     async def publish(self, challenge: AnchorChallenge) -> AnchorReceipt:
         receipt = await self._fetch("", challenge)
         compare_local_checkpoint(challenge, receipt)
+        return receipt
+
+    async def _fetch_tree(self, suffix: str, proposal: AuditTreeProposal | None = None) -> AuditTreeReceipt:
+        data = None if proposal is None else proposal.model_dump(mode="json")
+        raw = await self._exchange(MERKLE_ROUTE + suffix, data)
+        try:
+            receipt = AuditTreeReceipt.model_validate_json(raw)
+        except ValueError as error:
+            raise WitnessError("Audit tree receipt is malformed") from error
+        if receipt.tenant_id != self.tenant or not verify_tree_receipt(receipt, self.registry, stream=self.stream):
+            raise WitnessError("Audit witness returned an untrusted tree receipt")
+        return receipt
+
+    async def publish_tree(self, proposal: AuditTreeProposal) -> AuditTreeReceipt:
+        if (proposal.head.tenant_id, proposal.head.witness_stream) != (self.tenant, self.stream):
+            raise WitnessError("Audit tree belongs to another tenant or stream")
+        receipt = await self._fetch_tree("", proposal)
+        if receipt_head(receipt) != proposal.head:
+            raise WitnessError("Audit witness substituted a different tree")
+        return receipt
+
+    async def tree_checkpoint(self, size: int | None = None) -> AuditTreeReceipt:
+        if size is None:
+            return await self._fetch_tree("/head")
+        if type(size) is not int or not 1 <= size <= 2**63 - 1:
+            raise ValueError("Invalid audit tree checkpoint size")
+        receipt = await self._fetch_tree(f"/{size}")
+        if receipt.tree_size != size:
+            raise WitnessError("Audit witness substituted a requested tree checkpoint")
         return receipt
 
     async def checkpoint(self, sequence: int) -> AnchorReceipt:

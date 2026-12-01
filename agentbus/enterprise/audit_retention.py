@@ -56,7 +56,12 @@ def _candidate(conn, organization: dict, state: dict) -> int | None:
     if days is None:
         return None
     tenant = organization["id"]
+    archived = conn.execute(
+        "SELECT published_size FROM audit_merkle_streams WHERE tenant_id = %s", (tenant,),
+    ).fetchone()
     upper = min(organization["audit_sequence"], floor + BATCH_LIMIT)
+    if archived is not None:
+        upper = min(upper, archived["published_size"])
     held = conn.execute(
         """
         SELECT min(from_sequence) AS first_held FROM audit_legal_holds
