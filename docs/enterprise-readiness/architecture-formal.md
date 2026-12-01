@@ -1,0 +1,53 @@
+# Enterprise concurrency models
+
+The six TLA+ modules model the commit boundaries of the authority, approval, budget, worker, effect and audit protocols. Each uses a bounded state space. The test configuration enumerates interleavings, admits stuttering and checks safety invariants. It leaves liveness, timeliness and throughput to separate evidence. [Executable specifications](../../formal/enterprise/) · [State counts and counterexamples](evidence/architecture-formal-tlc.json)
+
+## Research decisions
+
+Herlihy and Wing require a legal sequential explanation that preserves the observed order of operations that do not overlap. Each modeled local operation has a specified commit point within its invocation and response. Transactions spanning multiple records must satisfy the invariants involving all those records. The formal locality result applies to objects with defined sequential contracts. It cannot combine an authorization commit, a remote target commit and an independent observation into a single operation when the network protocol gives those operations separate failure boundaries. This is why the models use separate dispatch and settlement steps. A history checker or a refinement proof against the application and database would add evidence beyond these abstract specifications. [Herlihy and Wing, sections 2 and 4](https://www.cs.columbia.edu/~wing/publications/HerlihyWing90.pdf)
+
+The AWS engineers used executable models to examine interleavings of weakened locking and asynchronous operations, with explicit assumptions about failures and environment behavior. That approach lets us mutate the admission and recovery protocol deliberately and keep the resulting shortest traces. The cost is a separate specification that must be kept aligned with the real transaction protocol. Independent implementation tests exercise the matching PostgreSQL, worker and network boundaries. Implementation refinement, overload behavior and recovery time require independent evidence. [Newcombe et al., Use of Formal Methods at Amazon Web Services](https://lamport.azurewebsites.net/tla/formal-methods-amazon.pdf)
+
+## Transaction boundaries
+
+| Boundary | Model transition and invariant | Implementation correspondence |
+| --- | --- | --- |
+| Policy publication | `Publish` replaces the policy head with a higher revision while keeping staged snapshots immutable. `Admit` compares the live policy and lockdown revision. | The policy publish transaction changes the current version. Dispatch checks the exact action fingerprint and authority in its transaction. [Policy](../../agentbus/enterprise/policy.py) · [Dispatch](../../agentbus/enterprise/actions.py) |
+| Credential revocation and lockdown | `Revoke` removes identity authority. `SetLockdown` advances the authority revision on both entry and exit. A later admission requires an active credential, unlocked tenant, matching revisions and a reachable authority. | Credential and lockdown mutations commit in PostgreSQL. Dispatch validates live identity. The gateway subscription checks live credential and policy during its execution. [Enforcement](../../agentbus/enterprise/enforcement.py) · [Gateway tests](../../tests/enterprise/test_gateway_subscriptions.py) |
+| Approval and dispatch grant | Approval stages bind to the same authority revision. `Consume` atomically increments the single-use marker for the exact tenant, actor, resource, action and fingerprint. Stale, withdrawn and expired permits fail. | The local dispatch transaction consumes the action grant. For verified effects the durable outbox and the final conditional dispatch marker are separate commits, and the marker transaction rechecks authority. [Action and approval tests](../../tests/enterprise/test_external_effects.py) · [Marker implementation](../../agentbus/enterprise/effects.py) |
+| Budget reservation and settlement | `Reserve` checks both token and monetary exposure and records a hold in one step. `Settle` posts observed usage once in the request's original period. A request that may have reached its provider retains its hold while usage is unresolved. | The broker uses PostgreSQL reservation and settlement transactions. It binds each quote to its pricing revision and records provider over-reporting as an exception. [Broker](../../agentbus/enterprise/model_broker/store.py) · [Competing reservations and lost provider responses](../../tests/enterprise/test_model_broker.py) |
+| Worker fencing | `Claim` issues a higher fence. `BeginEffect` and `Settle` require the live owner, exact generation and unexpired lease. A newer owner may settle durable evidence from an earlier attempt. | Claiming and fenced writes transact through the runtime store. Process-kill and expiry tests check the independent counter state. [Runtime store](../../agentbus/enterprise/runtime/store.py) · [Counter recovery and fencing](../../tests/enterprise/test_workflow_counter.py) |
+| External effect settlement | `ConsumeDispatchMarker` commits locally. `CompleteAtTarget` changes the target independently after a send. `RecordOutcome` settles from an independent terminal record. A pending or absent record leaves uncertainty. Cancellation after the marker requests interruption of the existing attempt without certifying its outcome. | The HTTP fixture exposes the independent operation and business-state reads. It tests crashes around the client's marker and the target's write and checks that replacement workers reconcile without replay. [Effects](../../agentbus/enterprise/effects.py) · [Process-loss and independent observation tests](../../tests/enterprise/test_external_effects.py) |
+| Mandatory audit persistence | `Commit` atomically records the event with the authoritative operation. Every expected tenant sequence remains in active storage or the archive. | The action and evidence share a database transaction. [Audit append](../../agentbus/enterprise/audit.py) · [Control-plane acceptance](../../tests/enterprise/test_control_plane.py) |
+| Checkpoint and retention | The independent witness accepts a complete tenant prefix extending its pinned predecessor. A durable verified archive and published frontier precede pruning. A current legal hold blocks pruning. | The independent witness test exercises remote checkpoint comparison, signing-key rotation and rollback detection. The database retention test checks the independent verification boundary. [Witness](../../agentbus/enterprise/audit_witness_remote.py) · [Witness and retention tests](../../tests/enterprise/test_remote_audit_witness.py) |
+
+## Checked configurations
+
+TLC 2.19 from the TLA+ v1.7.4 release completed 60,203 distinct safe states across all six configurations. Each safe run exhausted its queue. The runner also required each of 18 deliberate faults to produce its expected invariant violation and a state-by-state trace. The report keeps the source and configuration hashes. [Official release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) · [Full evidence](evidence/architecture-formal-tlc.json)
+
+| Model | Safe states | Negative controls |
+| --- | ---: | --- |
+| Authority | 4,600 | A cached allow survives a policy change, authority is offline during admission, and a prior allow survives a lockdown and lift cycle. |
+| Approval permit | 51 | Wrong request binding, second use, a newer permit minted from stale review stages, and use after expiry. |
+| Budget reservation | 3,611 | Two reservations use separate prior availability checks and an in-flight reservation is released without a terminal observation. |
+| Worker lease | 353 | A stale worker uses the replacement worker's live lease and an expired worker writes before replacement. |
+| External effect | 59 | Recovery consumes a second dispatch marker and an empty observation is mistaken for a terminal negative. |
+| Audit checkpoint | 51,529 | An authoritative commit omits its audit record, a witnessed prefix omits an event, entries are substituted from the other tenant, an old draft rolls a witness back, and pruning removes a held event. |
+
+The stale-review trace records two completed stages at revision 1, publication of revision 2, and an incorrectly issued and consumed permit at revision 2. The corrected `Issue` transition requires the staged review revision to match the current revision. The split-budget trace reserves against two individually valid prior reads and breaches a combined limit. The safe `Reserve` transition computes exposure and admits against the resulting state atomically. The audit rollback trace keeps a stale draft while another publisher advances the pinned prefix, then exercises a deliberately weakened predecessor check. [Stored counterexamples](evidence/architecture-formal-tlc.json)
+
+The models compose as engineering contracts. The authority and approval modules assume canonical action binding and atomic live reads. The budget module assumes an accurate independent settlement record and provider usage within the modeled ceiling. The lease and external-effect modules assume durable conditional markers and stable authoritative target records. The audit module abstracts canonical entry integrity and a trusted independent witness as checks on tenant sequence identities and prefixes. Cryptographic algorithms, archive durability, cross-model interleavings, PostgreSQL lock scheduling and restoration from a lost witness require application tests and operational controls.
+
+## Application correspondence
+
+The frozen application passed all 27 selected integration tests in about 97 seconds against native disposable PostgreSQL 18.6 with a separate restricted service role and owned network targets. The scope covers recovery across process loss, eventual target inspection, competing budget reservations and authority revocation. An initial harness run skipped 22 database cases until it supplied the restricted-role DSN. The corrected run executed every selected case. These tests exercise the application boundaries from the table. Treat their results and the abstract state space as complementary evidence. [Integration test record](evidence/architecture-formal-correspondence.json)
+
+## Reproduce
+
+Use Java 21 and Python 3.11 or later. Download the official release artifact to an ignored working directory. The runner checks its pinned SHA-256 before invoking Java and preserves trace output in JSON.
+
+```powershell
+New-Item -ItemType Directory -Path .tmp -Force | Out-Null
+Invoke-WebRequest -Uri https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -OutFile .tmp/tla2tools.jar
+python formal/enterprise/run_models.py --jar .tmp/tla2tools.jar --output .tmp/formal-check.json
+```
