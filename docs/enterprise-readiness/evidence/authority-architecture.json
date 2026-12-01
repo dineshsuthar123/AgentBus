@@ -1,0 +1,114 @@
+{
+  "application_source": "d50687b124a10870615bb4d7bc36728edc18eb6c",
+  "native_postgresql_regression": {
+    "elapsed_seconds": 164.184,
+    "errors": 0,
+    "failures": 0,
+    "junit_sha256": "42e2d73991a0a6e8cfcf32b6604c7463e158b88542cebc9e326b2415778cde97",
+    "passed": 48,
+    "skipped": 0
+  },
+  "reservation_microbenchmark": {
+    "budget_slots": 1536,
+    "closed_loop_workers": 24,
+    "escrow_shards": 4,
+    "fixture": "preallocated static rights on a single disposable PostgreSQL primary",
+    "money_cost": 7,
+    "postgresql": "18.6",
+    "requests_per_worker": 80,
+    "results": [
+      {
+        "accepted": 1536,
+        "accepted_latency_ms": {
+          "p50": 4.696,
+          "p95": 26.922,
+          "p99": 50.12,
+          "p99.9": 82.368
+        },
+        "accepted_per_second": 2601.858,
+        "elapsed_seconds": 0.59,
+        "mode": "ordinary",
+        "refusal_latency_ms": {
+          "p50": 2.09,
+          "p95": 6.113,
+          "p99": 14.882,
+          "p99.9": 26.424
+        },
+        "refused": 384,
+        "reserved_by_shard": [
+          1536
+        ],
+        "rights_conserved": true,
+        "unused_slots": 0
+      },
+      {
+        "accepted": 1536,
+        "accepted_latency_ms": {
+          "p50": 2.744,
+          "p95": 8.259,
+          "p99": 14.372,
+          "p99.9": 25.749
+        },
+        "accepted_per_second": 5693.188,
+        "elapsed_seconds": 0.27,
+        "mode": "escrow_balanced",
+        "refusal_latency_ms": {
+          "p50": 2.3,
+          "p95": 5.199,
+          "p99": 6.495,
+          "p99.9": 8.865
+        },
+        "refused": 384,
+        "reserved_by_shard": [
+          384,
+          384,
+          384,
+          384
+        ],
+        "rights_conserved": true,
+        "unused_slots": 0
+      },
+      {
+        "accepted": 384,
+        "accepted_latency_ms": {
+          "p50": 4.51,
+          "p95": 27.523,
+          "p99": 57.763,
+          "p99.9": 71.728
+        },
+        "accepted_per_second": 1185.975,
+        "elapsed_seconds": 0.324,
+        "mode": "escrow_skewed",
+        "refusal_latency_ms": {
+          "p50": 2.53,
+          "p95": 5.536,
+          "p99": 7.702,
+          "p99.9": 20.012
+        },
+        "refused": 1536,
+        "reserved_by_shard": [
+          384,
+          0,
+          0,
+          0
+        ],
+        "rights_conserved": true,
+        "unused_slots": 1152
+      }
+    ],
+    "started_at": "2026-12-01T09:13:20.517374+00:00",
+    "token_cost": 3
+  },
+  "rolling_upgrade": {
+    "baseline_migrations": 28,
+    "baseline_source": "a6bcf6c2ff2de46d046a8770bc1a13b734ad9754",
+    "legacy_new_intent_binding_enforced": true,
+    "legacy_prepared_organization_statement_preserved": true,
+    "live_dispatch_epoch": 2,
+    "previous_marker_preserved": true,
+    "previous_unstarted_intent_rejected": true,
+    "real_external_calls": 0,
+    "restricted_role_cannot_rewrite_binding": true,
+    "upgrade": "032_dispatch_authority.sql"
+  }
+}
