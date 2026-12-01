@@ -157,10 +157,10 @@ class ActionService:
         return {"items": [connector.capability() for (tenant, _), connector in sorted(self.effect_connectors.items())
                           if tenant == principal.tenant_id and principal.role != "service_agent"]}
 
-    def _verified_connector(self, tenant: str, resource: str, arguments: dict) -> VerifiedEffectConnector:
-        target = resolve_connector(self.effect_connectors, tenant, resource)
+    def _verified_connector(self, tenant: str, operation: str, resource: str, arguments: dict) -> VerifiedEffectConnector:
+        target = resolve_connector(self.effect_connectors, tenant, resource, operation)
         if target is None:
-            raise HTTPException(404, "Verified connector or invoice resource is unavailable")
+            raise HTTPException(404, "Verified connector or resource is unavailable")
         try:
             target.validate(resource, arguments)
         except ValueError:
@@ -180,7 +180,7 @@ class ActionService:
         with tracer.start_as_current_span("syndra.policy.evaluate") as span:
             decision = self.policy.evaluate(active_version, rules, agent, action).public()
             if action.operation in EFFECT_OPERATIONS:
-                self._verified_connector(agent["tenant_id"], action.resource, action.arguments)
+                self._verified_connector(agent["tenant_id"], action.operation, action.resource, action.arguments)
                 if decision["effect"] in ("ALLOW", "REQUIRE_ADDITIONAL_VERIFICATION"):
                     decision.update(effect="DEFER", decision="DEFER",
                                     reason="A verified write requires an explicit approval policy")
@@ -214,7 +214,7 @@ class ActionService:
             action_id = uuid4().hex
             version = decision["policy_version"]
             target = self._observer(tenant, action.operation, action.resource)
-            effect = resolve_connector(self.effect_connectors, tenant, action.resource) if action.operation in EFFECT_OPERATIONS else None
+            effect = resolve_connector(self.effect_connectors, tenant, action.resource, action.operation) if action.operation in EFFECT_OPERATIONS else None
             fingerprint = _fingerprint(
                 request_digest, principal.id, _agent_revision(conn, agent), version, target,
                 effect.profile_digest if effect is not None else None,
@@ -253,7 +253,7 @@ class ActionService:
         agent = agent_row(conn, row["agent_id"])
         version, _ = load_policy(conn)
         target = self._observer(row["tenant_id"], row["operation"], row["resource"])
-        effect = resolve_connector(self.effect_connectors, row["tenant_id"], row["resource"]) if row["operation"] in EFFECT_OPERATIONS else None
+        effect = resolve_connector(self.effect_connectors, row["tenant_id"], row["resource"], row["operation"]) if row["operation"] in EFFECT_OPERATIONS else None
         fingerprint = _fingerprint(
             row["request_digest"], row["initiator_id"], _agent_revision(conn, agent), version, target,
             effect.profile_digest if effect is not None else None,
@@ -573,13 +573,13 @@ class ActionService:
             raise HTTPException(404, "Action not found")
         if row["operation"] not in EFFECT_OPERATIONS:
             raise HTTPException(409, "Action has no verified connector")
-        connector = self._verified_connector(principal.tenant_id, row["resource"], row["arguments"])
+        connector = self._verified_connector(principal.tenant_id, row["operation"], row["resource"], row["arguments"])
         row = self._dispatch(conn, principal, action_id, channel=EFFECT_CHANNEL,
                              workflow_job_id=workflow_job_id, effect_connector=connector)
         return record_intent(conn, row, connector, workflow_job_id)
 
     def _pinned_effect(self, probe: EffectProbe) -> VerifiedEffectConnector | None:
-        target = resolve_connector(self.effect_connectors, probe.tenant_id, probe.resource)
+        target = resolve_connector(self.effect_connectors, probe.tenant_id, probe.resource, probe.operation)
         if target is None or target.profile_digest != probe.connector_digest:
             return None
         return target

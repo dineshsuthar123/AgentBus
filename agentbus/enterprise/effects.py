@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, ClassVar, Literal, Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -24,14 +24,17 @@ from .telemetry import trace_context
 
 
 INVOICE_OPERATION = "http.business.invoice.set_status"
-EFFECT_OPERATIONS = frozenset({INVOICE_OPERATION})
+GIT_REF_OPERATION = "git.ref.advance"
+EFFECT_OPERATIONS = frozenset({INVOICE_OPERATION, GIT_REF_OPERATION})
 EFFECT_CHANNEL = "verified_effect"
 _LEASE_SECONDS = 15
 _DEADLINE_SECONDS = 120
 _RESPONSE_LIMIT = 8192
 _IDENTIFIER = r"[a-z0-9][a-z0-9_-]{0,63}"
 _CREDENTIAL_ENV = r"^[A-Z][A-Z0-9_]{0,127}$"
+GIT_REF_RESOURCE = re.compile(rf"git-ref:(?P<connector>{_IDENTIFIER}):(?P<branch>{_IDENTIFIER})")
 _RESOURCE = re.compile(rf"invoice:(?P<connector>{_IDENTIFIER}):(?P<invoice>{_IDENTIFIER})")
+_EFFECT_RESOURCES = {INVOICE_OPERATION: _RESOURCE, GIT_REF_OPERATION: GIT_REF_RESOURCE}
 
 
 class InvoiceStatus(Input):
@@ -88,6 +91,7 @@ class VerifiedEffectConnector(Protocol):
     tenant: str
     name: str
     revision: str
+    operation: ClassVar[str]
 
     @property
     def profile_digest(self) -> str: ...
@@ -101,8 +105,8 @@ class VerifiedEffectConnector(Protocol):
     def observe(self, probe: EffectProbe) -> Observation: ...
 
 
-class BusinessHttpConnector(Input):
-    """Invoice transitions through a pinned origin and separate writer/reader credentials."""
+class PinnedHttpConnector(Input):
+    """Pinned origin and separate write/read credential configuration."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -132,6 +136,39 @@ class BusinessHttpConnector(Input):
             raise ValueError("Writer and observer must use separate credentials")
         return self
 
+    @staticmethod
+    def _credential(name: str) -> str:
+        value = os.getenv(name)
+        if value is None or re.fullmatch(r"[A-Za-z0-9._~+/-]{1,512}={0,8}", value) is None:
+            raise ValueError("Connector credential is unavailable")
+        return value
+
+    def _client(self, credential: str) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=self.origin, trust_env=False, follow_redirects=False, timeout=3,
+            headers={"Authorization": f"Bearer {credential}", "Accept": "application/json", "Accept-Encoding": "identity"},
+        )
+
+    @staticmethod
+    async def _read(client: httpx.AsyncClient, path: str) -> dict:
+        async with client.stream("GET", path) as response:
+            response.raise_for_status()
+            if (response.headers.get("content-type", "").partition(";")[0].lower() != "application/json"
+                    or response.headers.get("content-encoding", "identity").lower() != "identity"):
+                raise ValueError("Unsupported evidence representation")
+            data = bytearray()
+            async for chunk in response.aiter_raw(_RESPONSE_LIMIT):
+                if len(data) + len(chunk) > _RESPONSE_LIMIT:
+                    raise ValueError("Evidence exceeds the connector response limit")
+                data.extend(chunk)
+            return json.loads(data, object_pairs_hook=_unique_fields)
+
+
+class BusinessHttpConnector(PinnedHttpConnector):
+    """Invoice transitions through a pinned origin and separate writer/reader credentials."""
+
+    operation: ClassVar[str] = INVOICE_OPERATION
+
     @property
     def profile_digest(self) -> str:
         return digest_json({"contract": INVOICE_OPERATION, "version": 1, **self.model_dump()})
@@ -159,13 +196,6 @@ class BusinessHttpConnector(Input):
     def validate(self, resource: str, arguments: dict) -> None:
         self._invoice(resource)
         InvoiceStatus.model_validate(arguments)
-
-    @staticmethod
-    def _credential(name: str) -> str:
-        value = os.getenv(name)
-        if value is None or re.fullmatch(r"[A-Za-z0-9._~+/-]{1,512}={0,8}", value) is None:
-            raise ValueError("Connector credential is unavailable")
-        return value
 
     def dispatch(self, probe: EffectProbe) -> None:
         """Send once. The acknowledgement status and response body confer no proof."""
@@ -230,27 +260,6 @@ class BusinessHttpConnector(Input):
                     "observed_status": record.status, "postcondition_matches": matched,
                 })
 
-    def _client(self, credential: str) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            base_url=self.origin, trust_env=False, follow_redirects=False, timeout=3,
-            headers={"Authorization": f"Bearer {credential}", "Accept": "application/json", "Accept-Encoding": "identity"},
-        )
-
-    @staticmethod
-    async def _read(client: httpx.AsyncClient, path: str) -> dict:
-        async with client.stream("GET", path) as response:
-            response.raise_for_status()
-            if (response.headers.get("content-type", "").partition(";")[0].lower() != "application/json"
-                    or response.headers.get("content-encoding", "identity").lower() != "identity"):
-                raise ValueError("Unsupported evidence representation")
-            data = bytearray()
-            async for chunk in response.aiter_raw(_RESPONSE_LIMIT):
-                if len(data) + len(chunk) > _RESPONSE_LIMIT:
-                    raise ValueError("Evidence exceeds the connector response limit")
-                data.extend(chunk)
-            return json.loads(data, object_pairs_hook=_unique_fields)
-
-
 def _unique_fields(pairs):
     fields = dict(pairs)
     if len(fields) != len(pairs):
@@ -276,11 +285,16 @@ def load_effect_connectors(path: str | None, *, preview: bool) -> EffectCatalog:
     if not isinstance(rows, list) or len(rows) > 100:
         raise ValueError("Verified connector catalog requires up to 100 entries")
 
+    from .git_effect import GitRefConnector
+
     catalog: EffectCatalog = {}
     credentials: set[str] = set()
     for row in rows:
         try:
-            connector = BusinessHttpConnector.model_validate(row)
+            connector = (
+                GitRefConnector.model_validate(row) if isinstance(row, dict) and row.get("kind") == "git_ref"
+                else BusinessHttpConnector.model_validate(row)
+            )
         except ValueError:
             raise ValueError("Invalid verified connector configuration") from None
         key = (connector.tenant, connector.name)
@@ -292,9 +306,11 @@ def load_effect_connectors(path: str | None, *, preview: bool) -> EffectCatalog:
     return catalog
 
 
-def resolve_connector(catalog: EffectCatalog, tenant: str, resource: str) -> VerifiedEffectConnector | None:
-    target = _RESOURCE.fullmatch(resource)
-    return catalog.get((tenant, target["connector"])) if target is not None else None
+def resolve_connector(catalog: EffectCatalog, tenant: str, resource: str, operation: str) -> VerifiedEffectConnector | None:
+    resource_pattern = _EFFECT_RESOURCES.get(operation)
+    target = resource_pattern.fullmatch(resource) if resource_pattern is not None else None
+    connector = catalog.get((tenant, target["connector"])) if target is not None else None
+    return connector if connector is not None and connector.operation == operation else None
 
 
 def record_intent(conn, row: dict, connector: VerifiedEffectConnector, workflow_job_id: str | None) -> EffectProbe:

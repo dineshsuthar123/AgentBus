@@ -2,6 +2,8 @@
 
 The business HTTP reference connector changes the status of an invoice in an operator-owned application. It uses a single conditional write and independently reads the target application's durable operation and revision records. The connector issues a versioned observation through the existing enterprise receipt API.
 
+For reviewed branch advances in an owned local repository, use the separate Git profile. [Verified Git ref advances](git-connector.md)
+
 ## Capability contract
 
 | Field | Supported behavior |

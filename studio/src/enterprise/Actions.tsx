@@ -9,6 +9,7 @@ type ActionDetailRecord = Action & {
   effect?: { connector_id: string; connector_revision: string; operation_id: string; deadline_at: string } | null;
 };
 const reconcileRoles = ["owner", "admin", "operator", "security_admin", "service_agent"];
+const verifiedWriteOperations = new Set(["http.business.invoice.set_status", "git.ref.advance"]);
 
 type Mode = "actions" | "approvals" | "verification" | "gateway";
 const emptyStates: Record<Mode, string> = {
@@ -27,7 +28,7 @@ export function ActionsView({ client, mode, initialAction, role = "" }: {
   const page = records.data?.filter((action) => {
     if (mode === "approvals") return action.state === "PENDING_APPROVAL";
     if (mode === "verification") return Boolean(action.verification_state)
-      || (action.operation === "http.business.invoice.set_status" && action.state === "DISPATCHED");
+      || (verifiedWriteOperations.has(action.operation) && action.state === "DISPATCHED");
     if (mode === "gateway") return action.resource.startsWith("mcp:");
     return true;
   }) ?? [];
