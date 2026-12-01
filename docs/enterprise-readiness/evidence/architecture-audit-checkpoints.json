@@ -1,0 +1,151 @@
+{
+  "application_commit": "82058c866279f751fe018594d2b7fe1c6d0ee2be",
+  "arms": [
+    {
+      "arrival_late_ms": {
+        "count": 192,
+        "max": 1.319,
+        "p50": 0.465,
+        "p95": 1.069,
+        "p99": 1.234
+      },
+      "checkpoint": null,
+      "committed": 192,
+      "database_bytes": 180224,
+      "fsync": "on",
+      "offered": 192,
+      "operation_commit_ms": {
+        "count": 192,
+        "max": 8.952,
+        "p50": 2.567,
+        "p95": 3.955,
+        "p99": 4.411
+      },
+      "phase_elapsed_s": 7.9611,
+      "postgres": "18.6",
+      "relation_bytes": {
+        "audit_benchmark_operations": 73728,
+        "audit_events": 106496,
+        "audit_merkle_nodes_0": 0,
+        "audit_merkle_nodes_1": 0,
+        "audit_merkle_nodes_2": 0,
+        "audit_merkle_nodes_3": 0,
+        "audit_merkle_publications": 0,
+        "audit_merkle_streams": 0,
+        "organizations": 0
+      },
+      "synchronous_commit": "on",
+      "v1_append_call_ms": {
+        "count": 192,
+        "max": 4.884,
+        "p50": 0.785,
+        "p95": 1.07,
+        "p99": 2.401
+      },
+      "wal_insert_bytes": 362968,
+      "worker_enabled": false
+    },
+    {
+      "arrival_late_ms": {
+        "count": 192,
+        "max": 2.913,
+        "p50": 0.443,
+        "p95": 1.09,
+        "p99": 1.371
+      },
+      "checkpoint": {
+        "archive_bytes_per_event": 567.96,
+        "archive_growth_bytes": 109048,
+        "checkpoint_size_events": {
+          "count": 13,
+          "max": 32,
+          "p50": 13,
+          "p95": 32,
+          "p99": 32
+        },
+        "independently_verified_archive_events": 192,
+        "outage": {
+          "events_committed_while_https_unavailable": 122,
+          "observed_checkpoint_unavailable_retries": 1,
+          "restart_launch_to_clear_ready_backlog_ms": 1128.302,
+          "restart_launch_to_first_publication_ms": 908.315,
+          "seconds_until_https_ready": 5.055
+        },
+        "publication_lag_all_ms": {
+          "count": 192,
+          "max": 5157.646,
+          "p50": 1333.963,
+          "p95": 4780.303,
+          "p99": 5113.415
+        },
+        "publication_lag_healthy_ms": {
+          "count": 64,
+          "max": 1052.381,
+          "p50": 459.472,
+          "p95": 1000.323,
+          "p99": 1052.381
+        },
+        "publication_lag_interruption_ms": {
+          "count": 128,
+          "max": 5157.646,
+          "p50": 2611.259,
+          "p95": 4904.305,
+          "p99": 5113.415
+        },
+        "publications": 13,
+        "witness_local_database_bytes": 36864,
+        "witness_local_database_growth_bytes": 8192
+      },
+      "committed": 192,
+      "database_bytes": 303104,
+      "fsync": "on",
+      "offered": 192,
+      "operation_commit_ms": {
+        "count": 192,
+        "max": 5.951,
+        "p50": 2.464,
+        "p95": 3.993,
+        "p99": 4.341
+      },
+      "phase_elapsed_s": 7.9608,
+      "postgres": "18.6",
+      "relation_bytes": {
+        "audit_benchmark_operations": 73728,
+        "audit_events": 106496,
+        "audit_merkle_nodes_0": 0,
+        "audit_merkle_nodes_1": 0,
+        "audit_merkle_nodes_2": 90112,
+        "audit_merkle_nodes_3": 0,
+        "audit_merkle_publications": 32768,
+        "audit_merkle_streams": 0,
+        "organizations": 0
+      },
+      "synchronous_commit": "on",
+      "v1_append_call_ms": {
+        "count": 192,
+        "max": 2.864,
+        "p50": 0.771,
+        "p95": 1.02,
+        "p99": 1.447
+      },
+      "wal_insert_bytes": 421736,
+      "worker_enabled": true
+    }
+  ],
+  "format": 1,
+  "harness_commit": "07d2d5d02663819a2b6c0972b0b4a296923a6287",
+  "host": {
+    "logical_cpus": 16,
+    "os": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10"
+  },
+  "profile": {
+    "arrival_events_per_second": 24,
+    "checkpoint_batch_limit": 32,
+    "requested_events_per_arm": 192,
+    "scope": "Native fixture with one synthetic mutation and its mandatory v1 event in each transaction",
+    "worker_enabled_plan": "Stop witness at 25%; restart same TLS process and ledger at 75%",
+    "worker_poll_seconds": 1,
+    "writers_per_arm": 1
+  }
+}
