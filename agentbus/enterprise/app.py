@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import PoolTimeout
 
 from .actions import COUNTER_PREFIX, ActionService, action_row, agent_row, reviewable_action
+from .admission import AdmissionBoundary, AdmissionController
 from .audit import append_event, digest_json, lock_organization
 from .audit_retention import create_retention_router
 from .billing import create_billing_router, is_seat_limit_exceeded
@@ -128,7 +129,8 @@ class RequestBoundary:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
-    db = Database(settings.dsn)
+    admission = settings.admission if settings.admission.mode != "off" else None
+    db = Database(settings.dsn, control_reserve=min(4, admission.control_limit) if admission else 0)
     auth = Authentication(db, preview=settings.preview, oauth=settings.oauth())
     actions = ActionService(
         db, observers=load_observers(settings.observers, preview=settings.preview),
@@ -158,6 +160,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.stripe_sandbox_tenants = frozenset(item.tenant for item in stripe_sandbox.values())
     app.add_middleware(RequestBoundary)
+    if admission is not None:
+        app.add_middleware(AdmissionBoundary, controller=AdmissionController(admission))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_body(request: Request, error: RequestValidationError):

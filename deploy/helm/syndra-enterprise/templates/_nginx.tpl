@@ -3,7 +3,16 @@ pid /tmp/nginx.pid;
 error_log /dev/stderr warn;
 events { worker_connections 2048; }
 http {
-  limit_conn_zone $server_addr zone=enterprise_backend:1m;
+  map "$request_method:$uri" $syndra_control_request {
+      default 0;
+      ~^(?:GET:/(?:healthz|readyz)|PUT:/v1/security/lockdown|POST:/v1/policies)$ 1;
+      ~^DELETE:/v1/(?:agents/[^/]+/(?:credentials/[^/]+|workload-identity)|members/[^/]+)$ 1;
+      ~^POST:/v1/(?:actions/[^/]+/(?:cancel|complete|reconcile)|models/requests/[^/]+/(?:cancel|reconcile)|policies/[^/]+/restore|runtime/(?:workflow-runs/[^/]+/control/(?:cancel|pause)|jobs/[^/]+/cancel))$ 1;
+  }
+  map $syndra_control_request $syndra_execution_key { 0 $server_addr; 1 ""; }
+  map $syndra_control_request $syndra_control_key { 0 ""; 1 $server_addr; }
+  limit_conn_zone $syndra_execution_key zone=enterprise_backend:1m;
+  limit_conn_zone $syndra_control_key zone=enterprise_control:1m;
   include /etc/nginx/mime.types;
   default_type application/octet-stream;
   client_body_temp_path /tmp/client-body;
@@ -31,7 +40,8 @@ http {
         try_files $uri $uri/ /enterprise/index.html;
     }
     location ~ ^/(v1/|scim/v2/|mcp(?:/|$)|[.]well-known/(?:agent-card[.]json$|oauth-protected-resource/v1/mcp/)|docs$|openapi[.]json$) {
-      limit_conn enterprise_backend 128;
+      limit_conn enterprise_backend 120;
+      limit_conn enterprise_control 8;
       limit_conn_status 429;
       error_page 429 = @enterprise_overloaded;
       proxy_pass http://{{ include "syndra.name" . }}-api:8080;

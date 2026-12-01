@@ -13,6 +13,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+from .admission import control_traffic
 from .telemetry import measure_phase, profile_enabled
 
 SCHEMA = "syndra_enterprise"
@@ -55,33 +56,48 @@ def scoped_transaction(connection: psycopg.Connection, tenant_id: str) -> Iterat
 
 
 class Database:
-    def __init__(self, dsn: str, *, max_size: int = 12):
+    def __init__(self, dsn: str, *, max_size: int = 12, control_reserve: int = 0):
+        if not 0 <= control_reserve < max_size:
+            raise ValueError("Invalid control connection reservation")
         self.dsn = dsn
-        self.pool = ConnectionPool(
-            dsn, kwargs={"row_factory": dict_row, "connect_timeout": 4, "autocommit": True},
-            min_size=1, max_size=max_size, timeout=4, max_waiting=64, open=False,
+        self.pool = self._new_pool(max_size - control_reserve)
+        self.control_pool = self._new_pool(control_reserve) if control_reserve else None
+
+    def _new_pool(self, capacity: int) -> ConnectionPool:
+        return ConnectionPool(
+            self.dsn, kwargs={"row_factory": dict_row, "connect_timeout": 4, "autocommit": True},
+            min_size=1, max_size=capacity, timeout=4, max_waiting=64, open=False,
         )
+
+    def _request_pool(self) -> ConnectionPool:
+        if self.control_pool is not None and control_traffic.get():
+            return self.control_pool
+        return self.pool
 
     def open(self) -> None:
         self.pool.open(wait=True, timeout=8)
+        if self.control_pool is not None:
+            self.control_pool.open(wait=True, timeout=8)
 
     def close(self) -> None:
         self.pool.close()
+        if self.control_pool is not None:
+            self.control_pool.close()
 
     @contextmanager
     def transaction(self, tenant_id: str) -> Iterator[psycopg.Connection]:
         if not profile_enabled:
-            with self.pool.connection() as connection, scoped_transaction(connection, tenant_id):
+            with self._request_pool().connection() as connection, scoped_transaction(connection, tenant_id):
                 yield connection
             return
         with ExitStack() as stack:
             with measure_phase("db.connection_acquisition"):
-                connection = stack.enter_context(self.pool.connection())
+                connection = stack.enter_context(self._request_pool().connection())
             with measure_phase("db.transaction"), scoped_transaction(connection, tenant_id):
                 yield connection
 
     def check(self) -> None:
-        with self.pool.connection() as connection:
+        with self._request_pool().connection() as connection:
             role = connection.execute(
                 "SELECT current_user AS name, rolsuper OR rolbypassrls AS bypass "
                 "FROM pg_roles WHERE rolname = current_user"

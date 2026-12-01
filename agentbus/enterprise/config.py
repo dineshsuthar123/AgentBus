@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from .admission import AdmissionSettings
 from .auth import OAuthVerifier
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ class Settings:
     effect_connectors: str | None = None
     model_providers: str | None = None
     stripe_sandbox_destinations: str | None = None
+    admission: AdmissionSettings = field(default_factory=AdmissionSettings)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -52,6 +54,7 @@ class Settings:
             effect_connectors=os.getenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS"),
             model_providers=os.getenv("SYNDRA_ENTERPRISE_MODEL_PROVIDERS"),
             stripe_sandbox_destinations=os.getenv("SYNDRA_ENTERPRISE_STRIPE_SANDBOX_DESTINATIONS"),
+            admission=AdmissionSettings.from_env(),
         )
 
     def oauth(self) -> OAuthVerifier | None:

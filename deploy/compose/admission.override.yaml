@@ -1,0 +1,4 @@
+services:
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_ADMISSION: ${SYNDRA_ENTERPRISE_ADMISSION:-fixed}

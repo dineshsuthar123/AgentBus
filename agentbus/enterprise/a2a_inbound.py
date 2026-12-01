@@ -200,6 +200,8 @@ def _http_problem(error: HTTPException) -> _ProtocolError:
         return _task_missing()
     if error.status_code == 401:
         return _ProtocolError(-32004, "A valid A2A workload credential is required", status=401)
+    if error.status_code == 429:
+        return _ProtocolError(-32603, "A2A admission capacity exhausted", status=429)
     if error.status_code == 403:
         return _ProtocolError(-32004, "The workload may not use this task", status=403)
     return _authority_unavailable()
@@ -716,7 +718,10 @@ def create_a2a_router(public_endpoint: str, *, preview: bool = False, max_inflig
         except ValueError:
             return _error(request_id, _ProtocolError(-32600, "Invalid A2A request metadata"))
         except HTTPException as error:
-            return _error(request_id, _http_problem(error))
+            response = _error(request_id, _http_problem(error))
+            if error.status_code == 429 and error.headers and "X-Syndra-Admission" in error.headers:
+                response.headers["X-Syndra-Admission"] = error.headers["X-Syndra-Admission"]
+            return response
         except (psycopg.Error, PoolTimeout, TooManyRequests):
             return _error(request_id, _authority_unavailable())
         finally:

@@ -12,6 +12,7 @@ import jwt
 from fastapi import HTTPException, Request, Security
 from fastapi.security import HTTPBearer
 
+from .admission import identify_tenant, refusal_headers
 from .db import TENANT_PATTERN
 from .jwks import SigningKeys, check_token_lifetime, key_id
 from .telemetry import measure_phase
@@ -186,11 +187,15 @@ def bearer(request: Request) -> str:
 
 
 def require_principal(request: Request, _documented_scheme=Security(HTTPBearer(auto_error=False))) -> Principal:
-    if "authorization" not in request.headers:
-        browser = getattr(request.app.state, "browser_identity", None)
-        if browser is not None and request.url.path.startswith("/v1/"):
-            return browser.authenticate(request)
-    return request.app.state.auth.identify(bearer(request), organization=request.headers.get("x-syndra-organization"))
+    browser = getattr(request.app.state, "browser_identity", None)
+    if "authorization" not in request.headers and browser is not None and request.url.path.startswith("/v1/"):
+        principal = browser.authenticate(request)
+    else:
+        principal = request.app.state.auth.identify(bearer(request), organization=request.headers.get("x-syndra-organization"))
+    refusal = identify_tenant(request.scope, principal.tenant_id)
+    if refusal is not None:
+        raise HTTPException(429, "Enterprise admission limit reached", headers=refusal_headers(refusal))
+    return principal
 
 
 def validate_current(conn, principal: Principal) -> None:

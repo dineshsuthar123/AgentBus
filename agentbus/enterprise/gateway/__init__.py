@@ -19,6 +19,7 @@ from jsonschema import Draft202012Validator
 from opentelemetry import trace
 from starlette.requests import ClientDisconnect
 
+from ..admission import identify_tenant, refusal_headers
 from ..telemetry import measure_phase, profile_enabled, trace_context
 from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
 from .circuit import CircuitOpen, UpstreamAttempt, UpstreamCircuit
@@ -519,6 +520,11 @@ def create_gateway_router(
             if scheme.lower() != "bearer" or not bearer or len(bearer) > 8192 or any(char.isspace() for char in bearer):
                 raise GatewayError(401, 1005, "MCP bearer credential required")
             identity = await _authority_call(authority.authorize, bearer, audience)
+            refusal = identify_tenant(request.scope, identity.tenant)
+            if refusal is not None:
+                response = render_error(GatewayError(429, 1004, "Enterprise admission limit reached"))
+                response.headers.update(refusal_headers(refusal))
+                return response
             peer = _Peer(identity, bearer, audience)
             route = routes.get((identity.tenant, connector_name))
             if route is None or not route.connector.enabled:
