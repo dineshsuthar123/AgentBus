@@ -41,6 +41,7 @@ PROFILES = {
 SERVER_REFUSALS = {
     "ingress_backpressure", "queue_backpressure", "connector_quota",
     "gateway_backpressure", "policy_quota", "rate_limited",
+    "execution_admission", "tenant_admission", "control_admission", "deadline_admission",
 }
 COMPOSE = (
     "docker", "compose", "-p", PROJECT, "--env-file", "deploy/compose/.env",
@@ -131,7 +132,10 @@ def evidence(response: httpx.Response) -> dict:
     rpc = payload.get("error", {}) if isinstance(payload, dict) else {}
     rpc_message = rpc.get("message") if isinstance(rpc, dict) else None
     if status == 429:
-        if reason == "Enterprise ingress is at capacity":
+        admission = response.headers.get("x-syndra-admission")
+        if admission in {"execution", "tenant", "control", "deadline"}:
+            category = f"{admission}_admission"
+        elif reason == "Enterprise ingress is at capacity":
             category = "ingress_backpressure"
         elif reason == "RUNTIME_QUEUE_FULL":
             category = "queue_backpressure"
@@ -433,8 +437,13 @@ def main() -> None:
     if args.interrupt_at is not None and not 1 <= args.interrupt_at <= args.seconds - 10:
         parser.error("A peer interruption requires at least ten seconds remaining in the run.")
     source = command("git", "rev-parse", "HEAD")
-    api_id = compose("ps", "-q", "api")
-    image = command("docker", "inspect", api_id, "--format", "{{.Image}}")
+    api_ids = compose("ps", "--status", "running", "-q", "api").splitlines()
+    if not api_ids:
+        parser.error("The benchmark has no running API replica")
+    api_images = set(command("docker", "inspect", *api_ids, "--format", "{{.Image}}").splitlines())
+    if len(api_images) != 1:
+        parser.error("The benchmark requires one exact application image across its API replicas")
+    image, = api_images
     labels = json.loads(command("docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}")) or {}
     progress = args.output.with_suffix(".progress.json")
     report = asyncio.run(run(
@@ -445,6 +454,7 @@ def main() -> None:
     report["harness_commit"] = source
     report["service_commit"] = labels.get("org.opencontainers.image.revision")
     report["service_image"] = image
+    report["api_replicas"] = len(api_ids)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     progress.unlink(missing_ok=True)
     print(json.dumps({k: v for k, v in report.items() if k not in {"segments", "samples"}}, indent=2, sort_keys=True))

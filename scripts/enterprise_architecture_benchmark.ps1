@@ -8,6 +8,8 @@ param(
     [int[]]$ArrivalRates = @(20, 25, 30, 35),
     [int]$ClosedSeconds = 90,
     [int]$OpenSeconds = 60,
+    [ValidateRange(1, 4)] [int]$ApiReplicas = 1,
+    [ValidateRange(1, 4)] [int]$WorkerReplicas = 1,
     [string[]]$AdditionalOverride = @()
 )
 
@@ -76,7 +78,7 @@ try {
         docker @compose exec -T db createdb -U syndra_preview_admin -T $SeedDatabase $database *> "$case-clone.log"
         Assert-Previous ($LASTEXITCODE -eq 0) "Cannot create $database from $SeedDatabase"
         $env:SYNDRA_ENTERPRISE_LOAD_DATABASE = $database
-        docker @compose up -d --no-build --wait db migrate api studio worker telemetry *> "$case-up.log"
+        docker @compose up -d --no-build --wait --scale "api=$ApiReplicas" --scale "worker=$WorkerReplicas" db migrate api studio worker telemetry *> "$case-up.log"
         Assert-Previous ($LASTEXITCODE -eq 0) "Cannot start services for $($trial.name)"
         docker @compose exec -T db psql -U syndra_preview_admin -d $database -X -v ON_ERROR_STOP=1 -c 'SELECT pg_stat_statements_reset();' *> "$case-stats-reset.log"
         Assert-Previous ($LASTEXITCODE -eq 0) 'Cannot reset statement diagnostics'
@@ -90,7 +92,7 @@ try {
         $after = Read-WalPosition $database
         $wal = docker @compose exec -T db psql -U syndra_preview_admin -d $database -X -qAt -c "SELECT pg_wal_lsn_diff('$after','$before');"
         Assert-Previous ($LASTEXITCODE -eq 0 -and $wal -match '^\d+$') 'Cannot calculate WAL growth'
-        @{database=$database; seed_database=$SeedDatabase; wal_bytes=[long]$wal} |
+        @{database=$database; seed_database=$SeedDatabase; wal_bytes=[long]$wal; api_replicas=$ApiReplicas; worker_replicas=$WorkerReplicas} |
             ConvertTo-Json | Set-Content "$case-wal.json"
         docker @compose exec -T db psql -U syndra_preview_admin -d $database -X --csv -v ON_ERROR_STOP=1 -c "SELECT calls,round(total_exec_time::numeric,2) AS total_ms, round(mean_exec_time::numeric,3) AS mean_ms,shared_blks_hit,shared_blks_read,query FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) AND userid=(SELECT oid FROM pg_roles WHERE rolname='syndra_enterprise_service') ORDER BY total_exec_time DESC LIMIT 24;" *> "$case-statements.csv"
         Assert-Previous ($LASTEXITCODE -eq 0) 'Cannot export statement diagnostics'

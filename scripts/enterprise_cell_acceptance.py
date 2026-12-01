@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 from collections import Counter
+from ipaddress import IPv4Network, ip_network
 from pathlib import Path
 from secrets import token_hex, token_urlsafe
 from tempfile import TemporaryDirectory
@@ -24,6 +25,23 @@ def docker(*args: str, env: dict[str, str], tolerate_failure: bool = False) -> s
     if result.returncode and not tolerate_failure:
         raise RuntimeError(f"Docker {args[0]} failed: {result.stderr[-1000:]}")
     return result.stdout.strip()
+
+
+def unused_subnets(environment: dict[str, str], count: int) -> tuple[IPv4Network, ...]:
+    ids = docker("network", "ls", "-q", env=environment).splitlines()
+    networks = json.loads(docker("network", "inspect", *ids, env=environment))
+    taken = [
+        ip_network(entry["Subnet"])
+        for network in networks for entry in network["IPAM"]["Config"] or []
+        if "Subnet" in entry and ":" not in entry["Subnet"]
+    ]
+    available = []
+    for candidate in IPv4Network("10.241.0.0/16").subnets(new_prefix=28):
+        if all(not candidate.overlaps(subnet) for subnet in taken):
+            available.append(candidate)
+            if len(available) == count:
+                return tuple(available)
+    raise RuntimeError("No free private CIDR range for the disposable cell fixture")
 
 
 def owner(token: str, hostname: str) -> dict:
@@ -83,20 +101,23 @@ def qualify(service_image: str, studio_image: str, port: int, admission: str) ->
     with TemporaryDirectory(prefix="syndra-cells-") as directory:
         origin = Path(directory)
         output = origin / "deployment"
-        render(layout, output, port)
+        subnets = unused_subnets(environment, 11)
+        render(layout, output, port, private_subnets=subnets[:9])
         networks = []
         cell_commands = {}
         router = ("compose", "-p", f"{namespace}-router", "-f", str(output / "router.compose.json"))
         try:
             tokens = {}
-            for cell in layout.cells:
+            for cell, subnet in zip(layout.cells, subnets[9:]):
                 network = layout.network(cell)
-                docker("network", "create", "--internal", "--label", "syndra.disposable=cell-acceptance", network,
+                docker("network", "create", "--internal", "--subnet", str(subnet),
+                       "--label", "syndra.disposable=cell-acceptance", network,
                        env=environment)
                 networks.append(network)
                 env_file = origin / f"{cell.name}.env"
                 env_file.write_text(f"SYNDRA_DB_ADMIN_PASSWORD={token_urlsafe(32)}\n"
-                                    f"SYNDRA_DB_SERVICE_PASSWORD={token_urlsafe(32)}\n", encoding="utf-8")
+                                    f"SYNDRA_DB_SERVICE_PASSWORD={token_urlsafe(32)}\n"
+                                    f"SYNDRA_IDENTITY_PASSWORD={token_urlsafe(32)}\n", encoding="utf-8")
                 command = ("compose", "-p", layout.project(cell), "--env-file", str(env_file),
                            "-f", "deploy/compose/compose.yaml", "-f", str(output / f"{cell.name}.override.yaml"))
                 cell_commands[cell.name] = command

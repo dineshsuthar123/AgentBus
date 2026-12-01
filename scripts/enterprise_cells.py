@@ -5,11 +5,13 @@ import argparse
 import json
 import re
 from dataclasses import dataclass
+from ipaddress import IPv4Network
 from pathlib import Path
 
 _SLUG = r"[a-z][a-z0-9-]{0,22}[a-z0-9]"
 _TENANT = r"[a-z][a-z0-9-]{0,62}"
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_BASE_NETWORKS = ("front", "data", "proxy", "integrations")
 
 
 @dataclass(frozen=True)
@@ -125,8 +127,8 @@ http {
 """
 
 
-def cell_override(layout: Layout, cell: Cell) -> str:
-    return f"""services:
+def cell_override(layout: Layout, cell: Cell, private_subnets: tuple[IPv4Network, ...] = ()) -> str:
+    base = f"""services:
   migrate:
     image: ${{SYNDRA_CELL_SERVICE_IMAGE:?Set a cell service image}}
   api:
@@ -148,14 +150,21 @@ networks:
     name: {layout.network(cell)}
     external: true
 """
+    for network, subnet in zip(_BASE_NETWORKS, private_subnets):
+        base += f"  {network}:\n    ipam:\n      config: [{{subnet: {subnet}}}]\n"
+    return base
 
 
-def render(layout: Layout, output: Path, port: int) -> None:
+def render(layout: Layout, output: Path, port: int, *,
+           private_subnets: tuple[IPv4Network, ...] = ()) -> None:
     if not 1024 <= port <= 65535:
         raise ValueError("Use a loopback router port from 1024 to 65535")
     output.mkdir(parents=True, exist_ok=False)
     config = output / "router.conf"
     config.write_text(router_configuration(layout), encoding="utf-8")
+    if private_subnets and len(private_subnets) != 1 + len(_BASE_NETWORKS) * len(layout.cells):
+        raise ValueError("Expected one explicit subnet per Compose network")
+    front = {"ipam": {"config": [{"subnet": str(private_subnets[0])}]}} if private_subnets else {}
     networks = {cell.name: {"name": layout.network(cell), "external": True} for cell in layout.cells}
     router = {
         "services": {
@@ -173,11 +182,13 @@ def render(layout: Layout, output: Path, port: int) -> None:
                 "volumes": [{"type": "bind", "source": "./router.conf", "target": "/etc/nginx/nginx.conf", "read_only": True}],
             },
         },
-        "networks": {"front": {}, **networks},
+        "networks": {"front": front, **networks},
     }
     (output / "router.compose.json").write_text(json.dumps(router, indent=2) + "\n", encoding="utf-8")
-    for cell in layout.cells:
-        (output / f"{cell.name}.override.yaml").write_text(cell_override(layout, cell), encoding="utf-8")
+    for number, cell in enumerate(layout.cells):
+        offset = 1 + number * len(_BASE_NETWORKS)
+        chosen = private_subnets[offset:offset + len(_BASE_NETWORKS)]
+        (output / f"{cell.name}.override.yaml").write_text(cell_override(layout, cell, chosen), encoding="utf-8")
 
 
 def main() -> None:
