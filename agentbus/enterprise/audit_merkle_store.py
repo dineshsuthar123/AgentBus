@@ -221,19 +221,19 @@ def complete(
     )
 
 
+CHECKPOINT_STATUS_SQL = """
+    SELECT s.witness_stream,s.published_size,s.indexed_size,o.audit_sequence AS committed_size,
+           CASE WHEN e.sequence IS NOT NULL
+                THEN GREATEST(0,EXTRACT(epoch FROM statement_timestamp() - e.created_at))
+           END AS oldest_unpublished_seconds
+    FROM audit_merkle_streams s JOIN organizations o ON o.id = s.tenant_id
+    LEFT JOIN audit_events e ON e.tenant_id = s.tenant_id AND e.sequence = s.published_size + 1
+    WHERE s.tenant_id = %(tenant)s
+"""
+
+
 def status(conn, tenant: str) -> dict:
-    row = conn.execute(
-        """
-        SELECT s.witness_stream,s.published_size,s.indexed_size,o.audit_sequence AS committed_size,
-               CASE WHEN e.sequence IS NOT NULL
-                    THEN GREATEST(0,EXTRACT(epoch FROM clock_timestamp() - e.created_at))
-               END AS oldest_unpublished_seconds
-        FROM audit_merkle_streams s JOIN organizations o ON o.id = s.tenant_id
-        LEFT JOIN audit_events e ON e.tenant_id = s.tenant_id AND e.sequence = s.published_size + 1
-        WHERE s.tenant_id = %s
-        """,
-        (tenant,),
-    ).fetchone()
+    row = conn.execute(CHECKPOINT_STATUS_SQL, {"tenant": tenant}).fetchone()
     if row is None:
         raise ValueError("Organization is not enrolled for audit Merkle checkpoints")
     if row["committed_size"] < row["indexed_size"] or (

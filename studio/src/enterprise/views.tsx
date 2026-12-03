@@ -10,12 +10,19 @@ interface Summary {
   agents: { total: number; enabled: number };
   actions: { decision: string; state: string; verification_state: string | null; count: number }[];
   open_alerts: number;
+  audit_checkpoint?: {
+    committed_size: number;
+    indexed_size: number;
+    published_size: number;
+    oldest_unpublished_seconds: number | null;
+  };
 }
 
 export function Overview({ client, openAction }: { client: Client; openAction: (id: string) => void }) {
   const actions = useRecords<Action>(client, "/v1/actions");
   const summary = useDetail<Summary>(client, "/v1/observability/summary", actions.updated?.getTime());
   const records = summary?.data?.actions;
+  const checkpoint = summary?.data?.audit_checkpoint;
   const audit = useRecords<AuditEvent>(client, "/v1/audit");
   const metrics = [
     { label: "Enabled agents", value: summary?.data?.agents?.enabled, icon: Cpu },
@@ -38,6 +45,14 @@ export function Overview({ client, openAction }: { client: Client; openAction: (
     <div className="ent-overview-title"><h2>Operations snapshot</h2><span>Action activity over the past 24 hours</span></div>
     <div className="ent-metrics">{metrics.map(({ label, value, icon: Icon }) => <article key={label}><div><span>{label}</span><Icon size={19} aria-hidden="true" /></div><strong>{value ?? "—"}</strong></article>)}</div>
     {summary?.error && <Feedback error={summary.error} />}
+    {checkpoint && <section className="ent-panel" aria-label="Audit checkpoint progress">
+      <h2>Audit checkpoint progress</h2>
+      <p>Archived and witnessed through event {checkpoint.published_size.toLocaleString()} of {checkpoint.committed_size.toLocaleString()}.</p>
+      {checkpoint.indexed_size > checkpoint.committed_size ? <Feedback error="The indexed checkpoint exceeds the current audit head." /> :
+        checkpoint.published_size < checkpoint.committed_size &&
+          (checkpoint.oldest_unpublished_seconds === null ? <Feedback error="The next audit event is unavailable." /> :
+            <p>Oldest event awaiting publication is {Math.floor(checkpoint.oldest_unpublished_seconds).toLocaleString()} seconds old.</p>)}
+    </section>}
     <div className="ent-two-up">
       <section className="ent-panel ent-traffic">
         <h2>Audit event volume</h2>

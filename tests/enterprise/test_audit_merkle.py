@@ -235,6 +235,12 @@ def test_merkle_checkpoint_worker_archives_before_retention(audit_history, tmp_p
                 assert second_run.returncode == 0, second_run.stderr.decode()
                 second = json.loads(second_run.stdout)["publication"]
                 assert second["tree_size"] == 4
+                checkpoint = success(owner.get("/v1/observability/summary"))["audit_checkpoint"]
+                assert checkpoint["published_size"] == checkpoint["indexed_size"] == 4
+                assert checkpoint["committed_size"] > 4
+                assert checkpoint["oldest_unpublished_seconds"] is not None
+                with client(server, beta["credential"]["token"]) as other:
+                    assert "audit_checkpoint" not in success(other.get("/v1/observability/summary"))
 
             hold = success(owner.post("/v1/audit/holds", json={"from_sequence": 2, "case_reference": "audit-review"}), 201)
             assert owner.post("/v1/audit/retention/sweep", json=sweep).status_code == 409

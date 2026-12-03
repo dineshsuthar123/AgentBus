@@ -10,6 +10,7 @@ from opentelemetry.context import Context
 from pydantic import BaseModel, Field
 
 from .audit import append_event, lock_organization
+from .audit_merkle_store import CHECKPOINT_STATUS_SQL
 from .auth import Principal, require_principal, validate_current
 from .evidence import compliance_package, load_audit_page, siem_events
 from .models import Identifier, Input, Label
@@ -324,7 +325,7 @@ def create_operations_router() -> APIRouter:
         actor.require("owner", "admin", "operator", "auditor", "viewer", "security_admin", "policy_admin", "developer", "approver")
         with request.app.state.db.transaction(actor.tenant_id) as conn:
             summary = conn.execute(
-                """
+                f"""
                 SELECT
                     (SELECT jsonb_build_object(
                         'total', count(*), 'enabled', count(*) FILTER (WHERE enabled)
@@ -342,10 +343,13 @@ def create_operations_router() -> APIRouter:
                         WHERE tenant_id = %(tenant)s GROUP BY status
                     ) j) AS workflows,
                     (SELECT count(*) FROM security_alerts
-                     WHERE tenant_id = %(tenant)s AND state = 'OPEN') AS open_alerts
+                     WHERE tenant_id = %(tenant)s AND state = 'OPEN') AS open_alerts,
+                    (SELECT to_jsonb(s) - 'witness_stream' FROM ({CHECKPOINT_STATUS_SQL}) s) AS audit_checkpoint
                 """,
                 {"tenant": actor.tenant_id},
             ).fetchone()
+            if summary["audit_checkpoint"] is None:
+                del summary["audit_checkpoint"]
             return {"window_hours": 24, **summary}
 
     return router

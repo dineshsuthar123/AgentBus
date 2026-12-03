@@ -1,0 +1,44 @@
+{
+  "acceptance_harness_commit": "aa05df8",
+  "admission": "fixed",
+  "east_lockdown_persisted_after_restart": true,
+  "fixture_retries": [
+    "Inert identity service required a disposable interpolation value.",
+    "Docker default pools were exhausted. The final run used explicit unused private subnets."
+  ],
+  "images": {
+    "api": {
+      "id": "sha256:96fdaf52cd833477b5eaba12f22bf6541ef5019963a936ec98b9ea3e9cca46c7",
+      "revision": "209615ca724de4873b31fd31ad1b4c7ca0c9af33"
+    },
+    "studio": {
+      "id": "sha256:32555890c7ce43a8f7ced6891547a41d5bec0ba173ed6c9095d0db6094e23eb9",
+      "revision": "209615ca724de4873b31fd31ad1b4c7ca0c9af33"
+    }
+  },
+  "independent_transit_networks": true,
+  "pressure": {
+    "east_lockdown": true,
+    "east_statuses": {
+      "200": 13,
+      "429": 115
+    },
+    "elapsed_seconds": 0.797,
+    "west_successes": 16
+  },
+  "profile": "two-compose-cells",
+  "raw_report_sha256": "7176f5a1e3f073006270c5bad7f5914087d9335a2f4ada9d95e89411be9bc9c5",
+  "replicas": {
+    "east": {
+      "api": 2,
+      "worker": 2
+    },
+    "west": {
+      "api": 1,
+      "worker": 1
+    }
+  },
+  "unknown_tenant_host_denied": true,
+  "west_healthy_during_east_outage": true,
+  "wrong_cell_credentials_denied": true
+}

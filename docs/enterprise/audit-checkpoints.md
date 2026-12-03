@@ -31,6 +31,8 @@ python -m agentbus.enterprise.audit_merkle_worker proof --tenant preview --witne
 
 Use `--from-size` with `proof` to obtain a consistency proof from a previously published size. Use `verify-archive` with `--archive` and `--digest` to re-verify a segment independently of PostgreSQL. The witness serves `GET /v2/witness/trees/head` and `GET /v2/witness/trees/<size>` for the read identity. Compare the result to a previously trusted checkpoint when checking for rollback.
 
+Enterprise Studio shows the persisted checkpoint progress and oldest pending event for enrolled organizations. It reports an unavailable next event when the ledger has a gap.
+
 The worker processes up to 256 rows per batch and bounds the archive segment to 16 MiB. It polls every two seconds by default and reports the oldest committed event awaiting publication against a configurable 60-second delay objective. A batch whose witness or archive write is interrupted remains pending. A restart retries that exact indexed prefix and reconciles the independently read receipt before advancing the active retirement boundary. When the witness or archive is unavailable, the worker reports the error and retains source evidence. Continuous lag within the objective depends on worker capacity and healthy dependencies. [PostgreSQL read committed semantics](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-READ-COMMITTED) · [Transactional outbox failure modes](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)
 
 ## Trust and qualification

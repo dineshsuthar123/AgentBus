@@ -1,0 +1,20 @@
+{
+  "application_policy_commit": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012",
+  "artifact_sha256": "9642279ed09d959c34592d859c1373ad98e9fe7e3b34b772e991173fa604882c",
+  "cedar_version": "4.15.0",
+  "checked": 640,
+  "native_coverage": {
+    "allow": 106,
+    "deny": 534,
+    "overlapping_allow_and_deny": 71
+  },
+  "policy_sets": 40,
+  "scope": "Allow/deny only with exact and prefix resources, operation, project, environment and agent scope.",
+  "seed": 715,
+  "unverified_semantics": [
+    "approval obligations",
+    "deferred outcomes",
+    "independent verification obligations",
+    "live authority and durable quotas"
+  ]
+}
