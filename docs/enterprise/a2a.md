@@ -51,11 +51,38 @@ The Python `GovernedA2AClient` accepts an operator-reviewed endpoint and a separ
 
 An upstream response is recorded as peer-reported evidence, with an `UNVERIFIABLE` outcome for external operations. After an interrupted peer exchange the result is `UNCERTAIN` and the same action cannot dispatch again. A supervisor can inspect the action and request a separately authorized remote status read. [A2A operation semantics](https://a2a-protocol.org/v1.0.0/specification/#33-operation-semantics)
 
+## Stream from a reviewed remote peer
+
+The Python SDK supports A2A 1.0 JSON-RPC `SendStreamingMessage` and `SubscribeToTask`. Authorize `a2a.message.stream` on `a2a:<peer>` and `a2a.task.subscribe` on `a2a:<peer>:task:<task-id>`. The stream and subscription each use an exact, single-use dispatch permit. The existing synchronous send, get and cancel methods keep their separate policy operations. [A2A JSON-RPC streaming binding](https://a2a-protocol.org/v1.0.0/specification/#942-sendstreamingmessage)
+
+Streaming requires an operator-provisioned `A2ADelegation` with the precise local tenant and workload agent, reviewed peer endpoint, scope revision, allowed operations, a dedicated peer bearer, and an optional upstream tenant. Use a separately issued bearer with the narrowest available peer audience and permissions. Syndra checks the live authenticated workload against the binding before submitting and checks live authority again at dispatch. Approvals bind the endpoint, request digest, and the revision and contents of the delegated scope. Change the revision when reviewing a change to the credential's permissions or audience. The peer applies its own bearer and tenant checks. This profile uses a provisioned credential, with no OAuth token exchange or automatic credential forwarding. [A2A authentication and authorization](https://a2a-protocol.org/v1.0.0/specification/#7-security)
+
+```python
+from agentbus.enterprise.a2a import A2ADelegation, GovernedA2AClient, STREAM_OPERATION
+from agentbus.enterprise.sdk import ControlPlaneClient
+
+control = ControlPlaneClient(control_url, workload_bearer)
+scope = A2ADelegation(
+    tenant_id=tenant_id, agent_id=agent_id, peer="reviewed-peer",
+    endpoint=reviewed_url, revision="reviewed-scope-1",
+    operations=frozenset({STREAM_OPERATION}), bearer=peer_bearer,
+    remote_tenant="upstream-project",
+)
+a2a = GovernedA2AClient(control, agent_id, scope.peer, scope.endpoint, delegation=scope)
+async with a2a.stream_message("Send the reviewed request", idempotency_key=operation_key) as stream:
+    async for event in stream.events:
+        process_peer_event(event)
+```
+
+Consume the iterator to exhaustion inside its context. One standalone message or one task followed by its status and artifact events is accepted. The SDK checks every JSON-RPC response ID and ties task updates to the original task and context. The peer exchange allows up to 256 SSE events, 512 KiB of uncompressed response, and 15 seconds after confirmed dispatch. Artifact URLs remain values supplied by the peer. They are never fetched automatically.
+
+The caller receives the live events. The control plane retains a digest of the ordered canonical events and their count, through its existing result-evidence digest. A valid closing event and EOF record `UNVERIFIABLE`. Early exit, timeout, malformed events and premature EOF record `UNCERTAIN`. If a report cannot be stored, the existing reconciliation outbox retains the pending effect. The SDK does not retry the remote call or send cancellation on stream exit. To inspect a task again, make a separately authorized `subscribe_task` or `get_task` call with a new idempotency key. [A2A task lifecycle and streaming](https://a2a-protocol.org/v1.0.0/specification/#35-task-update-delivery-mechanisms)
+
 ## Test interoperability
 
 ```powershell
 python -m pip install -e '.[enterprise,dev]' 'a2a-sdk[http-server]==1.3.1'
-python -m pytest tests/enterprise/test_a2a_inbound.py tests/enterprise/test_a2a.py -q
+python -m pytest tests/enterprise/test_a2a_inbound.py tests/enterprise/test_a2a.py tests/enterprise/test_a2a_outbound_stream.py -q
 ```
 
-Set the disposable PostgreSQL admin and service-role DSNs through `SYNDRA_ENTERPRISE_TEST_ADMIN_DSN` and `SYNDRA_ENTERPRISE_TEST_DSN`. The tests exercise the official independent client over TCP, the native worker, tenant and workload isolation, credential revocation, bounded waits, idempotency, cancellation, restart continuity, durable trace propagation, and ordered live SSE across simultaneous streams. [A2A Python SDK release](https://pypi.org/project/a2a-sdk/1.3.1/)
+Set the disposable PostgreSQL admin and service-role DSNs through `SYNDRA_ENTERPRISE_TEST_ADMIN_DSN` and `SYNDRA_ENTERPRISE_TEST_DSN`. The tests exercise the official independent client over TCP, the native worker, tenant and workload isolation, credential revocation, bounded waits, idempotency, cancellation, restart continuity, durable trace propagation, and ordered live SSE across simultaneous streams. The outbound profile uses the independently packaged SDK peer to verify streamed send, task subscription, separate upstream scope, and ordered artifact updates. [A2A Python SDK release](https://pypi.org/project/a2a-sdk/1.3.1/)

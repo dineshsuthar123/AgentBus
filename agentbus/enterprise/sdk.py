@@ -213,6 +213,9 @@ class ControlPlaneClient:
             "environment": environment, "framework": framework, "provider": provider, "version": version,
         })
 
+    def identity(self) -> dict[str, Any]:
+        return self._request("GET", "/v1/me")
+
     def issue_agent_credential(self, agent_id: str, ttl_seconds: int = 3600) -> Credential:
         return self._request("POST", f"/v1/agents/{quote(agent_id, safe='')}/credentials", {
             "ttl_seconds": ttl_seconds,
