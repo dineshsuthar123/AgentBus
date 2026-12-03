@@ -25,16 +25,22 @@ from .telemetry import trace_context
 
 INVOICE_OPERATION = "http.business.invoice.set_status"
 GIT_REF_OPERATION = "git.ref.advance"
-EFFECT_OPERATIONS = frozenset({INVOICE_OPERATION, GIT_REF_OPERATION})
+KUBERNETES_SCALE_OPERATION = "kubernetes.deployment.scale"
+EFFECT_OPERATIONS = frozenset({INVOICE_OPERATION, GIT_REF_OPERATION, KUBERNETES_SCALE_OPERATION})
 EFFECT_CHANNEL = "verified_effect"
 _LEASE_SECONDS = 15
 _DEADLINE_SECONDS = 120
 _RESPONSE_LIMIT = 8192
 _IDENTIFIER = r"[a-z0-9][a-z0-9_-]{0,63}"
 _CREDENTIAL_ENV = r"^[A-Z][A-Z0-9_]{0,127}$"
+KUBE_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+KUBERNETES_SCALE_RESOURCE = re.compile(rf"deployment:(?P<connector>{_IDENTIFIER}):(?P<deployment>{KUBE_LABEL})")
 GIT_REF_RESOURCE = re.compile(rf"git-ref:(?P<connector>{_IDENTIFIER}):(?P<branch>{_IDENTIFIER})")
 _RESOURCE = re.compile(rf"invoice:(?P<connector>{_IDENTIFIER}):(?P<invoice>{_IDENTIFIER})")
-_EFFECT_RESOURCES = {INVOICE_OPERATION: _RESOURCE, GIT_REF_OPERATION: GIT_REF_RESOURCE}
+_EFFECT_RESOURCES = {
+    INVOICE_OPERATION: _RESOURCE, GIT_REF_OPERATION: GIT_REF_RESOURCE,
+    KUBERNETES_SCALE_OPERATION: KUBERNETES_SCALE_RESOURCE,
+}
 
 
 class InvoiceStatus(Input):
@@ -85,6 +91,13 @@ class Observation:
     evidence: dict
 
 
+@dataclass(frozen=True)
+class PreDispatchConflict:
+    """An independently observed precondition mismatch before any write was attempted."""
+
+    evidence: dict
+
+
 class VerifiedEffectConnector(Protocol):
     """A connector can authorize one write and independently prove its observed outcome."""
 
@@ -92,6 +105,7 @@ class VerifiedEffectConnector(Protocol):
     name: str
     revision: str
     operation: ClassVar[str]
+    observe_at_deadline: ClassVar[bool]
 
     @property
     def profile_digest(self) -> str: ...
@@ -100,7 +114,7 @@ class VerifiedEffectConnector(Protocol):
 
     def validate(self, resource: str, arguments: dict) -> None: ...
 
-    def dispatch(self, probe: EffectProbe) -> None: ...
+    def dispatch(self, probe: EffectProbe) -> PreDispatchConflict | None: ...
 
     def observe(self, probe: EffectProbe) -> Observation: ...
 
@@ -109,6 +123,7 @@ class PinnedHttpConnector(Input):
     """Pinned origin and separate write/read credential configuration."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+    observe_at_deadline: ClassVar[bool] = False
 
     tenant: Annotated[str, Field(pattern=f"^{TENANT_PATTERN}$")]
     name: Annotated[str, Field(pattern=f"^{_IDENTIFIER}$")]
@@ -150,15 +165,15 @@ class PinnedHttpConnector(Input):
         )
 
     @staticmethod
-    async def _read(client: httpx.AsyncClient, path: str) -> dict:
+    async def _read(client: httpx.AsyncClient, path: str, *, limit: int = _RESPONSE_LIMIT) -> dict:
         async with client.stream("GET", path) as response:
             response.raise_for_status()
             if (response.headers.get("content-type", "").partition(";")[0].lower() != "application/json"
                     or response.headers.get("content-encoding", "identity").lower() != "identity"):
                 raise ValueError("Unsupported evidence representation")
             data = bytearray()
-            async for chunk in response.aiter_raw(_RESPONSE_LIMIT):
-                if len(data) + len(chunk) > _RESPONSE_LIMIT:
+            async for chunk in response.aiter_raw(limit):
+                if len(data) + len(chunk) > limit:
                     raise ValueError("Evidence exceeds the connector response limit")
                 data.extend(chunk)
             return json.loads(data, object_pairs_hook=_unique_fields)
@@ -286,21 +301,28 @@ def load_effect_connectors(path: str | None, *, preview: bool) -> EffectCatalog:
         raise ValueError("Verified connector catalog requires up to 100 entries")
 
     from .git_effect import GitRefConnector
+    from .kubernetes_effect import KubernetesScaleConnector
 
+    kinds = {"git_ref": GitRefConnector, "kubernetes_scale": KubernetesScaleConnector}
     catalog: EffectCatalog = {}
     credentials: set[str] = set()
+    kubernetes_targets: set[tuple[str, int, str, str]] = set()
     for row in rows:
         try:
-            connector = (
-                GitRefConnector.model_validate(row) if isinstance(row, dict) and row.get("kind") == "git_ref"
-                else BusinessHttpConnector.model_validate(row)
-            )
+            kind = row.get("kind") if isinstance(row, dict) else None
+            profile = kinds.get(kind, BusinessHttpConnector) if isinstance(kind, str) else BusinessHttpConnector
+            connector = profile.model_validate(row)
         except ValueError:
             raise ValueError("Invalid verified connector configuration") from None
         key = (connector.tenant, connector.name)
         names = {connector.writer_credential_env, connector.observer_credential_env}
         if key in catalog or credentials & names or (urlsplit(connector.origin).scheme == "http" and not preview):
             raise ValueError("Duplicate connector, reused credential binding, or preview-only origin")
+        if isinstance(connector, KubernetesScaleConnector):
+            claimed = connector.target_keys
+            if kubernetes_targets & claimed:
+                raise ValueError("Duplicate Kubernetes Deployment target")
+            kubernetes_targets.update(claimed)
         catalog[key] = connector
         credentials.update(names)
     return catalog

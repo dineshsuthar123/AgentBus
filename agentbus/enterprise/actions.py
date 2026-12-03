@@ -17,7 +17,7 @@ from .authority import (
 )
 from .billing import meter_dispatch
 from .effects import (
-    EFFECT_CHANNEL, EFFECT_OPERATIONS, EffectCatalog, EffectProbe, Observation, VerifiedEffectConnector,
+    EFFECT_CHANNEL, EFFECT_OPERATIONS, EffectCatalog, EffectProbe, Observation, PreDispatchConflict, VerifiedEffectConnector,
     claim_probe, record_intent, release_probe, resolve_connector, start_dispatch, unknown_observation,
 )
 from .enforcement import reserve_dispatch_budget
@@ -615,10 +615,10 @@ class ActionService:
                 return reviewable_action(row)
         with tracer.start_as_current_span("syndra.verification.effect.dispatch") as span:
             span.set_attribute("syndra.verification.operation", probe.operation)
-            connector.dispatch(probe)
-        return self._observe_prepared_effect(replace(probe, verification_dispatched_at=started))
+            conflict = connector.dispatch(probe)
+        return self._observe_prepared_effect(replace(probe, verification_dispatched_at=started), conflict=conflict)
 
-    def _observe_prepared_effect(self, probe: EffectProbe) -> dict:
+    def _observe_prepared_effect(self, probe: EffectProbe, *, conflict: PreDispatchConflict | None = None) -> dict:
         connector = self._pinned_effect(probe)
         carrier = {"traceparent": probe.traceparent} if probe.traceparent else {}
         with tracer.start_as_current_span("syndra.verification.effect.observe", context=trace_context.extract(carrier)) as span:
@@ -626,7 +626,9 @@ class ActionService:
                 observation = Observation("CANCELLED_BEFORE_EFFECT", {
                     "source": "dispatch.marker", "reason": "dispatch_permit_expired_unused",
                 })
-            elif datetime.now(timezone.utc) >= probe.deadline_at:
+            elif conflict is not None:
+                observation = Observation("CONFLICT", conflict.evidence)
+            elif datetime.now(timezone.utc) >= probe.deadline_at and (connector is None or not connector.observe_at_deadline):
                 observation = unknown_observation("verification_deadline_exceeded")
             elif connector is None:
                 observation = unknown_observation("pinned_connector_unavailable")
