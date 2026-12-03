@@ -1,6 +1,6 @@
 # Syndra Enterprise qualification record
 
-This file records the original preview. The production campaign records the latest application revision, qualification scope and readiness decisions. [Production campaign](production-campaign.md) ? [Prior continuation qualification](continuation-verification.md) · [Previous platform campaign](platform-verification.md) · [Starting-revision verification](completion.md)
+The distributed architecture campaign records the newer implementation and measured variants. [Distributed architecture](distributed-architecture.md) ? This file records the original preview. The production campaign records the latest application revision, qualification scope and readiness decisions. [Production campaign](production-campaign.md) ? [Prior continuation qualification](continuation-verification.md) · [Previous platform campaign](platform-verification.md) · [Starting-revision verification](completion.md)
 
 Assessment date 2026-11-21. Branch `feature/syndra-enterprise-20261120`. The preview implementation and automated qualification source are in this worktree. The repository was evaluated from the local successor `d80bf65` to the directive baseline.
 

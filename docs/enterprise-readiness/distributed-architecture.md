@@ -27,3 +27,22 @@ python -m scripts.enterprise_architecture_evidence .tmp/architecture-bench --out
 ```
 
 Use `-AdditionalOverride deploy/compose/workflow-wake.override.yaml` to study the existing optional worker notification path. Use `-AdditionalOverride deploy/compose/admission.override.yaml` with `SYNDRA_ENTERPRISE_ADMISSION=fixed` or `adaptive` for the admission variants. Scale API and worker replicas explicitly with `-ApiReplicas` and `-WorkerReplicas` so the changed resource allocation is recorded. The two-cell fixture separately verifies operational isolation. [Benchmark driver](../../scripts/enterprise_mixed_load.py) · [Local fixture](../enterprise/local-qualification.md)
+
+## Measured variants
+
+These trials used the earlier pinned images and seed before those Docker artifacts became unavailable on December 3. Every arm began from its own database clone. The two 90-second closed-loop trials used 100 clients with 250 ms idle time and retained all outcomes. The initial baseline shared the host with some development checks. A later baseline repeat and all variant measurements are preserved separately.
+
+| Arm | Mean successful journeys/s | Trial p99 range | Other failures across both trials |
+| --- | ---: | ---: | ---: |
+| Initial baseline | 14.592 | 23.875?24.109 s | 98 |
+| Baseline repeat | 17.928 | 20.750?24.203 s | 67 |
+| Shared authority | 15.311 | 22.047?23.328 s | 186 |
+| Optional worker notifications | 20.353 | 20.765?24.172 s | 23 |
+| Fixed admission | 23.792 | 5.110?5.500 s | 0 |
+| Adaptive admission | 25.688 | 4.391?5.125 s | 0 |
+
+Fixed admission refused 9,015 journeys across the two closed-loop trials. Adaptive admission refused 7,661. These refusals remain in the offered workload and have their own latency distributions. Mean successful throughput and a range of trial p99 values describe separate statistics. The 37.30 successful journeys/s target was unmet.
+
+The baseline repeat completed all 1,200 arrivals at 20/s with 937 ms successful p99. Worker notifications completed all 1,500 arrivals at 25/s with 689 ms p99. Fixed admission completed all 1,500 at 25/s with 592 ms p99. Adaptive admission at 35/s completed 1,967 with 133 refusals, 716 ms successful p99 and zero other failures. The highest entirely successful rate observed in these short single-API sweeps was 25/s. Further stable arrivals, integrated changes and replica scaling require their own measurements. [Full outcomes, timing and WAL data](evidence/architecture-benchmarks.json)
+
+The shared-authority arm recorded more workflow timeouts and a slower open-loop profile. Its exclusive organization wait still dominated total statement duration. The narrow locks and epoch strengthen the explicit authority contract, while the measurements leave the throughput benefit unestablished. The synchronous historical audit order, hard tenant accounting and remaining coarse paths continue to coordinate.
