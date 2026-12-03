@@ -24,6 +24,8 @@ $compose = @('compose', '-p', 'syndra-enterprise-load', '--env-file', 'deploy/co
 foreach ($override in $AdditionalOverride) {
     $compose += @('-f', (Resolve-Path -LiteralPath $override).Path)
 }
+$loadOverrides = @('deploy/compose/architecture-load.override.yaml') + @($AdditionalOverride)
+$env:SYNDRA_ENTERPRISE_LOAD_OVERRIDES = ConvertTo-Json -Compress -InputObject $loadOverrides
 $compose += @('--profile', 'telemetry')
 $directory = ".tmp/architecture-bench/$Label"
 if (Test-Path -LiteralPath $directory) { throw "Output already exists at $directory" }

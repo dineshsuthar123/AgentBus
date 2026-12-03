@@ -46,6 +46,8 @@ SERVER_REFUSALS = {
 COMPOSE = (
     "docker", "compose", "-p", PROJECT, "--env-file", "deploy/compose/.env",
     "-f", "deploy/compose/compose.yaml", "-f", "deploy/compose/mixed-load.override.yaml",
+    *(value for path in json.loads(os.getenv("SYNDRA_ENTERPRISE_LOAD_OVERRIDES", "[]"))
+      for value in ("-f", str(Path(path).resolve(strict=True)))),
     "--profile", "telemetry",
 )
 
