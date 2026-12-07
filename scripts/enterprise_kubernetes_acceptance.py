@@ -113,13 +113,15 @@ def studio_forward():
                 process.wait(timeout=10)
 
 
-def wait_for_job(http, headers, job_id):
+def wait_for_job(http, headers, job_id, *, allow_gateway_transition=False):
     deadline = time.monotonic() + 50
     while time.monotonic() < deadline:
-        response = http.get(f"/v1/runtime/jobs/{job_id}", headers=headers).raise_for_status().json()
-        if response["status"] == "succeeded":
-            assert response["result"]["match"] is True and response["fence"] == 1
-            return response["status"]
+        response = http.get(f"/v1/runtime/jobs/{job_id}", headers=headers)
+        if not (allow_gateway_transition and response.status_code in {502, 503, 504}):
+            job = response.raise_for_status().json()
+            if job["status"] == "succeeded":
+                assert job["result"]["match"] is True and job["fence"] == 1
+                return job["status"]
         time.sleep(0.4)
     raise RuntimeError("The recovered worker did not complete the persisted job.")
 
@@ -311,7 +313,8 @@ except psycopg.OperationalError:
         wait_for_job(http, headers, job["id"])
         kube("rollout", "restart", f"deployment/{DEPLOYMENT}-api")
         rollout()
-        wait_for_job(http, headers, job["id"])
+        # Studio can briefly retain an upstream connection to an old API pod.
+        wait_for_job(http, headers, job["id"], allow_gateway_transition=True)
     migrations = psql(admin, "SELECT count(*) FROM syndra_enterprise.schema_migrations;")
     return {
         "source_commit": revision, "kubernetes": nodes[0]["status"]["nodeInfo"]["kubeletVersion"],
