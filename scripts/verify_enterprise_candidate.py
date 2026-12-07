@@ -30,9 +30,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def github(*arguments: str) -> str:
-    return subprocess.run(
-        ("gh", *arguments), capture_output=True, text=True, encoding="utf-8", check=True, timeout=180,
-    ).stdout
+    for attempt in range(3):
+        result = subprocess.run(
+            ("gh", *arguments), capture_output=True, text=True, encoding="utf-8", timeout=180,
+        )
+        if result.returncode == 0:
+            return result.stdout
+        transient = re.search(r"HTTP 50[234]|connection reset|handshake timeout", result.stderr, re.IGNORECASE)
+        if not transient or attempt == 2:
+            raise RuntimeError(f"GitHub {arguments[0]} failed: {result.stderr.strip()[-500:]}")
+        time.sleep(2 * (attempt + 1))
+    raise AssertionError("Unreachable GitHub retry state")
 
 
 def expected_jobs(workflow: dict) -> set[str]:
