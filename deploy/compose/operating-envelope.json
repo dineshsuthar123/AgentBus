@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "claim": "At equivalent two-api and two-worker capacity, compare the existing fixed and adaptive admission policies.",
+  "clients": 100,
+  "warmup_seconds": 10,
+  "measurement_seconds": 45,
+  "journey_deadline_ms": 4630,
+  "staircase_minimum_deadline_fraction": 0.99,
+  "staircase_ready_age_ms": 2000,
+  "trials": [
+    {
+      "name": "pair-1-fixed",
+      "admission": "fixed",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-1-adaptive",
+      "admission": "adaptive",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-2-adaptive",
+      "admission": "adaptive",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-2-fixed",
+      "admission": "fixed",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-3-adaptive",
+      "admission": "adaptive",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-3-fixed",
+      "admission": "fixed",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-4-fixed",
+      "admission": "fixed",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-4-adaptive",
+      "admission": "adaptive",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-5-fixed",
+      "admission": "fixed",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "pair-5-adaptive",
+      "admission": "adaptive",
+      "rate": 0,
+      "profile": "mixed"
+    },
+    {
+      "name": "staircase-20",
+      "admission": "fixed",
+      "rate": 20,
+      "profile": "mixed",
+      "staircase": true
+    },
+    {
+      "name": "staircase-25",
+      "admission": "fixed",
+      "rate": 25,
+      "profile": "mixed",
+      "staircase": true
+    },
+    {
+      "name": "staircase-30",
+      "admission": "fixed",
+      "rate": 30,
+      "profile": "mixed",
+      "staircase": true
+    },
+    {
+      "name": "staircase-35",
+      "admission": "fixed",
+      "rate": 35,
+      "profile": "mixed",
+      "staircase": true
+    },
+    {
+      "name": "pressure-25",
+      "admission": "fixed",
+      "rate": 25,
+      "profile": "pressure",
+      "east_delay_ms": 300,
+      "interrupt_at": 20,
+      "fault_target": "api-replica"
+    }
+  ]
+}

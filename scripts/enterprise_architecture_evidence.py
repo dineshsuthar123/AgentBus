@@ -61,6 +61,7 @@ def one_report(path: Path) -> dict:
         raise ValueError(f"Unqualified input report {path.name}")
     wal = path.with_name(path.stem + "-wal.json")
     statement = path.with_name(path.stem + "-statements.csv")
+    lock_waits = path.with_name(path.stem + "-lock-waits.json")
     metrics = json.loads(read_artifact(wal)) if wal.exists() else {}
     outcomes = doc["outcomes"]
     segments = doc["segments"]
@@ -93,6 +94,16 @@ def one_report(path: Path) -> dict:
                                   "refusal_percentiles_ms", "unsuccessful_percentiles_ms", "sampling_errors",
                                   "network_events", "telemetry")
     }
+    if "journey_accounting" in doc:
+        reported.update({key: doc[key] for key in (
+            "measurement", "journey_accounting", "deadline_goodput_per_second", "schedule_delay_percentiles_ms", "segments"
+        )})
+        reported.update({
+            "admission_mode": metrics.get("admission"),
+            "peak_ready_jobs": max(sample["ready_jobs"] for sample in samples),
+            "peak_oldest_ready_job_ms": max(sample["oldest_ready_job_ms"] for sample in samples),
+            "logged_lock_waits": json.loads(read_artifact(lock_waits)) if lock_waits.exists() else None,
+        })
     return {
         **reported, "report_sha256": sha256(path), "api_replicas": doc.get("api_replicas", 1),
         "worker_replicas": metrics.get("worker_replicas", 1), "seed_database": metrics.get("seed_database"),
@@ -117,10 +128,14 @@ def gather(folder: Path) -> dict:
             continue
         files = sorted(
             path for path in item.glob("*.json")
-            if not path.name.endswith(("-wal.json", ".progress.json")) and path.name != "hardware.json"
+            if not path.name.endswith(("-wal.json", "-lock-waits.json", ".progress.json"))
+            and path.name not in {"hardware.json", "predeclared-plan.json"}
         )
         hardware = item / "hardware.json"
+        plan = item / "predeclared-plan.json"
         result[item.name] = {
+            **({"predeclared_plan": json.loads(read_artifact(plan)), "status_lines": read_artifact(item / "status.txt").splitlines()}
+               if plan.exists() else {}),
             "exit_status": int(read_artifact(marker).strip()),
             "hardware": json.loads(read_artifact(hardware)) if hardware.exists() else {},
             "trials": {path.stem: one_report(path) for path in files},

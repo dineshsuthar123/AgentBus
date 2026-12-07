@@ -12,5 +12,7 @@ services:
     image: ${SYNDRA_ARCHITECTURE_STUDIO:?Set the exact benchmark Studio image}
   load-east:
     image: ${SYNDRA_ARCHITECTURE_PEER:?Set the pinned benchmark peer image}
+    environment:
+      SYNDRA_MCP_FIXTURE_DELAY_MS: ${SYNDRA_ARCHITECTURE_EAST_DELAY_MS:-0}
   load-west:
     image: ${SYNDRA_ARCHITECTURE_PEER:?Set the pinned benchmark peer image}

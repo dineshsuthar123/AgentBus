@@ -80,6 +80,7 @@ jobs:
       - run: npm test
       - run: npm run build:enterprise
       - run: npm run build:showcase
+      - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:showcase
 
   supply-chain:

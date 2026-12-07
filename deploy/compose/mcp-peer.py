@@ -1,9 +1,14 @@
 """Disposable read-only MCP peer used by the local Compose gateway profile."""
 
 import json
+import os
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2026-07-28"
+DELAY_MS = int(os.getenv("SYNDRA_MCP_FIXTURE_DELAY_MS", "0"))
+if not 0 <= DELAY_MS <= 2_000:
+    raise ValueError("The disposable MCP peer delay must be between 0 and 2,000 milliseconds")
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -37,6 +42,8 @@ class Fixture(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
             self.send_error(400)
             return
+        if DELAY_MS:
+            time.sleep(DELAY_MS / 1000)
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

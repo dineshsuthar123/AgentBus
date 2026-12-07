@@ -34,9 +34,11 @@ PROFILES = {
         "security_read", "policy_evaluate", "counter_approve_and_verify", "workflow_execute", "security_read",
     ),
     "policy": ("policy_evaluate",),
+    "policy-denied": ("policy_denied",),
     "gateway": ("mcp:load-east", "mcp:load-west"),
     "approved-write": ("counter_approve_and_verify",),
     "workflow": ("workflow_execute",),
+    "pressure": ("mcp:load-east", "mcp:load-west", "counter_approve_and_verify", "security_read", "workflow_execute"),
 }
 SERVER_REFUSALS = {
     "ingress_backpressure", "queue_backpressure", "connector_quota",
@@ -133,6 +135,11 @@ def evidence(response: httpx.Response) -> dict:
     reason = detail if isinstance(detail, str) else ""
     rpc = payload.get("error", {}) if isinstance(payload, dict) else {}
     rpc_message = rpc.get("message") if isinstance(rpc, dict) else None
+    if status in {402, 423} and "subscription" in (reason or str(rpc_message)).lower():
+        raise Classification("entitlement_inactive")
+    if status == 403:
+        block = (reason or str(rpc_message)).lower()
+        raise Classification("policy_denial" if "policy" in block else "authorization_denied")
     if status == 429:
         admission = response.headers.get("x-syndra-admission")
         if admission in {"execution", "tenant", "control", "deadline"}:
@@ -145,6 +152,8 @@ def evidence(response: httpx.Response) -> dict:
             category = "connector_quota"
         elif rpc_message in ("MCP gateway concurrency limit reached", "MCP connector concurrency limit reached"):
             category = "gateway_backpressure"
+        elif reason.startswith("Plan ") and "limit" in reason:
+            category = "entitlement_limit"
         elif rpc_message == "MCP quota exhausted" or "limit" in reason.lower() or "budget" in reason.lower():
             category = "policy_quota"
         else:
@@ -153,12 +162,27 @@ def evidence(response: httpx.Response) -> dict:
     raise Classification(f"http_{status}")
 
 
-async def journey(http: httpx.AsyncClient, tenant: Tenant, kind: str, index: int) -> None:
+@dataclass(slots=True)
+class Attempt:
+    admitted: bool = False
+    write_unresolved: bool = False
+
+    def accept(self, response: httpx.Response) -> dict:
+        payload = evidence(response)
+        if not isinstance(payload, dict):
+            raise Classification("invalid_response")
+        if payload.get("error") is not None:
+            raise Classification("mcp_rpc_rejected")
+        self.admitted = True
+        return payload
+
+
+async def journey(http: httpx.AsyncClient, tenant: Tenant, kind: str, index: int, attempt: Attempt) -> None:
     key = uuid4().hex
     owner = auth(tenant.owner)
     agent = auth(tenant.agent_token)
     if kind.startswith("mcp:"):
-        result = evidence(await http.post("/v1/mcp/" + kind.removeprefix("mcp:"), headers={
+        result = attempt.accept(await http.post("/v1/mcp/" + kind.removeprefix("mcp:"), headers={
             **agent, "Accept": "application/json, text/event-stream", "Mcp-Protocol-Version": VERSION,
             "Mcp-Method": "tools/call", "Mcp-Name": "read_status",
         }, json={
@@ -169,29 +193,41 @@ async def journey(http: httpx.AsyncClient, tenant: Tenant, kind: str, index: int
         if result.get("result", {}).get("structuredContent") != {"status": "ready"}:
             raise Classification("unexpected_mcp_result")
     elif kind == "security_read":
-        evidence(await http.get("/v1/observability/summary", headers=owner))
-    elif kind in {"policy_evaluate", "counter_approve_and_verify"}:
+        attempt.accept(await http.get("/v1/observability/summary", headers=owner))
+    elif kind in {"policy_evaluate", "policy_denied", "counter_approve_and_verify"}:
         action = {
-            "agent_id": tenant.agent, "operation": OPERATION, "resource": "counter:" + key,
+            "agent_id": tenant.agent, "operation": "fixture.denied" if kind == "policy_denied" else OPERATION,
+            "resource": "counter:" + key,
             "arguments": {"expected_revision": 0, "value": index}, "idempotency_key": key,
         }
-        if kind == "policy_evaluate":
-            result = evidence(await http.post(ACTIONS + "/evaluate", headers=agent, json=action))
-            if result.get("decision") != "REQUIRE_APPROVAL":
-                raise Classification("unexpected_policy")
+        if kind in {"policy_evaluate", "policy_denied"}:
+            result = attempt.accept(await http.post(ACTIONS + "/evaluate", headers=agent, json=action))
+            expected = "DENY" if kind == "policy_denied" else "REQUIRE_APPROVAL"
+            if result.get("decision") != expected:
+                raise Classification("policy_denial" if result.get("decision") == "DENY" else "unexpected_policy")
         else:
-            created = evidence(await http.post(ACTIONS + "/submit", headers=agent, json=action))
+            created = attempt.accept(await http.post(ACTIONS + "/submit", headers=agent, json=action))
             if created.get("state") != "PENDING_APPROVAL":
                 raise Classification("unexpected_approval_state")
             base = ACTIONS + "/" + created["id"]
             decision = evidence(await http.post(base + "/approvals", headers=owner, json={"decision": "approve"}))
             if decision.get("state") != "READY":
                 raise Classification("approval_not_ready")
-            result = evidence(await http.post(base + "/execute", headers=agent))
-            if result.get("verification_state") != "VERIFIED_SUCCESS":
-                raise Classification("counter_not_verified")
+            attempt.write_unresolved = True
+            response = await http.post(base + "/execute", headers=agent)
+            if response.status_code in {401, 403, 409, 423, 429}:
+                attempt.write_unresolved = False
+            result = evidence(response)
+            state = result.get("verification_state")
+            if state in {"VERIFIED_SUCCESS", "VERIFIED_FAILURE", "PARTIAL_SUCCESS", "CONFLICT", "CANCELLED_BEFORE_EFFECT"}:
+                attempt.write_unresolved = False
+            if state != "VERIFIED_SUCCESS":
+                raise Classification({
+                    "UNCERTAIN": "effect_uncertain", "UNVERIFIABLE": "effect_unverifiable",
+                    "PARTIAL_SUCCESS": "effect_partial", "CONFLICT": "effect_conflict",
+                }.get(state, "counter_not_verified"))
     else:
-        run = evidence(await http.post(RUNTIME + "/workflow-runs", headers={
+        run = attempt.accept(await http.post(RUNTIME + "/workflow-runs", headers={
             **agent, "traceparent": f"00-{uuid4().hex}-{uuid4().hex[:16]}-01",
         }, json={
             "definition_id": "load-digest", "revision": tenant.revision,
@@ -232,7 +268,12 @@ def connection_resources() -> dict:
             'active', (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'active'),
             'waiting_on_lock', (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
                                     AND wait_event_type = 'Lock'),
-            'audit_rows', (SELECT coalesce(sum(audit_sequence), 0) FROM syndra_enterprise.organizations)
+            'audit_rows', (SELECT coalesce(sum(audit_sequence), 0) FROM syndra_enterprise.organizations),
+            'ready_jobs', (SELECT count(*) FROM syndra_enterprise.runtime_jobs
+                           WHERE status = 'queued' AND available_at <= clock_timestamp()),
+            'oldest_ready_job_ms', (SELECT coalesce(extract(epoch FROM clock_timestamp() - min(available_at)) * 1000, 0)
+                                    FROM syndra_enterprise.runtime_jobs
+                                    WHERE status = 'queued' AND available_at <= clock_timestamp())
         )
     """
     data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", DATABASE,
@@ -260,7 +301,8 @@ def telemetry_entries(since: str) -> dict:
 
 async def run(
     clients: int, duration: int, think_seconds: float, interrupt_at: int | None, progress_path: Path,
-    *, profile: str = "mixed", arrival_rate: int | None = None,
+    *, profile: str = "mixed", arrival_rate: int | None = None, warmup_seconds: int = 0,
+    target_deadline_ms: int = 4_630, fault_target: str = "load-west",
 ) -> dict:
     tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in TENANTS))
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -269,10 +311,13 @@ async def run(
     histograms: dict = defaultdict(Counter)
     unsuccessful = defaultdict(Counter)
     outcomes: dict = defaultdict(Counter)
+    accounting: dict = defaultdict(Counter)
+    schedule_histograms: dict = defaultdict(Counter)
     events = []
     recovered = asyncio.Event()
     tasks = []
-    start = time.monotonic()
+    warmup_start = time.monotonic()
+    start = warmup_start + warmup_seconds
     end = start + duration
     deadline = asyncio.Event()
     mix = PROFILES[profile]
@@ -281,7 +326,8 @@ async def run(
         snapshot = {
             "started_at": start_stamp, "observed_seconds": round(time.monotonic() - start, 3),
             "requested_seconds": duration, "clients": clients, "complete": False,
-            "outcomes": dict(sum(outcomes.values(), Counter())), "network_events": events,
+            "outcomes": dict(sum(outcomes.values(), Counter())),
+            "journey_accounting": dict(sum(accounting.values(), Counter())), "network_events": events,
             "sampling_errors": failures, "latest_resources": samples[-1],
         }
         temp = progress_path.with_suffix(".pending")
@@ -308,15 +354,46 @@ async def run(
     async def supervise():
         if interrupt_at is None:
             return
-        await asyncio.sleep(interrupt_at)
-        await asyncio.to_thread(compose, "stop", "-t", "1", "load-west")
-        events.append({"peer": "load-west", "event": "stopped", "elapsed_seconds": round(time.monotonic() - start, 3)})
+        await asyncio.sleep(warmup_seconds + interrupt_at)
+        if fault_target == "api-replica":
+            replicas = sorted((await asyncio.to_thread(compose, "ps", "--status", "running", "-q", "api")).splitlines())
+            if len(replicas) < 2 or not re.fullmatch(r"[0-9a-f]{12,64}", replicas[0]):
+                raise RuntimeError("The disposable load project needs two API replicas for replica interruption")
+            await asyncio.to_thread(command, "docker", "stop", "-t", "1", replicas[0])
+        else:
+            await asyncio.to_thread(compose, "stop", "-t", "1", "load-west")
+        events.append({"peer": fault_target, "event": "stopped", "elapsed_seconds": round(time.monotonic() - start, 3)})
         try:
             await asyncio.sleep(8)
         finally:
-            await asyncio.to_thread(compose, "start", "load-west")
-            events.append({"peer": "load-west", "event": "started", "elapsed_seconds": round(time.monotonic() - start, 3)})
-            recovered.set()
+            if fault_target == "api-replica":
+                await asyncio.to_thread(command, "docker", "start", replicas[0])
+            else:
+                await asyncio.to_thread(compose, "start", "load-west")
+                recovered.set()
+            events.append({"peer": fault_target, "event": "started", "elapsed_seconds": round(time.monotonic() - start, 3)})
+
+    async def revoke_fixture_credential(http: httpx.AsyncClient):
+        if profile != "pressure":
+            return
+        await asyncio.sleep(warmup_seconds + (interrupt_at + 2 if interrupt_at is not None else 10))
+        tenant = tenants[1]
+        credentials = "/v1/agents/" + tenant.agent + "/credentials"
+        before = time.monotonic()
+        observation = {"tenant": tenant.id, "event": "credential_revocation_probe"}
+        try:
+            issued = evidence(await http.post(credentials, headers=auth(tenant.owner), json={"ttl_seconds": 60}))
+            response = await http.delete(credentials + "/" + issued["id"], headers=auth(tenant.owner))
+            checked = await http.get("/v1/me", headers=auth(issued["token"]))
+            observation |= {"status": response.status_code, "revoked_credential_status": checked.status_code}
+        except Classification as exc:
+            observation["error"] = str(exc)
+        except (httpx.RequestError, ValueError, TypeError, KeyError) as exc:
+            observation["error"] = type(exc).__name__
+        events.append({
+            **observation, "elapsed_seconds": round(time.monotonic() - start, 3),
+            "latency_ms": round((time.monotonic() - before) * 1000, 3),
+        })
 
     async def renew_credentials():
         while not deadline.is_set():
@@ -328,28 +405,48 @@ async def run(
                 except (ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
                     failures.append("credential_refresh:" + type(exc).__name__)
 
-    def observe(tenant: Tenant, kind: str, outcome: str, tick: float) -> None:
+    def terminal(tenant: Tenant, kind: str, outcome: str, tick: float, finished: float) -> None:
         bucket = (tenant.id, kind)
         outcomes[bucket][outcome] += 1
-        latency = min(25_000, round((time.monotonic() - tick) * 1000))
-        if outcome == "ok":
-            histograms[bucket][latency] += 1
+        latency = max(0, round((finished - tick) * 1000))
+        bounded_latency = min(60_000, latency)
+        if outcome in {"ok", "expected_policy_denial"}:
+            histograms[bucket][bounded_latency] += 1
+            counts = accounting[bucket]
+            counts["correctly_completed"] += 1
+            counts["completed_within_deadline"] += int(latency <= target_deadline_ms)
+            counts["completed_within_window"] += int(finished <= end)
+            if kind.startswith("policy_"):
+                counts["governance_completions"] += 1
+            elif kind == "counter_approve_and_verify":
+                counts["verified_business_writes"] += 1
         else:
-            unsuccessful[outcome][latency] += 1
+            unsuccessful[outcome][bounded_latency] += 1
 
-    async def exercise(http: httpx.AsyncClient, index: int, kind: str, tick: float):
-        tenant = tenants[index % len(tenants)]
+    async def exercise(http: httpx.AsyncClient, tenant: Tenant, index: int, kind: str, tick: float, measured: bool):
+        bucket = (tenant.id, kind)
+        counts = accounting[bucket]
+        attempted = Attempt()
+        if measured:
+            counts["launched"] += 1
+            delay = max(0, round((time.monotonic() - tick) * 1000))
+            schedule_histograms[bucket][min(60_000, delay)] += 1
         try:
             async with asyncio.timeout(25):
-                await journey(http, tenant, kind, index)
-            outcome = "ok"
+                await journey(http, tenant, kind, index, attempted)
+            outcome = "expected_policy_denial" if kind == "policy_denied" else "ok"
         except Classification as exc:
             outcome = str(exc)
-        except (httpx.RequestError, TimeoutError) as exc:
+        except TimeoutError:
+            outcome = "journey_timeout"
+        except httpx.RequestError as exc:
             outcome = "transport_" + type(exc).__name__
         except (ValueError, TypeError, KeyError):
             outcome = "invalid_response"
-        observe(tenant, kind, outcome, tick)
+        if measured:
+            counts["confirmed_admission"] += int(attempted.admitted)
+            counts["unresolved_write_at_driver_end"] += int(attempted.write_unresolved)
+            terminal(tenant, kind, outcome, tick, time.monotonic())
         if outcome == "ok" and kind == "mcp:load-west" and recovered.is_set():
             recovered.clear()
             events.append({"peer": "load-west", "event": "first_success_after_restart",
@@ -357,25 +454,43 @@ async def run(
 
     async def drive(http: httpx.AsyncClient, index: int):
         operation = index
-        while time.monotonic() < end:
-            await exercise(http, index, mix[operation % len(mix)], time.monotonic())
+        while (tick := time.monotonic()) < end:
+            kind = mix[operation % len(mix)]
+            tenant = tenants[index % len(tenants)]
+            measured = tick >= start
+            if measured:
+                accounting[tenant.id, kind].update(("offered", "scheduled"))
+            await exercise(http, tenant, index, kind, tick, measured)
             operation += 1
             await asyncio.sleep(think_seconds)
 
     async def offer(http: httpx.AsyncClient, rate: int):
         in_flight: set[asyncio.Task] = set()
         async with asyncio.TaskGroup() as group:
-            for index in range(duration * rate):
-                scheduled = start + (index / rate)
+            for index in range((warmup_seconds + duration) * rate):
+                scheduled = warmup_start + (index / rate)
+                measured = index >= warmup_seconds * rate
                 await asyncio.sleep(max(0, scheduled - time.monotonic()))
-                kind = mix[(index // len(tenants)) % len(mix)]
-                if time.monotonic() >= end:
-                    observe(tenants[index % len(tenants)], kind, "client_schedule_late", scheduled)
+                if profile == "pressure":
+                    noisy = index % 4 != 3
+                    tenant, kind = (tenants[0], "mcp:load-east") if noisy else (tenants[1], mix[(index // 4) % len(mix)])
+                else:
+                    tenant = tenants[index % len(tenants)]
+                    kind = mix[(index // len(tenants)) % len(mix)]
+                counts = accounting[tenant.id, kind]
+                if measured:
+                    counts["offered"] += 1
+                if (tick := time.monotonic()) >= end:
+                    if measured:
+                        terminal(tenant, kind, "client_schedule_late", scheduled, tick)
                     continue
+                if measured:
+                    counts["scheduled"] += 1
                 if len(in_flight) >= clients:
-                    observe(tenants[index % len(tenants)], kind, "client_admission_full", scheduled)
+                    if measured:
+                        terminal(tenant, kind, "client_admission_full", scheduled, tick)
                     continue
-                task = group.create_task(exercise(http, index, kind, scheduled))
+                task = group.create_task(exercise(http, tenant, index, kind, scheduled, measured))
                 in_flight.add(task)
                 task.add_done_callback(in_flight.discard)
 
@@ -385,6 +500,7 @@ async def run(
         limits=httpx.Limits(max_connections=clients, max_keepalive_connections=min(clients, 128)),
     ) as http:
         tasks.extend(asyncio.create_task(item()) for item in (collect, supervise, renew_credentials))
+        tasks.append(asyncio.create_task(revoke_fixture_credential(http)))
         try:
             if arrival_rate is None:
                 await asyncio.gather(*(drive(http, index) for index in range(clients)))
@@ -396,6 +512,9 @@ async def run(
     elapsed = time.monotonic() - start
     samples.append({"elapsed_seconds": round(elapsed, 3), **await asyncio.to_thread(connection_resources)})
     counters = sum(outcomes.values(), Counter())
+    pipeline = sum(accounting.values(), Counter())
+    if pipeline["offered"] != sum(counters.values()):
+        raise RuntimeError("Benchmark lost a terminal outcome from its offered workload")
     good = sum(histograms.values(), Counter())
     refused = sum((samples for outcome, samples in unsuccessful.items() if outcome in SERVER_REFUSALS), Counter())
     return {
@@ -403,6 +522,11 @@ async def run(
         "minimum_client_idle_seconds": think_seconds if arrival_rate is None else None,
         "profile": profile, "operation_sequence": mix, "open_loop_arrivals_per_second": arrival_rate,
         "outcomes": dict(counters), "journeys_per_second": round(sum(counters.values()) / elapsed, 3),
+        "measurement": {"warmup_seconds": warmup_seconds, "journey_deadline_ms": target_deadline_ms,
+                        "drain_seconds": max(0, round(elapsed - duration, 3)), "histogram_ceiling_ms": 60_000},
+        "journey_accounting": dict(pipeline),
+        "deadline_goodput_per_second": round(pipeline["completed_within_deadline"] / duration, 3),
+        "schedule_delay_percentiles_ms": latency_summary(sum(schedule_histograms.values(), Counter())),
         "successful_journeys_per_second": round(counters["ok"] / elapsed, 3),
         "success_percentiles_ms": latency_summary(good),
         "refusal_percentiles_ms": latency_summary(refused),
@@ -412,7 +536,9 @@ async def run(
         },
         "segments": [
             {"tenant": tenant, "operation": kind, "outcomes": dict(outcomes[(tenant, kind)]),
-             "success_percentiles_ms": latency_summary(histograms[(tenant, kind)])}
+             "success_percentiles_ms": latency_summary(histograms[(tenant, kind)]),
+             "journey_accounting": dict(accounting[(tenant, kind)]),
+             "schedule_delay_percentiles_ms": latency_summary(schedule_histograms[(tenant, kind)])}
             for tenant, kind in sorted(outcomes)
         ],
         "samples": samples, "sampling_errors": failures, "network_events": events,
@@ -425,17 +551,24 @@ def main() -> None:
     parser.add_argument("--clients", type=int, choices=(10, 100, 1000), required=True)
     parser.add_argument("--seconds", type=int, required=True)
     parser.add_argument("--think-ms", type=int, default=250)
+    parser.add_argument("--warmup-seconds", type=int, default=0)
+    parser.add_argument("--journey-deadline-ms", type=int, default=4_630)
     parser.add_argument("--profile", choices=PROFILES, default="mixed")
     parser.add_argument("--arrival-rate", type=int, help="Fixed arrivals/s. --clients sets the in-flight limit.")
     parser.add_argument("--interrupt-at", type=int)
+    parser.add_argument("--fault-target", choices=("load-west", "api-replica"), default="load-west")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if not 10 <= args.seconds <= 3600 or not 0 <= args.think_ms <= 10_000:
         parser.error("Use 10 to 3600 seconds and 0 to 10000 milliseconds of client idle time.")
+    if not 0 <= args.warmup_seconds <= 300 or not 1 <= args.journey_deadline_ms <= 25_000:
+        parser.error("Use 0 to 300 warmup seconds and a 1 to 25000 millisecond journey deadline.")
     if args.arrival_rate is not None and not 1 <= args.arrival_rate <= 500:
         parser.error("Use 1 to 500 arrivals per second for open-loop measurement.")
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", DATABASE):
         parser.error("Invalid disposable benchmark database name.")
+    if args.profile == "pressure" and (args.arrival_rate is None or args.seconds < 20):
+        parser.error("The pressure fixture requires open-loop arrivals and at least twenty measurement seconds.")
     if args.interrupt_at is not None and not 1 <= args.interrupt_at <= args.seconds - 10:
         parser.error("A peer interruption requires at least ten seconds remaining in the run.")
     source = command("git", "rev-parse", "HEAD")
@@ -450,7 +583,8 @@ def main() -> None:
     progress = args.output.with_suffix(".progress.json")
     report = asyncio.run(run(
         args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at, progress,
-        profile=args.profile, arrival_rate=args.arrival_rate,
+        profile=args.profile, arrival_rate=args.arrival_rate, warmup_seconds=args.warmup_seconds,
+        target_deadline_ms=args.journey_deadline_ms, fault_target=args.fault_target,
     ))
     report["complete"] = True
     report["harness_commit"] = source

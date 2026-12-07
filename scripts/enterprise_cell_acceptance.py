@@ -75,6 +75,33 @@ async def mixed_pressure(base: str, east: dict, west: dict, west_tenant: str) ->
             "west_successes": len(western), "east_lockdown": True, "elapsed_seconds": elapsed}
 
 
+async def observe_outage(base: str, east: dict, west: dict, west_tenant: str) -> dict:
+    async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=8) as http:
+        async def check_east():
+            async def request(path):
+                try:
+                    return (await http.get(path, headers=east)).status_code
+                except httpx.TimeoutException:
+                    return "timeout"
+
+            health, readiness, identity = await asyncio.gather(*map(request, ("/healthz", "/readyz", "/v1/me")))
+            return {"healthz": health, "readyz": readiness, "protected_identity": identity}
+
+        async def check_west():
+            times = []
+            for _ in range(16):
+                started = monotonic()
+                reply = await http.get("/v1/me", headers=west)
+                assert reply.status_code == 200 and reply.json()["tenant_id"] == west_tenant
+                times.append(round((monotonic() - started) * 1000, 3))
+            return times
+
+        eastern, western = await asyncio.gather(check_east(), check_west())
+        assert eastern["readyz"] in (502, 503, 504, "timeout"), eastern
+        assert eastern["protected_identity"] in (502, 503, 504, "timeout"), eastern
+        return {"east": eastern, "west_successful": len(western), "west_max_ms": max(western)}
+
+
 def wait_for_cell(http, hostname):
     deadline = monotonic() + 15
     while monotonic() < deadline:
@@ -152,10 +179,17 @@ def qualify(service_image: str, studio_image: str, port: int, admission: str) ->
                     assert inspection["Internal"] is True
 
                 command = cell_commands[east.name]
-                docker(*command, "stop", "studio", "api", "worker", "db", env=environment)
-                down = http.get("/healthz", headers={"Host": east_host})
-                assert down.status_code == 503 and down.json()["detail"] == "Assigned cell unavailable"
-                check_identity(http, credentials[west.name], west_tenant)
+                outages = {}
+                for component in ("api", "db"):
+                    docker(*command, "stop", component, env=environment)
+                    assert not docker(*command, "ps", "--status", "running", "-q", component, env=environment)
+                    outages[component] = asyncio.run(
+                        observe_outage(base, credentials[east.name], credentials[west.name], west_tenant)
+                    )
+                    docker(*command, "up", "-d", "--no-build", "--wait", "db", "migrate", "api", "studio", "worker",
+                           env=environment)
+                    wait_for_cell(http, east_host)
+                    check_identity(http, credentials[east.name], east_tenant)
                 docker(*command, "up", "-d", "--no-build", "--wait", "--scale", "api=2", "--scale", "worker=2",
                        "db", "migrate", "api", "studio", "worker", env=environment)
                 wait_for_cell(http, east_host)
@@ -180,7 +214,8 @@ def qualify(service_image: str, studio_image: str, port: int, admission: str) ->
             return {"profile": "two-compose-cells", "images": images, "admission": admission, "replicas": replicas,
                     "independent_transit_networks": True, "wrong_cell_credentials_denied": True,
                     "unknown_tenant_host_denied": True, "west_healthy_during_east_outage": True,
-                    "east_lockdown_persisted_after_restart": True, "pressure": pressure}
+                    "east_lockdown_persisted_after_restart": True, "pressure": pressure, "outages": outages,
+                    "shared_dependencies": ["router", "Docker engine", "physical host"]}
         finally:
             docker(*router, "down", "--remove-orphans", env=environment, tolerate_failure=True)
             for command in cell_commands.values():
