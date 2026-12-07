@@ -497,8 +497,10 @@ class ActionService:
             (outcome, Jsonb(safe_report), Jsonb(observation) if observation else None, action_id),
         ).fetchone()
         complete_dispatch(conn, action_id)
-        append_event(conn, row["tenant_id"], actor_id, "action.completed", action_id,
-                     {"outcome": outcome, "report_digest": safe_report["digest"]})
+        details = {"outcome": outcome, "report_digest": safe_report["digest"]}
+        if row["operation"] in EFFECT_OPERATIONS and observation is not None:
+            details["observation_digest"] = digest_json(observation)
+        append_event(conn, row["tenant_id"], actor_id, "action.completed", action_id, details)
         return reviewable_action(row)
 
     def reconcile_due(self, tenant: str) -> bool:

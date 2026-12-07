@@ -261,6 +261,9 @@ def test_http_write_has_exact_approvals_pinned_contract_and_independent_receipt(
     evidence = receipt["receipt"]["observation"]
     assert evidence["version"] == 2 and evidence["connector_version"] == "1" and evidence["revision"] == 1
     assert detail["effect"]["operation_id"] == evidence["operation_id"]
+    completion, = (event for event in success(accounts.owner.get("/v1/audit"))["items"]
+                   if event["kind"] == "action.completed" and event["target_id"] == result["id"])
+    assert completion["details"]["observation_digest"] == digest_json(evidence)
     assert evidence["postcondition_matches"] is True and evidence["operation_digest"] != evidence["revision_digest"]
     assert all(token not in json.dumps(receipt) for token in business_api["secret_values"])
     assert business_api["calls"]["ordinary"] == 1
