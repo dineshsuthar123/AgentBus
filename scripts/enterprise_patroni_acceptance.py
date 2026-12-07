@@ -312,7 +312,7 @@ def main() -> int:
     }
     return subprocess.run(
         (sys.executable, "-m", "pytest", "-q", "tests/enterprise/test_patroni_dispatch.py",
-         f"--junitxml={args.junit.resolve()}"), cwd=ROOT, env=env,
+         "tests/enterprise/test_patroni_recovery_binding.py", f"--junitxml={args.junit.resolve()}"), cwd=ROOT, env=env,
     ).returncode
 
 

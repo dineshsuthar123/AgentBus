@@ -57,6 +57,13 @@ jobs:
           pg_dump --version | grep 'PostgreSQL) 16\.'
           pg_restore --version | grep 'PostgreSQL) 16\.'
       - run: python -m pytest tests/enterprise --junitxml=enterprise-tests.xml
+      - name: Verify the owned same-identity physical restore
+        env:
+          SYNDRA_TEST_PHYSICAL_RESTORE: '1'
+          SYNDRA_TEST_PHYSICAL_RESTORE_REPORT: physical-restore-report.json
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          python -m pytest tests/enterprise/test_physical_recovery.py --junitxml=physical-restore-tests.xml
       - run: python -m agentbus.enterprise export-openapi --output enterprise-openapi.json
       - run: cmp protocol/syndra-enterprise-v1.openapi.json enterprise-openapi.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -66,6 +73,8 @@ jobs:
           path: |
             enterprise-tests.xml
             enterprise-openapi.json
+            physical-restore-report.json
+            physical-restore-tests.xml
 
   patroni-dispatch:
     runs-on: ubuntu-24.04
@@ -87,6 +96,7 @@ jobs:
           name: enterprise-patroni-dispatch-${{ github.sha }}
           path: |
             patroni-report.json
+            patroni-report-recovery-binding.json
             patroni-tests.xml
 
   studio:
