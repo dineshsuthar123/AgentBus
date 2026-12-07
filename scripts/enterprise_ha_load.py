@@ -146,7 +146,7 @@ def run(args) -> None:
     with laboratory() as lab:
         migrate(lab.dsn())
         with lab.connect(database="syndra") as seed:
-            seed.execute("CREATE EXTENSION pg_stat_statements IF NOT EXISTS")
+            seed.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
         inventory.update(postgres=inspect("syndra-patroni-qualification:pg17.9-patroni4.1.5"),
                          dcs=inspect("quay.io/coreos/etcd:v3.6.6"))
         connection = {
