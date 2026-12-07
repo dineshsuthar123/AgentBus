@@ -7,6 +7,7 @@ on:
       - main
       # Verify the release candidate SHA alongside the pull-request merge checks.
       - feature/release-hardening-20261118
+      - feature/syndra-enterprise-20261120
 
 permissions:
   contents: read
@@ -269,6 +270,14 @@ jobs:
           --root . --compare-dir dist-two
       - name: Verify distribution smoke contract
         run: python scripts/verify_distribution.py dist-one
+      - name: Record Python package build inputs
+        run: |
+          {
+            printf 'source_commit=%s\n' "$GITHUB_SHA"
+            python --version
+            python -m pip list --format freeze
+            sha256sum pyproject.toml studio/package-lock.json
+          } > dist-one/python-build-inputs.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: syndra-python-release-candidate
@@ -863,10 +872,20 @@ jobs:
       - name: Audit VSIX contents
         working-directory: extensions/vscode
         run: npm run package:audit
+      - name: Record extension package build inputs
+        run: |
+          {
+            printf 'source_commit=%s\n' "$GITHUB_SHA"
+            node --version
+            npm --version
+            sha256sum extensions/vscode/package.json extensions/vscode/package-lock.json
+          } > extensions/vscode/vsix-build-inputs.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: syndra-vsix-release-candidate
-          path: extensions/vscode/syndra-vscode.vsix
+          path: |
+            extensions/vscode/syndra-vscode.vsix
+            extensions/vscode/vsix-build-inputs.txt
           if-no-files-found: error
 
   documentation-checks:
@@ -918,3 +937,53 @@ jobs:
         run: python -m syndra.cli release-check --fast
       - name: Check patch whitespace
         run: git diff --check
+
+  enterprise-artifact-provenance:
+    name: Enterprise Artifact Provenance
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'dineshsuthar123/AgentBus' &&
+      github.ref == 'refs/heads/feature/syndra-enterprise-20261120'
+    needs: [package-audit, vsix-audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: syndra-python-release-candidate
+          path: candidate/python/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: syndra-vsix-release-candidate
+          path: candidate/editor/
+      - name: Bind the artifact inventory to this run
+        working-directory: candidate
+        run: |
+          printf 'repository=%s\nref=%s\ncommit=%s\nworkflow=%s\nrun=%s\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_REF" "$GITHUB_SHA" "$GITHUB_WORKFLOW_REF" "$GITHUB_RUN_ID" > SOURCE
+          grep -Fx "source_commit=$GITHUB_SHA" python/python-build-inputs.txt
+          grep -Fx "source_commit=$GITHUB_SHA" editor/vsix-build-inputs.txt
+          sha256sum python/*.whl python/*.tar.gz python/python-build-inputs.txt \
+            editor/syndra-vscode.vsix editor/vsix-build-inputs.txt SOURCE > SHA256SUMS
+      - name: Attest audited artifacts and build inputs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            candidate/python/*.whl
+            candidate/python/*.tar.gz
+            candidate/python/python-build-inputs.txt
+            candidate/editor/syndra-vscode.vsix
+            candidate/editor/vsix-build-inputs.txt
+            candidate/SOURCE
+            candidate/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: syndra-enterprise-verification-${{ github.sha }}
+          path: |
+            candidate/SOURCE
+            candidate/SHA256SUMS
+          if-no-files-found: error
