@@ -1,6 +1,6 @@
 """Check actual recovery binding acknowledgement on the owned Patroni fixture."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import json
 import os
@@ -154,8 +154,10 @@ def test_recovery_bind_requires_top_level_replicated_acknowledgement(tmp_path, m
         lab.stage = "confirm_recovery_binding"
         assert (primary, eligible) == lab.wait_synced(expected=primary, all_followers=True)
         name = "syndra-recovery-bind-confirm"
-        with bind_process(lab, primary, name, authority_path, review_path) as process:
+        with ExitStack() as child:
             with withhold_acknowledgement(lab, primary):
+                # Start the CLI only after both followers have stopped acknowledging.
+                process = child.enter_context(bind_process(lab, primary, name, authority_path, review_path))
                 binding_wait(lab, primary, name, process)
             stdout, stderr = process.communicate(timeout=15)
             assert process.returncode == 0 and not stderr
