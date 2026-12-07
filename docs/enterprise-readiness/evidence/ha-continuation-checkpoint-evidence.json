@@ -1,0 +1,3642 @@
+{
+  "application_checkpoint": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+  "attempts": [
+    {
+      "failure": "Invalid ordering in CREATE EXTENSION IF NOT EXISTS; corrected before the next pilot.",
+      "gate": "HA pilot bootstrap",
+      "status": "failed_before_timing"
+    },
+    {
+      "gate": "HA instrumented pilot",
+      "outcomes": {
+        "combined-fixed": {
+          "control_timings": {
+            "cancel": {
+              "application": [
+                {
+                  "admission_ms": 0.003,
+                  "headers_ms": 16.451,
+                  "id": "a024c34b64524389b3a3f8c1445b2190",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 0,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 0,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 17.127,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.263
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.059
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.346
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 14.007000000000001
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.065
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 16.379
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 3.161
+                    }
+                  },
+                  "status": 200
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.017",
+                  "id": "a024c34b64524389b3a3f8c1445b2190",
+                  "lane": "1",
+                  "status": 200,
+                  "total_seconds": "0.017",
+                  "upstream_seconds": "0.018"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:05:14.332041+00:00",
+                "observed_tenant_dispatch_epoch": 1,
+                "sequence": 13
+              },
+              "request_id": "a024c34b64524389b3a3f8c1445b2190",
+              "response_after_measurement_s": 21.641,
+              "response_at": "2026-12-07T20:05:14.339342+00:00",
+              "response_status": 200,
+              "start_after_measurement_s": 21.625,
+              "started_at": "2026-12-07T20:05:14.314919+00:00"
+            },
+            "first_use_after_cancel_response": {
+              "application": [
+                {
+                  "admission_ms": 0.007,
+                  "headers_ms": 15.98,
+                  "id": "4a08379678e24703afe747fb0988a5f0",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 1,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 1,
+                    "limit": 24,
+                    "tenant": 1
+                  },
+                  "occupied_ms": 16.397,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.051000000000000004
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.209
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 13.729
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.167
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 15.912
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.113
+                    }
+                  },
+                  "status": 409
+                }
+              ],
+              "elapsed_ms": 31.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.017",
+                  "id": "4a08379678e24703afe747fb0988a5f0",
+                  "lane": "0",
+                  "status": 409,
+                  "total_seconds": "0.017",
+                  "upstream_seconds": "0.017"
+                }
+              ],
+              "request_id": "4a08379678e24703afe747fb0988a5f0",
+              "response_after_measurement_s": 21.672,
+              "response_at": "2026-12-07T20:05:14.362871+00:00",
+              "response_status": 409,
+              "start_after_measurement_s": 21.641,
+              "started_at": "2026-12-07T20:05:14.339342+00:00"
+            },
+            "first_use_after_lockdown_response": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 13.047,
+                  "id": "cbdb33c585b449fa9384cb05827f9bd0",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 1,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 1,
+                    "limit": 24,
+                    "tenant": 1
+                  },
+                  "occupied_ms": 13.85,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.066
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.412
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 10.825
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.078
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 12.941
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.555
+                    }
+                  },
+                  "status": 423
+                }
+              ],
+              "elapsed_ms": 32.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.014",
+                  "id": "cbdb33c585b449fa9384cb05827f9bd0",
+                  "lane": "0",
+                  "status": 423,
+                  "total_seconds": "0.014",
+                  "upstream_seconds": "0.014"
+                }
+              ],
+              "request_id": "cbdb33c585b449fa9384cb05827f9bd0",
+              "response_after_measurement_s": 21.766,
+              "response_at": "2026-12-07T20:05:14.452099+00:00",
+              "response_status": 423,
+              "start_after_measurement_s": 21.734,
+              "started_at": "2026-12-07T20:05:14.430863+00:00"
+            },
+            "first_use_after_preissued_revoke_response": {
+              "application": [
+                {
+                  "admission_ms": 0.009,
+                  "headers_ms": 3.918,
+                  "id": "f1bbf9676555448da0d6cf0a750221c0",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 5,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 5,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 4.698,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 1,
+                      "ms": 0.027
+                    },
+                    "db.transaction": {
+                      "count": 1,
+                      "ms": 2.258
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.062
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 3.828
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.493
+                    }
+                  },
+                  "status": 401
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.005",
+                  "id": "f1bbf9676555448da0d6cf0a750221c0",
+                  "lane": "0",
+                  "status": 401,
+                  "total_seconds": "0.005",
+                  "upstream_seconds": "0.006"
+                }
+              ],
+              "request_id": "f1bbf9676555448da0d6cf0a750221c0",
+              "response_after_measurement_s": 21.625,
+              "response_at": "2026-12-07T20:05:14.314919+00:00",
+              "response_status": 401,
+              "start_after_measurement_s": 21.609,
+              "started_at": "2026-12-07T20:05:14.304834+00:00"
+            },
+            "first_use_after_revoke_response": {
+              "application": [
+                {
+                  "admission_ms": 0.008,
+                  "headers_ms": 2.894,
+                  "id": "80285199529444f39b0bc09417c08080",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 5,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 5,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 3.291,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 1,
+                      "ms": 0.02
+                    },
+                    "db.transaction": {
+                      "count": 1,
+                      "ms": 1.564
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.048
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 2.837
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 1.779
+                    }
+                  },
+                  "status": 401
+                }
+              ],
+              "elapsed_ms": 0.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.004",
+                  "id": "80285199529444f39b0bc09417c08080",
+                  "lane": "0",
+                  "status": 401,
+                  "total_seconds": "0.004",
+                  "upstream_seconds": "0.004"
+                }
+              ],
+              "request_id": "80285199529444f39b0bc09417c08080",
+              "response_after_measurement_s": 10.219,
+              "response_at": "2026-12-07T20:05:02.919270+00:00",
+              "response_status": 401,
+              "start_after_measurement_s": 10.219,
+              "started_at": "2026-12-07T20:05:02.912891+00:00"
+            },
+            "issue": {
+              "application": [
+                {
+                  "admission_ms": 0.009,
+                  "headers_ms": 17.442,
+                  "id": "7d89e703ef104154b543c366af8fd470",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 4,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 5,
+                    "limit": 24,
+                    "tenant": 1
+                  },
+                  "occupied_ms": 19.164,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.243
+                    },
+                    "db.execution.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.041
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.312
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 12.525000000000002
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.115
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 17.282
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.092
+                    }
+                  },
+                  "status": 201
+                }
+              ],
+              "elapsed_ms": 31.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.001",
+                  "header_seconds": "0.020",
+                  "id": "7d89e703ef104154b543c366af8fd470",
+                  "lane": "0",
+                  "status": 201,
+                  "total_seconds": "0.021",
+                  "upstream_seconds": "0.021"
+                }
+              ],
+              "request_id": "7d89e703ef104154b543c366af8fd470",
+              "response_after_measurement_s": 10.203,
+              "response_at": "2026-12-07T20:05:02.891722+00:00",
+              "response_status": 201,
+              "start_after_measurement_s": 10.172,
+              "started_at": "2026-12-07T20:05:02.867054+00:00"
+            },
+            "lockdown": {
+              "application": [
+                {
+                  "admission_ms": 0.008,
+                  "headers_ms": 36.935,
+                  "id": "a6bb0703aab447e0acc97cc91089a160",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 5,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 1,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 37.352,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.295
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.049
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.356
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 31.497
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.082
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 36.876
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 15.794
+                    }
+                  },
+                  "status": 200
+                }
+              ],
+              "elapsed_ms": 62.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.001",
+                  "header_seconds": "0.063",
+                  "id": "a6bb0703aab447e0acc97cc91089a160",
+                  "lane": "1",
+                  "status": 200,
+                  "total_seconds": "0.063",
+                  "upstream_seconds": "0.063"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:05:14.423653+00:00",
+                "observed_tenant_dispatch_epoch": 1,
+                "sequence": 14
+              },
+              "request_id": "a6bb0703aab447e0acc97cc91089a160",
+              "response_after_measurement_s": 21.734,
+              "response_at": "2026-12-07T20:05:14.430863+00:00",
+              "response_status": 200,
+              "start_after_measurement_s": 21.672,
+              "started_at": "2026-12-07T20:05:14.362871+00:00"
+            },
+            "revoke": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 16.646,
+                  "id": "20fd507ceaee4842beb8e271a34cee00",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 4,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 4,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 17.182,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.388
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.059
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.44
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 13.925
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.045
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 16.576
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 3.572
+                    }
+                  },
+                  "status": 204
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.018",
+                  "id": "20fd507ceaee4842beb8e271a34cee00",
+                  "lane": "1",
+                  "status": 204,
+                  "total_seconds": "0.018",
+                  "upstream_seconds": "0.018"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:05:02.906940+00:00",
+                "observed_tenant_dispatch_epoch": null,
+                "sequence": 244
+              },
+              "request_id": "20fd507ceaee4842beb8e271a34cee00",
+              "response_after_measurement_s": 10.219,
+              "response_at": "2026-12-07T20:05:02.912891+00:00",
+              "response_status": 204,
+              "start_after_measurement_s": 10.203,
+              "started_at": "2026-12-07T20:05:02.891722+00:00"
+            },
+            "revoke_preissued": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 76.789,
+                  "id": "f67ec92457204bb7bfaf06e65f681120",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 4,
+                    "limit": 24,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 77.163,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.607
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.054
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 37.113
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 69.521
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.039
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 76.706
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 13.098
+                    }
+                  },
+                  "status": 204
+                }
+              ],
+              "elapsed_ms": 11390.0,
+              "ingress": [
+                {
+                  "connect_seconds": "11.301",
+                  "header_seconds": "11.382",
+                  "id": "f67ec92457204bb7bfaf06e65f681120",
+                  "lane": "1",
+                  "status": 204,
+                  "total_seconds": "11.382",
+                  "upstream_seconds": "11.382"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:05:14.296685+00:00",
+                "observed_tenant_dispatch_epoch": null,
+                "sequence": 329
+              },
+              "request_id": "f67ec92457204bb7bfaf06e65f681120",
+              "response_after_measurement_s": 21.609,
+              "response_at": "2026-12-07T20:05:14.304834+00:00",
+              "response_status": 204,
+              "start_after_measurement_s": 10.219,
+              "started_at": "2026-12-07T20:05:02.919270+00:00"
+            }
+          },
+          "harness_commit": "fbef9d198ab0394225ab5d1ef8a6367d31baef42",
+          "journey_accounting": {
+            "completed_within_deadline": 367,
+            "completed_within_window": 354,
+            "confirmed_admission": 411,
+            "correctly_completed": 401,
+            "launched": 480,
+            "offered": 500,
+            "scheduled": 500,
+            "verified_business_writes": 23
+          },
+          "outcomes": {
+            "client_admission_full": 20,
+            "execution_admission": 66,
+            "ok": 401,
+            "tenant_admission": 13
+          },
+          "refusal_percentiles_ms": {
+            "p50": 2367,
+            "p95": 7451,
+            "p99": 7841,
+            "p99_9": 7841
+          },
+          "service_commit": "e31c5a12319274a5809816f7a6965666c63111e1",
+          "success_percentiles_ms": {
+            "p50": 359,
+            "p95": 8791,
+            "p99": 11759,
+            "p99_9": 11969
+          },
+          "timing": {
+            "event_loop_windows": [
+              {
+                "max_ms": 53.024,
+                "p95_ms": 1.18,
+                "samples": 100
+              },
+              {
+                "max_ms": 62.556,
+                "p95_ms": 1.018,
+                "samples": 100
+              },
+              {
+                "max_ms": 40.057,
+                "p95_ms": 2.045,
+                "samples": 100
+              },
+              {
+                "max_ms": 51.926,
+                "p95_ms": 1.4,
+                "samples": 100
+              },
+              {
+                "max_ms": 11.726,
+                "p95_ms": 1.528,
+                "samples": 100
+              },
+              {
+                "max_ms": 45.484,
+                "p95_ms": 2.194,
+                "samples": 100
+              },
+              {
+                "max_ms": 39.867,
+                "p95_ms": 2.018,
+                "samples": 100
+              }
+            ],
+            "malformed_application_lines": 0,
+            "sampling": "Proxy includes every request with a synthetic ID. API includes control routes and approximately 1/16 of execution traffic.",
+            "segments": [
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "admission_ms"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 11301,
+                  "p99": 11301,
+                  "p99_9": 11301
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "db.audit_head_lock"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.control.connection_acquisition"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 37,
+                  "p99": 37,
+                  "p99_9": 37
+                },
+                "phase": "db.organization_lock"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 14,
+                  "p95": 70,
+                  "p99": 70,
+                  "p99_9": 70
+                },
+                "phase": "db.transaction"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 18,
+                  "p95": 11382,
+                  "p99": 11382,
+                  "p99_9": 11382
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 17,
+                  "p95": 77,
+                  "p99": 77,
+                  "p99_9": 77
+                },
+                "phase": "headers_ms"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "http.body_and_admission"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 17,
+                  "p95": 77,
+                  "p99": 77,
+                  "p99_9": 77
+                },
+                "phase": "http.response_headers"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "identity.credential_validation"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_admission.control"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 6,
+                  "p99": 6,
+                  "p99_9": 6
+                },
+                "phase": "occupancy_on_admission.execution"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 24,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_admission.limit"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.tenant"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_release.control"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 4,
+                  "p99": 4,
+                  "p99_9": 4
+                },
+                "phase": "occupancy_on_release.execution"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 24,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_release.limit"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_release.tenant"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 17,
+                  "p95": 77,
+                  "p99": 77,
+                  "p99_9": 77
+                },
+                "phase": "occupied_ms"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 18,
+                  "p95": 11382,
+                  "p99": 11382,
+                  "p99_9": 11382
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 18,
+                  "p95": 11382,
+                  "p99": 11382,
+                  "p99_9": 11382
+                },
+                "phase": "upstream_seconds"
+              },
+              {
+                "count": 8,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "admission_ms"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 183,
+                  "p99": 183,
+                  "p99_9": 183
+                },
+                "phase": "db.execution.connection_acquisition"
+              },
+              {
+                "count": 2,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.organization_lock"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 11,
+                  "p95": 28,
+                  "p99": 28,
+                  "p99_9": 28
+                },
+                "phase": "db.transaction"
+              },
+              {
+                "count": 1,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 247,
+                  "p95": 247,
+                  "p99": 247,
+                  "p99_9": 247
+                },
+                "phase": "gateway.authorize"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 17,
+                  "p99": 17,
+                  "p99_9": 17
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 247,
+                  "p99": 247,
+                  "p99_9": 247
+                },
+                "phase": "headers_ms"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "http.body_and_admission"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 247,
+                  "p99": 247,
+                  "p99_9": 247
+                },
+                "phase": "http.response_headers"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 2,
+                  "p95": 211,
+                  "p99": 211,
+                  "p99_9": 211
+                },
+                "phase": "identity.credential_validation"
+              },
+              {
+                "count": 8,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.control"
+              },
+              {
+                "count": 8,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_admission.execution"
+              },
+              {
+                "count": 8,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 24,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_admission.limit"
+              },
+              {
+                "count": 8,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.tenant"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_release.control"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 23,
+                  "p99": 23,
+                  "p99_9": 23
+                },
+                "phase": "occupancy_on_release.execution"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 24,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_release.limit"
+              },
+              {
+                "count": 5,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_release.tenant"
+              },
+              {
+                "count": 8,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 288,
+                  "p99": 288,
+                  "p99_9": 288
+                },
+                "phase": "occupied_ms"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 17,
+                  "p99": 17,
+                  "p99_9": 17
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 17,
+                  "p99": 17,
+                  "p99_9": 17
+                },
+                "phase": "upstream_seconds"
+              },
+              {
+                "count": 79,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 79,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 111,
+                  "p95": 376,
+                  "p99": 386,
+                  "p99_9": 386
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 79,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 2326,
+                  "p95": 7225,
+                  "p99": 7471,
+                  "p99_9": 7471
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 79,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 2326,
+                  "p95": 7226,
+                  "p99": 7471,
+                  "p99_9": 7471
+                },
+                "phase": "upstream_seconds"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "admission_ms"
+              },
+              {
+                "count": 722,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 11273,
+                  "p99_9": 11397
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 36,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 9,
+                  "p99": 41,
+                  "p99_9": 41
+                },
+                "phase": "db.action_authority_lock"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 5,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "db.action_creation_quota"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 3,
+                  "p99": 5,
+                  "p99_9": 5
+                },
+                "phase": "db.agent_last_seen_lock"
+              },
+              {
+                "count": 47,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 17,
+                  "p99": 33,
+                  "p99_9": 33
+                },
+                "phase": "db.audit_head_lock"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 7,
+                  "p99": 19,
+                  "p99_9": 19
+                },
+                "phase": "db.authority_shared_lock"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 256,
+                  "p99": 695,
+                  "p99_9": 695
+                },
+                "phase": "db.execution.connection_acquisition"
+              },
+              {
+                "count": 9,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 17,
+                  "p99": 17,
+                  "p99_9": 17
+                },
+                "phase": "db.organization_lock"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 37,
+                  "p95": 317,
+                  "p99": 668,
+                  "p99_9": 668
+                },
+                "phase": "db.transaction"
+              },
+              {
+                "count": 36,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 3,
+                  "p95": 29,
+                  "p99": 273,
+                  "p99_9": 273
+                },
+                "phase": "gateway.authorize"
+              },
+              {
+                "count": 36,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 9,
+                  "p95": 58,
+                  "p99": 203,
+                  "p99_9": 203
+                },
+                "phase": "gateway.complete"
+              },
+              {
+                "count": 36,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 85,
+                  "p99": 204,
+                  "p99_9": 204
+                },
+                "phase": "gateway.consume_request_budget"
+              },
+              {
+                "count": 36,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 14,
+                  "p95": 406,
+                  "p99": 514,
+                  "p99_9": 514
+                },
+                "phase": "gateway.dispatch"
+              },
+              {
+                "count": 36,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 12,
+                  "p95": 574,
+                  "p99": 584,
+                  "p99_9": 584
+                },
+                "phase": "gateway.submit"
+              },
+              {
+                "count": 722,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 347,
+                  "p95": 1774,
+                  "p99": 11635,
+                  "p99_9": 11937
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 343,
+                  "p95": 679,
+                  "p99": 1814,
+                  "p99_9": 1814
+                },
+                "phase": "headers_ms"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "http.body_and_admission"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 343,
+                  "p95": 678,
+                  "p99": 1814,
+                  "p99_9": 1814
+                },
+                "phase": "http.response_headers"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 7,
+                  "p95": 170,
+                  "p99": 554,
+                  "p99_9": 554
+                },
+                "phase": "identity.credential_validation"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.control"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 10,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_admission.execution"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 24,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_admission.limit"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.tenant"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_release.control"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 9,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_release.execution"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 24,
+                  "p95": 24,
+                  "p99": 24,
+                  "p99_9": 24
+                },
+                "phase": "occupancy_on_release.limit"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 2,
+                  "p95": 7,
+                  "p99": 12,
+                  "p99_9": 12
+                },
+                "phase": "occupancy_on_release.tenant"
+              },
+              {
+                "count": 54,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 344,
+                  "p95": 679,
+                  "p99": 1852,
+                  "p99_9": 1852
+                },
+                "phase": "occupied_ms"
+              },
+              {
+                "count": 722,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 347,
+                  "p95": 4098,
+                  "p99": 11636,
+                  "p99_9": 11937
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 722,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 347,
+                  "p95": 4097,
+                  "p99": 11636,
+                  "p99_9": 11937
+                },
+                "phase": "upstream_seconds"
+              }
+            ],
+            "window": "Proxy and API observations cover warmup, measurement and drain. Driver header histograms cover post-warmup responses."
+          }
+        },
+        "slow-stream-adaptive": {
+          "control_timings": {
+            "cancel": {
+              "application": [
+                {
+                  "admission_ms": 0.004,
+                  "headers_ms": 15.486,
+                  "id": "8c763aea7f9a42ebb962b57820cf28c0",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 15.999,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.257
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.076
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.299
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 12.706
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.081
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 15.43
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.385
+                    }
+                  },
+                  "status": 200
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.016",
+                  "id": "8c763aea7f9a42ebb962b57820cf28c0",
+                  "lane": "1",
+                  "status": 200,
+                  "total_seconds": "0.016",
+                  "upstream_seconds": "0.016"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:06:14.904909+00:00",
+                "observed_tenant_dispatch_epoch": 1,
+                "sequence": 13
+              },
+              "request_id": "8c763aea7f9a42ebb962b57820cf28c0",
+              "response_after_measurement_s": 10.25,
+              "response_at": "2026-12-07T20:06:14.910018+00:00",
+              "response_status": 200,
+              "start_after_measurement_s": 10.234,
+              "started_at": "2026-12-07T20:06:14.890775+00:00"
+            },
+            "first_use_after_cancel_response": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 14.592,
+                  "id": "2b42fa9017d5451e9be5d06f2634a880",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 13,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 13,
+                    "tenant": 1
+                  },
+                  "occupied_ms": 15.261,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.15000000000000002
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.383
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 12.229
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.078
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 14.481
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.223
+                    }
+                  },
+                  "status": 409
+                }
+              ],
+              "elapsed_ms": 15.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.016",
+                  "id": "2b42fa9017d5451e9be5d06f2634a880",
+                  "lane": "0",
+                  "status": 409,
+                  "total_seconds": "0.016",
+                  "upstream_seconds": "0.016"
+                }
+              ],
+              "request_id": "2b42fa9017d5451e9be5d06f2634a880",
+              "response_after_measurement_s": 10.265,
+              "response_at": "2026-12-07T20:06:14.928229+00:00",
+              "response_status": 409,
+              "start_after_measurement_s": 10.25,
+              "started_at": "2026-12-07T20:06:14.910018+00:00"
+            },
+            "first_use_after_lockdown_response": {
+              "application": [
+                {
+                  "admission_ms": 0.006,
+                  "headers_ms": 13.379,
+                  "id": "279fa0e0cae24cdebc206c54f8577ba0",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 13,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 13,
+                    "tenant": 1
+                  },
+                  "occupied_ms": 14.058,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.063
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.448
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 11.09
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.08
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 13.275
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.205
+                    }
+                  },
+                  "status": 423
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.001",
+                  "header_seconds": "0.015",
+                  "id": "279fa0e0cae24cdebc206c54f8577ba0",
+                  "lane": "0",
+                  "status": 423,
+                  "total_seconds": "0.015",
+                  "upstream_seconds": "0.015"
+                }
+              ],
+              "request_id": "279fa0e0cae24cdebc206c54f8577ba0",
+              "response_after_measurement_s": 10.297,
+              "response_at": "2026-12-07T20:06:14.964614+00:00",
+              "response_status": 423,
+              "start_after_measurement_s": 10.281,
+              "started_at": "2026-12-07T20:06:14.947612+00:00"
+            },
+            "first_use_after_preissued_revoke_response": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 2.634,
+                  "id": "ccf72aaddea4433c889bc05772cfbd90",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 7,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 7,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 3.06,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 1,
+                      "ms": 0.024
+                    },
+                    "db.transaction": {
+                      "count": 1,
+                      "ms": 1.558
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.032
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 2.574
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 1.749
+                    }
+                  },
+                  "status": 401
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.003",
+                  "id": "ccf72aaddea4433c889bc05772cfbd90",
+                  "lane": "0",
+                  "status": 401,
+                  "total_seconds": "0.003",
+                  "upstream_seconds": "0.003"
+                }
+              ],
+              "request_id": "ccf72aaddea4433c889bc05772cfbd90",
+              "response_after_measurement_s": 10.234,
+              "response_at": "2026-12-07T20:06:14.890775+00:00",
+              "response_status": 401,
+              "start_after_measurement_s": 10.218,
+              "started_at": "2026-12-07T20:06:14.884520+00:00"
+            },
+            "first_use_after_revoke_response": {
+              "application": [
+                {
+                  "admission_ms": 0.007,
+                  "headers_ms": 3.566,
+                  "id": "b3c0b190025e436388b30cdcf9498050",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 13,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 13,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 4.0,
+                  "phases": {
+                    "db.execution.connection_acquisition": {
+                      "count": 1,
+                      "ms": 0.028
+                    },
+                    "db.transaction": {
+                      "count": 1,
+                      "ms": 2.03
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.05
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 3.503
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.322
+                    }
+                  },
+                  "status": 401
+                }
+              ],
+              "elapsed_ms": 0.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.001",
+                  "header_seconds": "0.005",
+                  "id": "b3c0b190025e436388b30cdcf9498050",
+                  "lane": "0",
+                  "status": 401,
+                  "total_seconds": "0.005",
+                  "upstream_seconds": "0.005"
+                }
+              ],
+              "request_id": "b3c0b190025e436388b30cdcf9498050",
+              "response_after_measurement_s": 10.203,
+              "response_at": "2026-12-07T20:06:14.868862+00:00",
+              "response_status": 401,
+              "start_after_measurement_s": 10.203,
+              "started_at": "2026-12-07T20:06:14.861983+00:00"
+            },
+            "issue": {
+              "application": [
+                {
+                  "admission_ms": 0.006,
+                  "headers_ms": 13.479,
+                  "id": "93c777ba909f49118e9bd938f6dee500",
+                  "lane": "execution",
+                  "occupancy_on_admission": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 0,
+                    "execution": 8,
+                    "limit": 11,
+                    "tenant": 3
+                  },
+                  "occupied_ms": 13.874,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.222
+                    },
+                    "db.execution.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.059
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.336
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 11.225000000000001
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.09
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 13.408
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.029
+                    }
+                  },
+                  "status": 201
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.015",
+                  "id": "93c777ba909f49118e9bd938f6dee500",
+                  "lane": "0",
+                  "status": 201,
+                  "total_seconds": "0.015",
+                  "upstream_seconds": "0.015"
+                }
+              ],
+              "request_id": "93c777ba909f49118e9bd938f6dee500",
+              "response_after_measurement_s": 10.172,
+              "response_at": "2026-12-07T20:06:14.840292+00:00",
+              "response_status": 201,
+              "start_after_measurement_s": 10.156,
+              "started_at": "2026-12-07T20:06:14.821805+00:00"
+            },
+            "lockdown": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 15.112,
+                  "id": "652f882dd5364c5bbf99518888b8b830",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 15.61,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.348
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.061
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.368
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 12.356
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.083
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 15.039
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 3.332
+                    }
+                  },
+                  "status": 200
+                }
+              ],
+              "elapsed_ms": 16.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.016",
+                  "id": "652f882dd5364c5bbf99518888b8b830",
+                  "lane": "1",
+                  "status": 200,
+                  "total_seconds": "0.016",
+                  "upstream_seconds": "0.016"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:06:14.941766+00:00",
+                "observed_tenant_dispatch_epoch": 1,
+                "sequence": 14
+              },
+              "request_id": "652f882dd5364c5bbf99518888b8b830",
+              "response_after_measurement_s": 10.281,
+              "response_at": "2026-12-07T20:06:14.947612+00:00",
+              "response_status": 200,
+              "start_after_measurement_s": 10.265,
+              "started_at": "2026-12-07T20:06:14.928744+00:00"
+            },
+            "revoke": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 18.011,
+                  "id": "e9d00e143db14813b536ba680506ee30",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 7,
+                    "limit": 13,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 7,
+                    "limit": 13,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 18.657,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.471
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.056999999999999995
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.474
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 15.617
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.048
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 17.912
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.607
+                    }
+                  },
+                  "status": 204
+                }
+              ],
+              "elapsed_ms": 31.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.020",
+                  "id": "e9d00e143db14813b536ba680506ee30",
+                  "lane": "1",
+                  "status": 204,
+                  "total_seconds": "0.019",
+                  "upstream_seconds": "0.020"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:06:14.856133+00:00",
+                "observed_tenant_dispatch_epoch": null,
+                "sequence": 244
+              },
+              "request_id": "e9d00e143db14813b536ba680506ee30",
+              "response_after_measurement_s": 10.203,
+              "response_at": "2026-12-07T20:06:14.861448+00:00",
+              "response_status": 204,
+              "start_after_measurement_s": 10.172,
+              "started_at": "2026-12-07T20:06:14.840292+00:00"
+            },
+            "revoke_preissued": {
+              "application": [
+                {
+                  "admission_ms": 0.005,
+                  "headers_ms": 12.507,
+                  "id": "22690782538e4557a013bcf244c3e240",
+                  "lane": "control",
+                  "occupancy_on_admission": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupancy_on_release": {
+                    "control": 1,
+                    "execution": 6,
+                    "limit": 11,
+                    "tenant": 0
+                  },
+                  "occupied_ms": 12.939,
+                  "phases": {
+                    "db.audit_head_lock": {
+                      "count": 1,
+                      "ms": 0.248
+                    },
+                    "db.control.connection_acquisition": {
+                      "count": 3,
+                      "ms": 0.066
+                    },
+                    "db.organization_lock": {
+                      "count": 1,
+                      "ms": 0.382
+                    },
+                    "db.transaction": {
+                      "count": 3,
+                      "ms": 10.234
+                    },
+                    "http.body_and_admission": {
+                      "count": 1,
+                      "ms": 0.051
+                    },
+                    "http.response_headers": {
+                      "count": 1,
+                      "ms": 12.443
+                    },
+                    "identity.credential_validation": {
+                      "count": 1,
+                      "ms": 2.782
+                    }
+                  },
+                  "status": 204
+                }
+              ],
+              "elapsed_ms": 15.0,
+              "ingress": [
+                {
+                  "connect_seconds": "0.000",
+                  "header_seconds": "0.013",
+                  "id": "22690782538e4557a013bcf244c3e240",
+                  "lane": "1",
+                  "status": 204,
+                  "total_seconds": "0.014",
+                  "upstream_seconds": "0.013"
+                }
+              ],
+              "observed_committed_audit_event": {
+                "created_at_before_commit": "2026-12-07T20:06:14.880138+00:00",
+                "observed_tenant_dispatch_epoch": null,
+                "sequence": 245
+              },
+              "request_id": "22690782538e4557a013bcf244c3e240",
+              "response_after_measurement_s": 10.218,
+              "response_at": "2026-12-07T20:06:14.884520+00:00",
+              "response_status": 204,
+              "start_after_measurement_s": 10.203,
+              "started_at": "2026-12-07T20:06:14.868862+00:00"
+            }
+          },
+          "harness_commit": "fbef9d198ab0394225ab5d1ef8a6367d31baef42",
+          "journey_accounting": {
+            "completed_within_deadline": 353,
+            "completed_within_window": 341,
+            "confirmed_admission": 353,
+            "correctly_completed": 353,
+            "launched": 500,
+            "offered": 500,
+            "scheduled": 500,
+            "verified_business_writes": 31
+          },
+          "outcomes": {
+            "ok": 353,
+            "tenant_admission": 147
+          },
+          "refusal_percentiles_ms": {
+            "p50": 10,
+            "p95": 33,
+            "p99": 119,
+            "p99_9": 143
+          },
+          "service_commit": "e31c5a12319274a5809816f7a6965666c63111e1",
+          "success_percentiles_ms": {
+            "p50": 1239,
+            "p95": 1290,
+            "p99": 1359,
+            "p99_9": 1425
+          },
+          "timing": {
+            "event_loop_windows": [
+              {
+                "max_ms": 15.446,
+                "p95_ms": 0.463,
+                "samples": 100
+              },
+              {
+                "max_ms": 35.962,
+                "p95_ms": 1.139,
+                "samples": 100
+              },
+              {
+                "max_ms": 70.102,
+                "p95_ms": 1.893,
+                "samples": 100
+              },
+              {
+                "max_ms": 2.271,
+                "p95_ms": 1.65,
+                "samples": 100
+              },
+              {
+                "max_ms": 46.148,
+                "p95_ms": 2.034,
+                "samples": 100
+              },
+              {
+                "max_ms": 31.452,
+                "p95_ms": 2.414,
+                "samples": 100
+              },
+              {
+                "max_ms": 1.946,
+                "p95_ms": 1.716,
+                "samples": 100
+              },
+              {
+                "max_ms": 6.638,
+                "p95_ms": 2.158,
+                "samples": 100
+              }
+            ],
+            "malformed_application_lines": 0,
+            "sampling": "Proxy includes every request with a synthetic ID. API includes control routes and approximately 1/16 of execution traffic.",
+            "segments": [
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "admission_ms"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.audit_head_lock"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.control.connection_acquisition"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.organization_lock"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 12,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "db.transaction"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 16,
+                  "p95": 20,
+                  "p99": 20,
+                  "p99_9": 20
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 15,
+                  "p95": 18,
+                  "p99": 18,
+                  "p99_9": 18
+                },
+                "phase": "headers_ms"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "http.body_and_admission"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 15,
+                  "p95": 18,
+                  "p99": 18,
+                  "p99_9": 18
+                },
+                "phase": "http.response_headers"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 3,
+                  "p95": 3,
+                  "p99": 3,
+                  "p99_9": 3
+                },
+                "phase": "identity.credential_validation"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_admission.control"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 7,
+                  "p99": 7,
+                  "p99_9": 7
+                },
+                "phase": "occupancy_on_admission.execution"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 11,
+                  "p95": 13,
+                  "p99": 13,
+                  "p99_9": 13
+                },
+                "phase": "occupancy_on_admission.limit"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.tenant"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_release.control"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 7,
+                  "p99": 7,
+                  "p99_9": 7
+                },
+                "phase": "occupancy_on_release.execution"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 11,
+                  "p95": 13,
+                  "p99": 13,
+                  "p99_9": 13
+                },
+                "phase": "occupancy_on_release.limit"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_release.tenant"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 16,
+                  "p95": 19,
+                  "p99": 19,
+                  "p99_9": 19
+                },
+                "phase": "occupied_ms"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 16,
+                  "p95": 19,
+                  "p99": 19,
+                  "p99_9": 19
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "control",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 16,
+                  "p95": 20,
+                  "p99": 20,
+                  "p99_9": 20
+                },
+                "phase": "upstream_seconds"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "admission_ms"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.execution.connection_acquisition"
+              },
+              {
+                "count": 2,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "db.organization_lock"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 2,
+                  "p95": 70,
+                  "p99": 70,
+                  "p99_9": 70
+                },
+                "phase": "db.transaction"
+              },
+              {
+                "count": 13,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 3,
+                  "p95": 71,
+                  "p99": 71,
+                  "p99_9": 71
+                },
+                "phase": "gateway.authorize"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 73,
+                  "p99": 73,
+                  "p99_9": 73
+                },
+                "phase": "headers_ms"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "http.body_and_admission"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 4,
+                  "p95": 73,
+                  "p99": 73,
+                  "p99_9": 73
+                },
+                "phase": "http.response_headers"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 2,
+                  "p95": 70,
+                  "p99": 70,
+                  "p99_9": 70
+                },
+                "phase": "identity.credential_validation"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.control"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 8,
+                  "p95": 10,
+                  "p99": 10,
+                  "p99_9": 10
+                },
+                "phase": "occupancy_on_admission.execution"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "occupancy_on_admission.limit"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.tenant"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_release.control"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 8,
+                  "p95": 11,
+                  "p99": 11,
+                  "p99_9": 11
+                },
+                "phase": "occupancy_on_release.execution"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "occupancy_on_release.limit"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_release.tenant"
+              },
+              {
+                "count": 17,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 130,
+                  "p99": 130,
+                  "p99_9": 130
+                },
+                "phase": "occupied_ms"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 4,
+                "lane": "execution",
+                "outcome": "other",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "upstream_seconds"
+              },
+              {
+                "count": 197,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 197,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 16,
+                  "p99": 101,
+                  "p99_9": 113
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 197,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 16,
+                  "p99": 114,
+                  "p99_9": 156
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 197,
+                "lane": "execution",
+                "outcome": "refused",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 16,
+                  "p99": 114,
+                  "p99_9": 156
+                },
+                "phase": "upstream_seconds"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "admission_ms"
+              },
+              {
+                "count": 633,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "connect_seconds"
+              },
+              {
+                "count": 21,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 2,
+                  "p99": 2,
+                  "p99_9": 2
+                },
+                "phase": "db.action_authority_lock"
+              },
+              {
+                "count": 23,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 3,
+                  "p99_9": 3
+                },
+                "phase": "db.action_creation_quota"
+              },
+              {
+                "count": 23,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 1,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "db.agent_last_seen_lock"
+              },
+              {
+                "count": 33,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 7,
+                  "p99": 25,
+                  "p99_9": 25
+                },
+                "phase": "db.audit_head_lock"
+              },
+              {
+                "count": 23,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 1,
+                  "p95": 15,
+                  "p99": 54,
+                  "p99_9": 54
+                },
+                "phase": "db.authority_shared_lock"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 17,
+                  "p99_9": 17
+                },
+                "phase": "db.execution.connection_acquisition"
+              },
+              {
+                "count": 10,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 8,
+                  "p99": 8,
+                  "p99_9": 8
+                },
+                "phase": "db.organization_lock"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 35,
+                  "p95": 81,
+                  "p99": 234,
+                  "p99_9": 234
+                },
+                "phase": "db.transaction"
+              },
+              {
+                "count": 21,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 3,
+                  "p95": 5,
+                  "p99": 26,
+                  "p99_9": 26
+                },
+                "phase": "gateway.authorize"
+              },
+              {
+                "count": 21,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 8,
+                  "p95": 24,
+                  "p99": 27,
+                  "p99_9": 27
+                },
+                "phase": "gateway.complete"
+              },
+              {
+                "count": 21,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 5,
+                  "p95": 9,
+                  "p99": 56,
+                  "p99_9": 56
+                },
+                "phase": "gateway.consume_request_budget"
+              },
+              {
+                "count": 21,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 25,
+                  "p99": 30,
+                  "p99_9": 30
+                },
+                "phase": "gateway.dispatch"
+              },
+              {
+                "count": 21,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 22,
+                  "p99": 129,
+                  "p99_9": 129
+                },
+                "phase": "gateway.submit"
+              },
+              {
+                "count": 633,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 38,
+                  "p95": 97,
+                  "p99": 282,
+                  "p99_9": 429
+                },
+                "phase": "header_seconds"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 36,
+                  "p95": 104,
+                  "p99": 279,
+                  "p99_9": 279
+                },
+                "phase": "headers_ms"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "http.body_and_admission"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 36,
+                  "p95": 104,
+                  "p99": 279,
+                  "p99_9": 279
+                },
+                "phase": "http.response_headers"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 6,
+                  "p95": 51,
+                  "p99": 66,
+                  "p99_9": 66
+                },
+                "phase": "identity.credential_validation"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 1,
+                  "p99_9": 1
+                },
+                "phase": "occupancy_on_admission.control"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 7,
+                  "p95": 10,
+                  "p99": 10,
+                  "p99_9": 10
+                },
+                "phase": "occupancy_on_admission.execution"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "occupancy_on_admission.limit"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_admission.tenant"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 0,
+                  "p95": 0,
+                  "p99": 0,
+                  "p99_9": 0
+                },
+                "phase": "occupancy_on_release.control"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 7,
+                  "p95": 11,
+                  "p99": 11,
+                  "p99_9": 11
+                },
+                "phase": "occupancy_on_release.execution"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 13,
+                  "p95": 16,
+                  "p99": 16,
+                  "p99_9": 16
+                },
+                "phase": "occupancy_on_release.limit"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 3,
+                  "p95": 7,
+                  "p99": 8,
+                  "p99_9": 8
+                },
+                "phase": "occupancy_on_release.tenant"
+              },
+              {
+                "count": 38,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 97,
+                  "p95": 1273,
+                  "p99": 1509,
+                  "p99_9": 1509
+                },
+                "phase": "occupied_ms"
+              },
+              {
+                "count": 633,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 69,
+                  "p95": 1291,
+                  "p99": 1422,
+                  "p99_9": 1558
+                },
+                "phase": "total_seconds"
+              },
+              {
+                "count": 633,
+                "lane": "execution",
+                "outcome": "success",
+                "percentiles_ms": {
+                  "p50": 69,
+                  "p95": 1291,
+                  "p99": 1421,
+                  "p99_9": 1558
+                },
+                "phase": "upstream_seconds"
+              }
+            ],
+            "window": "Proxy and API observations cover warmup, measurement and drain. Driver header histograms cover post-warmup responses."
+          }
+        }
+      },
+      "plan": {
+        "application_durability": "remote_apply",
+        "clients": 100,
+        "engineering_objectives": {
+          "closed_success_p99_ms": 4630,
+          "closed_successful_rate": 37.3,
+          "healthy_timely_fraction": 0.99,
+          "journey_deadline_ms": 4630
+        },
+        "replicas": {
+          "api": 2,
+          "worker": 2
+        },
+        "trials": [
+          {
+            "delay_ms": 300,
+            "interrupt_at": 8,
+            "mode": "fixed",
+            "name": "combined-fixed",
+            "rate": 25,
+            "seconds": 20,
+            "stream_ms": 0
+          },
+          {
+            "delay_ms": 0,
+            "interrupt_at": null,
+            "mode": "adaptive",
+            "name": "slow-stream-adaptive",
+            "rate": 25,
+            "seconds": 20,
+            "stream_ms": 1200
+          }
+        ],
+        "version": 1,
+        "warmup_seconds": 8
+      },
+      "profile": {
+        "application": "e31c5a12319274a5809816f7a6965666c63111e1",
+        "configuration_sha256": {
+          "admission.override.yaml": "751f4cd5cd562a8a98a9ddda525d396ffe1b5de7ff27e6300355dd282f642869",
+          "architecture-load.override.yaml": "c7c1b5b8e6a6adcaa6072a71ddf6f3ce735dc4fcbbe72d288aa63d0a5a054bc2",
+          "connectors.json": "8424355f0d2ab744dd9578b13b6e18c6d12be3673d4364d3bb63c6b69d0b78cb",
+          "ha-load.override.yaml": "4c42941e314e9a22e109e9e91d746b26a2c849b9eb276737ced3cca533421c49",
+          "mcp-peer.py": "d58019fc5b796dff30c8da51e0c91d66fce3246c4c8ca4c6d734170bd1e84dca",
+          "nginx.conf": "886c30f94ab13b7c8c6f9161aada4cfb78e7194091df49f31013d7cc893eeee9",
+          "pilot-plan.json": "1bc588a80b278c342329db136b4d7bc66972b4bf0c43ca89c87a8a0513e9fcbf",
+          "workflow-wake.override.yaml": "5234a39aab61fdc0eb971f4f53121728f928db8ebe6c81f4d1e4a814acd6c6b4"
+        },
+        "docker": {
+          "MemTotal": 7956791296,
+          "NCPU": 16,
+          "OSType": "linux",
+          "ServerVersion": "29.9.3"
+        },
+        "evidence": "Local operator-controlled files",
+        "identity": "Synthetic per-tenant credentials. Controlled read-only MCP peers and owned counter writes.",
+        "images": {
+          "api": {
+            "id": "sha256:4cf10ade67f1f8281ed465416f802eb561e03949329cbf288078e791ade44942",
+            "revision": "e31c5a12319274a5809816f7a6965666c63111e1"
+          },
+          "collector": {
+            "id": "sha256:01268c1bf7f561f1df20a0ea2875db8cb388508f1845a96c8e9ff83efe970a80",
+            "revision": "4f98aa3c992d046f3e894fd31a386415a202704d"
+          },
+          "dcs": {
+            "id": "sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e",
+            "revision": null
+          },
+          "peer": {
+            "id": "sha256:33362660c380265b65bec51dd1825e5ed1f38b39c90535a0c479bbf39fddeaed",
+            "revision": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012"
+          },
+          "postgres": {
+            "id": "sha256:63484d149a9de3aa8b8d729fc96caf86226e7843eea3b97b4066c08036e00b2e",
+            "revision": null
+          },
+          "studio": {
+            "id": "sha256:c407f3971752fded42c972ff283a21d7437c4d0ca3bcfc5a81f933eeb3f0d091",
+            "revision": "e31c5a12319274a5809816f7a6965666c63111e1"
+          }
+        },
+        "ingress": "Loopback Nginx with bounded timing logs",
+        "owned_connector_subnet": "172.30.237.0/24",
+        "patroni": {
+          "leader": "pg3",
+          "leader_lease": 3029130697912526599,
+          "sync_has_unknown_members": false,
+          "sync_leader": "pg3",
+          "sync_standbys": [
+            "pg1"
+          ]
+        },
+        "patroni_config_sha256": "e57e11099e45c3f27b12eaf7eb3e378c8c5489177cd694e8cceb57bc82f85420",
+        "recovery_gate": "unenrolled disposable database",
+        "resources": {
+          "api_and_worker_each_cpu": 1,
+          "api_and_worker_each_mib": 512,
+          "primary_and_followers_each_cpu": 1,
+          "primary_and_followers_each_mib": 512
+        },
+        "scope": "One Docker host, one etcd member, three PostgreSQL nodes, no watchdog",
+        "seed": "One freshly migrated empty PostgreSQL 17 database cloned for each trial",
+        "source": "fbef9d198ab0394225ab5d1ef8a6367d31baef42",
+        "worker_placement": "Two independent worker processes on the same Docker host"
+      },
+      "raw_reports_sha256": {
+        "combined-fixed.json": "0edd469841ce8321bae7d5b5501404a298d40d77f33a33a45bd7cd48bda3c8e8",
+        "slow-stream-adaptive.json": "9535223956c2f27c4f864ba7fa15ada071a99ce981ee96e8f97037993d8e754f"
+      },
+      "status": "observed"
+    },
+    {
+      "failure": "The first unit fixture omitted authenticated tenant attachment. The test now joins the actual authenticated accounting path and checks terminal and aborted streams.",
+      "gate": "stream feedback unit fixture",
+      "status": "failed_then_passed"
+    },
+    {
+      "dcs_observed": {
+        "dcs_isolated_application_reachable_former_primary": {
+          "authority_observations": [
+            {
+              "leader": "pg1",
+              "leader_lease": 3029130698020722957,
+              "sync_has_unknown_members": false,
+              "sync_leader": "pg1",
+              "sync_standbys": [
+                "pg2"
+              ]
+            },
+            {
+              "leader": "pg1",
+              "leader_lease": 3029130698020722957,
+              "sync_has_unknown_members": false,
+              "sync_leader": "pg1",
+              "sync_standbys": [
+                "pg2"
+              ]
+            },
+            {
+              "leader": "pg1",
+              "leader_lease": 3029130698020722957,
+              "sync_has_unknown_members": false,
+              "sync_leader": "pg1",
+              "sync_standbys": [
+                "pg2"
+              ]
+            },
+            {
+              "leader": "pg2",
+              "leader_lease": 3029130698020722959,
+              "sync_has_unknown_members": false,
+              "sync_leader": "pg2",
+              "sync_standbys": []
+            }
+          ],
+          "client_socket_remained_usable_at_isolation": true,
+          "elapsed_seconds_until_promoted_and_write_rejected": 23.308,
+          "elapsed_until_allowed_target_commit_seconds": 0.203,
+          "elapsed_until_promotion_seconds": 20.024,
+          "former_primary_write_rejected_after_promotion": true,
+          "old_lease_acknowledged_effect": {
+            "operation_id": "52181ae8a703420bb93ab942f009850b",
+            "original_workflow_id": "172845e7ef6f43eb9f1421f7eff89700",
+            "receipt_sha256": "ea6f870fa5ae045d3eb4195e5bd13cfb96e19de676169899f6d2b24cb97a52bc",
+            "same_preconnected_backend_used": true,
+            "target_calls": 1,
+            "workflow_status_after": "succeeded",
+            "workflow_status_before": "running"
+          },
+          "rejected_stale_effect": {
+            "operation_id": "c9cd81f7781a4b4ab46faf1e88f319e9",
+            "target_calls": 0
+          },
+          "target_calls": 0,
+          "transient_api_reads_until_pool_reconnect": {
+            "receipt": 2,
+            "workflow": 0
+          },
+          "unconfirmed_effect": {
+            "commit_result": "unconfirmed",
+            "marker_visible_on_former": true,
+            "marker_visible_on_successor": true,
+            "operation_id": "ce6d79a4148e49388d3b6a1af42351d0",
+            "outcome_after_successor_observation": null,
+            "state_after_successor_observation": "DISPATCHED",
+            "target_calls": 0
+          }
+        },
+        "primary_loss_after_ack_and_target_response_loss": {
+          "elapsed_seconds_including_observation": 22.061,
+          "independent_receipt": true,
+          "promoted_eligible_member": true,
+          "target_calls": 1
+        },
+        "replication_wait_cancelled": {
+          "commit_result": "unconfirmed",
+          "target_calls_including_same_operation_retry": 0,
+          "visible_original_marker": true
+        },
+        "setting_overrides": {
+          "rejected": 2
+        },
+        "withheld_application_acknowledgment": {
+          "target_calls_after_ack": 1,
+          "target_calls_while_waiting": 0
+        }
+      },
+      "failure": "Final confirmation worker could enter and commit before either follower was paused. Both initial cancelled acknowledgements passed. Fixed test now pauses followers before starting final child.",
+      "gate": "hosted synchronous binding and DCS",
+      "job_url": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189307/job/146938236768",
+      "status": "one_pass_one_failed",
+      "trace_sha256": "dc45eae93315372930bc8614aa887a5a9525e0fca5d3ca488e5c8ed03d80bc6b"
+    },
+    {
+      "gate": "hosted physical restore",
+      "job_url": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189307/job/146938236721",
+      "report": {
+        "configured_database_identity": {
+          "database_oid": 5,
+          "system_identifier": "7716658015784093411"
+        },
+        "durability": "local",
+        "former_writer_credential_rejected_by_target_before_restore": true,
+        "independent_review_sha256": "5c437f10cf539f30f3b74d1a8942828dd538af78719246565ec9c7b0f4441a60",
+        "physical_base_backup": true,
+        "postgresql": "16.16 (Ubuntu 16.16-1.pgdg24.04+1)",
+        "recovery_profile": "native-single-host-operator-quarantine",
+        "reviewed_restore": {
+          "bind_confirmed_before_activation": true,
+          "credential_remained_revoked": true,
+          "named_wal_target": "after_revocation_and_receipt",
+          "receipt_sha256": "db1321851ebc13ae7c31003d22e0b8b9ba72956724471f9e52b023386188d910",
+          "same_identity": true,
+          "target_operation_id": "141473540b8b4a38a13d2650efe57dae",
+          "target_write_count": 1,
+          "timeline": "00000002"
+        },
+        "scope": "Disposable same-identity PITR after explicit quarantine and fencing. One host and native PostgreSQL.",
+        "source_commit": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+        "source_postmaster_stopped_before_restore": true,
+        "stale_restore": {
+          "api_and_dispatch_quarantined": true,
+          "bind_refused_independent_inventory_mismatch": true,
+          "named_wal_target": "before_invoice_effect",
+          "same_identity": true,
+          "stale_ready_approval_and_unrevoked_credential_present": true,
+          "timeline": "00000002"
+        },
+        "status": "passed"
+      },
+      "status": "passed"
+    },
+    {
+      "gate": "hosted signed Studio invoice",
+      "job_url": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189307/job/146938235911",
+      "sha256": "c98b7126ddca9febe3fe87498f77c74e006125998a778654114323821616c733",
+      "status": "passed",
+      "verification": {
+        "archive_readback_checked": true,
+        "final_unresolved_actions": [],
+        "negative_custody_checks": {
+          "altered_inventory_range_rejected": true,
+          "archive_unavailable_rejected": true,
+          "missing_inventory_range_rejected": true,
+          "witness_unavailable_rejected": true,
+          "wrong_trust_anchor_rejected": true
+        },
+        "signature_checked": true,
+        "target_writes": 1,
+        "witness_checked": true
+      }
+    },
+    {
+      "failure": "The exact-check validator observed the failed Enterprise prerequisite and refused to publish a successful delivery record.",
+      "gate": "hosted delivery observation on the application checkpoint",
+      "job_url": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189689/job/146938238906",
+      "status": "rejected_failed_enterprise_workflow"
+    }
+  ],
+  "candidate_workflows": {
+    "ci": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189549",
+    "enterprise": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189307",
+    "observation": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189689"
+  },
+  "historical_baseline": "edb596c9722fd0e0d0581222eebf19b85e8f20ee"
+}
