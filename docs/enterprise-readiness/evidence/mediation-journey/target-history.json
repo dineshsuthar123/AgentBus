@@ -1,0 +1,50 @@
+{
+  "history": [
+    {
+      "invoice": "reviewed",
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "revision": 1,
+      "status": "approved"
+    }
+  ],
+  "invoices": [
+    {
+      "invoice": "after-lockdown",
+      "revision": 0,
+      "status": "draft"
+    },
+    {
+      "invoice": "reviewed",
+      "revision": 1,
+      "status": "approved"
+    }
+  ],
+  "operations": [
+    {
+      "expected_revision": 0,
+      "invoice": "reviewed",
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "result": "applied",
+      "revision": 1,
+      "status": "approved"
+    }
+  ],
+  "records": [
+    {
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "phase": "write_received"
+    },
+    {
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "phase": "operation_read"
+    },
+    {
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "phase": "operation_read"
+    },
+    {
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "phase": "revision_read"
+    }
+  ]
+}

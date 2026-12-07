@@ -324,12 +324,12 @@ def test_real_mcp_gate_and_postgres_actions(tenants, tmp_path):
                     assert effects == ["one"]
 
 
-def test_rfc9068_oauth_network_jwks_and_scim_deprovision(tenants):
+def test_rfc9068_oauth_network_jwks_and_scim_deprovision(tenants, tmp_path):
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
     from fastapi import FastAPI
 
-    (tenant, _), defaults = tenants
+    (tenant, other), defaults = tenants
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     published_jwk = {**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key())), "kid": "acceptance-jwk"}
     identity_server = FastAPI()
@@ -341,8 +341,15 @@ def test_rfc9068_oauth_network_jwks_and_scim_deprovision(tenants):
     actor_id = "identity-operator"
     issuer_url = "https://acceptance.identity.example"
     audience = "https://acceptance.syndra.example"
+    mcp_origin = "https://mcp.acceptance.syndra.example"
     with network_app(identity_server) as identity:
-        settings = replace(defaults, oidc_issuer=issuer_url, oidc_audience=audience, oidc_jwks_url=identity + "/jwks")
+        catalog = tmp_path / "mcp-oauth.json"
+        catalog.write_text(json.dumps([{
+            "tenant": tenant["tenant_id"], "name": name, "endpoint": identity + "/mcp",
+            "revision": "one", "allow_private": True, "allow_development_http": True,
+        } for name in ("first", "second")]), encoding="utf-8")
+        settings = replace(defaults, oidc_issuer=issuer_url, oidc_audience=audience, oidc_jwks_url=identity + "/jwks",
+                           mcp_connectors=str(catalog), mcp_public_base_url=mcp_origin)
 
         def issue(subject, *, scopes="syndra:api", **changes):
             now = int(time.time())
@@ -382,12 +389,41 @@ def test_rfc9068_oauth_network_jwks_and_scim_deprovision(tenants):
                         assert outsider.get("/v1/me").status_code == 401
             agent_id, _ = add_agent(owner, "registered.read")
             binding = success(owner.put(f"/v1/agents/{agent_id}/workload-identity", json={"subject": "workload-42"}))
+            from agentbus.enterprise.gateway.wire import META_CAPABILITIES, META_VERSION, VERSION
+
+            first = mcp_origin + "/v1/mcp/first"
+            second = mcp_origin + "/v1/mcp/second"
+            discovery = {
+                "jsonrpc": "2.0", "id": 1, "method": "server/discover",
+                "params": {"_meta": {META_VERSION: VERSION, META_CAPABILITIES: {}}},
+            }
+
+            def discover(label, token):
+                with client(url, token) as session:
+                    return session.post("/v1/mcp/" + label, json=discovery, headers={
+                        "accept": "application/json, text/event-stream", "mcp-method": "server/discover",
+                        "mcp-protocol-version": VERSION,
+                    })
+
+            resource_token = issue("workload-42", scopes="mcp", aud=first)
+            assert success(discover("first", resource_token))["result"]["supportedVersions"] == [VERSION]
+            assert discover("second", resource_token).status_code == 401
+            assert discover("first", issue("workload-42", scopes="mcp", aud=second)).status_code == 401
+            assert discover("first", issue("workload-42", scopes="mcp")).status_code == 401
+            assert discover("first", issue("workload-42", scopes="syndra:api", aud=first)).status_code == 401
+            assert discover("first", issue("workload-42", scopes="mcp", aud=first,
+                                           iss="https://different-authority.example")).status_code == 401
+            assert discover("first", issue("workload-42", scopes="mcp", aud=first,
+                                           syndra_org=other["tenant_id"])).status_code == 401
+            with client(url, resource_token) as resource_client:
+                assert resource_client.get("/v1/me").status_code == 401
             with client(url, issue("workload-42")) as agent:
                 assert success(agent.get("/v1/me")) == {
                     "id": binding["principal_id"], "role": "service_agent", "agent_id": agent_id, "tenant_id": tenant["tenant_id"],
                 }
                 success(owner.delete(f"/v1/agents/{agent_id}/workload-identity"), 204)
                 assert agent.get("/v1/me").status_code == 401
+                assert discover("first", resource_token).status_code == 401
 
 
 def test_registered_git_and_http_read_only_observers(tenants, tmp_path):

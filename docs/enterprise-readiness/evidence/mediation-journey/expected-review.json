@@ -1,0 +1,21 @@
+{
+  "actions": [
+    {
+      "fingerprint": "36e1fd6edf55643217ad259572d10cde59cc66e39f93218e8b2e4f97bcc9ae82",
+      "id": "dd8253dfb3594eb69ba150c701105297",
+      "resource": "invoice:owned-billing:reviewed"
+    },
+    {
+      "fingerprint": "c804e685fa0890dc8c7446af415b47099e03bf407ebf36cd204702edcfdbe38e",
+      "id": "8ca4490a90dd410f83efde81cb800677",
+      "resource": "invoice:owned-billing:after-lockdown"
+    }
+  ],
+  "agent_id": "2b7d746df3754e48995f4ace04a76283",
+  "arguments": {
+    "expected_revision": 0,
+    "status": "approved"
+  },
+  "credential_id": "b59d8d736472444c997edec39a406404",
+  "tenant_id": "mediation-lab"
+}

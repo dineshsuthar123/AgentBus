@@ -255,6 +255,10 @@ def test_official_mcp_resource_subscriptions_use_live_policy_and_credential(tena
             headers["authorization"] = "Bearer " + outsider["token"]
             assert httpx.post(endpoint, json=payload, headers=headers, trust_env=False).status_code == 404
             anyio.run(run, origin, endpoint, owner, agent, credential)
+            subscriptions_request, reconnect = _wire(green)
+            reconnect["authorization"] = "Bearer " + credential["token"]
+            assert httpx.post(endpoint, json=subscriptions_request, headers=reconnect,
+                              trust_env=False).status_code == 401
 
             evidence = success(owner.get("/v1/audit/export"))["events"]
             opened, = (item for item in evidence if item["kind"] == "mcp.subscription.dispatch_permitted")
