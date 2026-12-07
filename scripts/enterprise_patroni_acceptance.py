@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 import time
+import warnings
+from base64 import b64decode
 from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_urlsafe
@@ -22,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE = ROOT / "deploy" / "patroni" / "compose.yaml"
 NODES = ("pg1", "pg2", "pg3")
 SERVICE_ROLE = "syndra_enterprise_service"
+DCS_PATH = "/qualification/syndra-dispatch-lab/"
+PRIMARY_ROLES = ("master", "primary")
+PATRONI_ROLES = (*PRIMARY_ROLES, "replica", "demoted", "uninitialized", "unreachable")
 
 
 def wait_for(check, description: str, seconds: float = 60):
@@ -53,6 +59,8 @@ class Laboratory:
             "SYNDRA_HA_REPLICATION_PASSWORD": token_urlsafe(24),
         }
         self.ports: dict[str, dict[int, int]] = {}
+        self.stage = "startup"
+        self.cluster_transitions: list[dict] = []
 
     def command(self, *args: str, docker: bool = False, timeout: int = 30) -> str:
         completed = subprocess.run(
@@ -117,24 +125,142 @@ class Laboratory:
         except (httpx.RequestError, ValueError):
             return "unreachable"
 
-    def wait_synced(self, *, exclude: str | None = None) -> tuple[str, str]:
+    def election(self) -> dict:
+        """Read the leader lease and synchronous membership in one linearizable range."""
+        response = self.command(
+            "exec", "-T", "etcd", "etcdctl", "--endpoints=http://127.0.0.1:2379",
+            "get", DCS_PATH, "--prefix", "--write-out=json", timeout=5,
+        )
+        keys = {}
+        for row in json.loads(response).get("kvs", []):
+            key = b64decode(row["key"]).decode("utf-8")
+            if key in (DCS_PATH + "leader", DCS_PATH + "sync"):
+                keys[key] = b64decode(row["value"]).decode("utf-8")
+        leader = keys.get(DCS_PATH + "leader")
+        sync = json.loads(keys.get(DCS_PATH + "sync", "{}"))
+        sync_leader = sync.get("leader")
+        members = set((sync.get("sync_standby") or "").replace(" ", "").split(",")) - {""}
+        return {
+            "leader": leader if leader in NODES else None,
+            "sync_leader": sync_leader if sync_leader in NODES else None,
+            "sync_standbys": [name for name in NODES if name in members],
+            "sync_has_unknown_members": not members.issubset(NODES),
+        }
+
+    def replication(self, node: str) -> list[dict]:
+        with self.connect(node=node) as db:
+            return db.execute(
+                "SELECT application_name, state = 'streaming' AS streaming, "
+                "sync_state = 'sync' AS synchronous, "
+                "coalesce(replay_lsn >= pg_current_wal_flush_lsn(), false) AS caught_up "
+                "FROM pg_stat_replication WHERE application_name = ANY(%s) ORDER BY application_name",
+                (list(NODES),),
+            ).fetchall()
+
+    def observe_election(self) -> dict | None:
+        try:
+            election = self.election()
+        except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError):
+            election = None
+        observation = {"stage": self.stage, "dcs": election}
+        if not self.cluster_transitions or observation != self.cluster_transitions[-1]:
+            if len(self.cluster_transitions) == 24:
+                self.cluster_transitions.pop(0)
+            self.cluster_transitions.append(observation)
+        return election
+
+    def wait_primary(self, expected: str) -> str:
         def ready():
-            for node in NODES:
-                if node == exclude or self.role(node) not in ("master", "primary"):
-                    continue
-                try:
-                    with self.connect(node=node) as db:
-                        rows = db.execute(
-                            "SELECT application_name FROM pg_stat_replication "
-                            "WHERE state='streaming' AND sync_state='sync'"
-                        ).fetchall()
-                        if len(rows) == 1 and rows[0]["application_name"] in NODES:
-                            return node, rows[0]["application_name"]
-                except psycopg.OperationalError:
-                    continue
+            election = self.observe_election()
+            if not election or election["leader"] != expected:
+                return None
+            if self.role(expected) in PRIMARY_ROLES and not self.direct_read_only(expected):
+                return expected
             return None
 
-        return wait_for(ready, "an eligible leader with a streaming synchronous follower", seconds=100)
+        return wait_for(ready, f"{expected} to become the DCS leader and SQL writer", seconds=60)
+
+    def wait_synced(
+        self, *, expected: str | None = None, all_followers: bool = False, seconds: float = 100,
+    ) -> tuple[str, str]:
+        def ready():
+            election = self.observe_election()
+            if (
+                not election or not election["leader"] or election["leader"] != election["sync_leader"]
+                or election["sync_has_unknown_members"]
+            ):
+                return None
+            node = election["leader"]
+            if (expected and node != expected) or self.role(node) not in PRIMARY_ROLES:
+                return None
+            try:
+                rows = self.replication(node)
+            except psycopg.OperationalError:
+                return None
+            streaming = {row["application_name"] for row in rows if row["streaming"] and row["caught_up"]}
+            if all_followers and streaming != set(NODES) - {node}:
+                return None
+            eligible = [row["application_name"] for row in rows if row["synchronous"]]
+            if len(eligible) == 1 and eligible == election["sync_standbys"] and eligible[0] in streaming:
+                return node, eligible[0]
+            return None
+
+        return wait_for(ready, "DCS and PostgreSQL to agree on a caught-up synchronous follower", seconds=seconds)
+
+    @contextmanager
+    def capture_failure(self):
+        try:
+            yield
+        except BaseException:
+            try:
+                self.record_failure()
+            except Exception:
+                warnings.warn("Unable to write sanitized Patroni failure diagnostics", stacklevel=2)
+            raise
+
+    def record_failure(self) -> None:
+        destination = os.environ.get("SYNDRA_TEST_PATRONI_REPORT")
+        if not destination:
+            return
+        path = Path(destination)
+        report = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"observed": {}}
+        self.observe_election()
+        states = {}
+        for node in NODES:
+            role = self.role(node) if node in self.ports else "unreachable"
+            state = {"patroni_role": role if role in PATRONI_ROLES else "unknown"}
+            states[node] = state
+            try:
+                identity = self.command("ps", "--all", "-q", node, timeout=5)
+                if re.fullmatch(r"[a-f0-9]{64}", identity):
+                    status = self.command(
+                        "inspect", identity, "--format", "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
+                        docker=True, timeout=5,
+                    )
+                    match = re.fullmatch(r"(created|running|paused|restarting|removing|exited|dead) (\d+) (true|false)", status)
+                    if match:
+                        state["container_status"], code, oom = match.groups()
+                        state["container_exit_code"] = int(code)
+                        state["container_oom_killed"] = oom == "true"
+            except (RuntimeError, subprocess.TimeoutExpired, OSError):
+                pass
+            if node not in self.ports:
+                continue
+            try:
+                with self.connect(node=node) as db:
+                    state.update(db.execute(
+                        "SELECT pg_is_in_recovery() AS recovery, "
+                        "current_setting('transaction_read_only') = 'on' AS read_only, "
+                        "(pg_control_checkpoint()).timeline_id AS timeline"
+                    ).fetchone())
+                if not state["recovery"]:
+                    state["replication"] = self.replication(node)
+            except psycopg.OperationalError:
+                state["postgres_reachable"] = False
+        report["failure_diagnostics"] = {
+            "stage": self.stage, "election_transitions": self.cluster_transitions, "nodes": states,
+        }
+        path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     def direct_read_only(self, node: str) -> bool:
         try:
@@ -166,7 +292,8 @@ class Laboratory:
 def laboratory():
     cluster = Laboratory()
     try:
-        cluster.start()
+        with cluster.capture_failure():
+            cluster.start()
         yield cluster
     finally:
         cluster.shutdown()

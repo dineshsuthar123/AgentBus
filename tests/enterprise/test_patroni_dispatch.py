@@ -18,7 +18,7 @@ import pytest
 from agentbus.enterprise.audit import digest_json
 from agentbus.enterprise.db import Database
 from agentbus.enterprise.durability import CommitUnconfirmed, DurabilityUnavailable
-from scripts.enterprise_patroni_acceptance import NODES, PROFILE, laboratory, wait_for
+from scripts.enterprise_patroni_acceptance import NODES, PROFILE, Laboratory, laboratory, wait_for
 from test_external_effects import _prepare, accounts, business_api, tenants  # noqa: F401
 from test_control_plane import psycopg, success
 
@@ -80,7 +80,8 @@ def write_report(lab, cases, versions):
     path = Path(os.environ["SYNDRA_TEST_PATRONI_REPORT"])
     source = subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip()
     tracked = {}
-    for file in (PROFILE, PROFILE.with_name("Dockerfile"), PROFILE.with_name("patroni.yaml"), Path(__file__)):
+    runner = PROFILE.parents[2] / "scripts" / "enterprise_patroni_acceptance.py"
+    for file in (PROFILE, PROFILE.with_name("Dockerfile"), PROFILE.with_name("patroni.yaml"), runner, Path(__file__)):
         tracked[file.resolve().relative_to(PROFILE.parents[2]).as_posix()] = sha256(
             file.read_bytes().replace(b"\r\n", b"\n")
         ).hexdigest()
@@ -97,6 +98,11 @@ def write_report(lab, cases, versions):
 
 
 def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch):
+    with ha.capture_failure():
+        qualify_dispatch(ha, request, monkeypatch)
+
+
+def qualify_dispatch(ha: Laboratory, request, monkeypatch):
     account = request.getfixturevalue("accounts")
     business = request.getfixturevalue("business_api")
     principal = account.principal
@@ -114,6 +120,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
         ),
     }
     cases = {}
+    ha.stage = "commit_settings"
     # A trusted application's transaction may not lower its required replication level
     # or suppress the server warnings used to identify a canceled COMMIT wait.
     for setting in ("SET LOCAL synchronous_commit = 'off'", "SET LOCAL client_min_messages = 'error'"):
@@ -122,8 +129,8 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
                 db.execute(setting)
     cases["setting_overrides"] = {"rejected": 2}
 
-    for node in (node for node in NODES if node != primary):
-        wait_for(lambda: ha.role(node) == "replica", f"{node} to join before preparing a time-limited permit")
+    ha.stage = "acknowledgement_held"
+    ha.wait_synced(expected=primary, all_followers=True)
     blocked = prepare(account, "ordinary", "ack-gate-withheld")
     with ThreadPoolExecutor(max_workers=1) as tasks:
         with withhold_acknowledgement(ha, primary):
@@ -137,6 +144,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
     cases["withheld_application_acknowledgment"] = {"target_calls_while_waiting": 0, "target_calls_after_ack": 1}
     write_report(ha, cases, versions)
 
+    ha.stage = "acknowledgement_cancelled"
     cancelled = prepare(account, "recovery", "ack-wait-user-cancelled")
     with ThreadPoolExecutor(max_workers=1) as tasks:
         with withhold_acknowledgement(ha, primary):
@@ -161,6 +169,8 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
     }
     write_report(ha, cases, versions)
 
+    ha.stage = "kill_precondition"
+    primary, eligible = ha.wait_synced(expected=primary, all_followers=True)
     interrupted = prepare(account, "lost", "healthy-ack-then-primary-loss")
     ready_to_observe = threading.Event()
     resume_observation = threading.Event()
@@ -168,7 +178,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
 
     def wait_before_observation(probe, **kwargs):
         ready_to_observe.set()
-        assert resume_observation.wait(timeout=105)
+        assert resume_observation.wait(timeout=180)
         return actual_observe(probe, **kwargs)
 
     started = time.monotonic()
@@ -178,10 +188,13 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
         try:
             assert ready_to_observe.wait(timeout=12)
             assert target_operation(business, interrupted) == ("lost", 0, "approved", "applied", 1)
-            primary, eligible = ha.wait_synced()
+            assert (primary, eligible) == ha.wait_synced(expected=primary, all_followers=True, seconds=12)
+            ha.stage = "kill_promotion"
             ha.fault("kill", primary)
-            successor, _ = ha.wait_synced(exclude=primary)
+            successor = ha.wait_primary(eligible)
             assert successor == eligible
+            ha.stage = "kill_replication_reattachment"
+            ha.wait_synced(expected=successor)
         finally:
             resume_observation.set()
         try:
@@ -189,6 +202,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
         except psycopg.Error:
             outcome = None
 
+    ha.stage = "independent_receipt"
     if outcome is None or outcome["verification_state"] != "VERIFIED_SUCCESS":
         # The old backend can disappear and its observer lease can expire.
         # The successor waits for the durable claim to become eligible.
@@ -212,18 +226,24 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
     }
     write_report(ha, cases, versions)
 
+    ha.stage = "former_primary_rejoin"
     ha.command("start", primary)
     ha.refresh_ports(primary)
     wait_for(lambda: ha.role(primary) == "replica", "the old member to rejoin as a replica", seconds=100)
-    former, _ = ha.wait_synced()
+    former, eligible = ha.wait_synced(expected=successor, all_followers=True)
     stranded = prepare(account, "partial", "reachable-former-primary")
+    assert (former, eligible) == ha.wait_synced(expected=former, all_followers=True, seconds=12)
+    ha.stage = "dcs_partition_promotion"
     with ha.connect(node=former) as before:
         assert before.execute("SELECT NOT pg_is_in_recovery() AS writer").fetchone()["writer"]
         ha.fault("isolate-dcs", former)
         assert before.execute("SELECT 1 AS client_reachable").fetchone()["client_reachable"] == 1
     start_partition = time.monotonic()
-    replacement, _ = ha.wait_synced(exclude=former)
+    replacement = ha.wait_primary(eligible)
+    assert replacement == eligible
     assert replacement != former
+    ha.stage = "dcs_partition_replication_reattachment"
+    ha.wait_synced(expected=replacement)
     assert ha.direct_read_only(former)
     stale = Database(ha.dsn(service=True, node=former), max_size=1)
     try:
