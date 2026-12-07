@@ -33,6 +33,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+aws-audit = ["boto3>=1.44.19,<2"]
 azure = ["openai>=1.66"]
 dev = [
   "build>=1.2",

@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
@@ -49,7 +50,25 @@ def _positive_interval(value: str) -> float:
     return seconds
 
 
-async def _run(args, db, registry, selected) -> None:
+def _archive(args) -> AuditArchive:
+    s3_options = (args.archive_s3_owner, args.archive_s3_region, args.archive_s3_prefix, args.archive_s3_retain_until)
+    if args.archive is not None:
+        if any(option is not None for option in s3_options):
+            raise ValueError("Choose either local or S3 audit archive custody")
+        return LocalAuditArchive(args.archive)
+    if any(option is None for option in s3_options):
+        raise ValueError("S3 audit custody requires owner, region, prefix and a retention deadline")
+    try:
+        from .audit_aws import S3ObjectLockAuditArchive
+    except ModuleNotFoundError as error:
+        raise WitnessError("AWS audit custody requires the syndra[aws-audit] extra") from error
+    return S3ObjectLockAuditArchive(
+        bucket=args.archive_s3_bucket, owner=args.archive_s3_owner, region=args.archive_s3_region,
+        prefix=args.archive_s3_prefix, retain_until=args.archive_s3_retain_until,
+    )
+
+
+async def _run(args, db, registry, selected, archive: AuditArchive) -> None:
     append_token = os.environ[APPEND_TOKEN_ENV]
     read_token = os.environ[READ_TOKEN_ENV]
     if compare_digest(append_token, read_token):
@@ -58,7 +77,6 @@ async def _run(args, db, registry, selected) -> None:
                               token=append_token, ca_file=args.ca_file)
     reader = RemoteWitness(args.origin, args.tenant, args.witness_id, registry,
                            token=read_token, ca_file=args.ca_file)
-    archive = LocalAuditArchive(args.archive)
     while True:
         try:
             published = await publish_one(db, publisher, reader, archive, batch_size=args.batch_size)
@@ -94,7 +112,13 @@ def main() -> None:
         sub.add_argument("--witness-id", required=True)
         sub.add_argument("--registry", required=True, type=Path)
         if command in {"once", "run", "verify-archive"}:
-            sub.add_argument("--archive", required=True, type=Path)
+            custody = sub.add_mutually_exclusive_group(required=True)
+            custody.add_argument("--archive", type=Path)
+            custody.add_argument("--archive-s3-bucket", help="S3 Object Lock bucket (requires syndra[aws-audit])")
+            sub.add_argument("--archive-s3-owner")
+            sub.add_argument("--archive-s3-region")
+            sub.add_argument("--archive-s3-prefix")
+            sub.add_argument("--archive-s3-retain-until", type=datetime.fromisoformat)
         if command in {"once", "run"}:
             sub.add_argument("--origin", required=True)
             sub.add_argument("--ca-file", type=Path)
@@ -114,8 +138,10 @@ def main() -> None:
         selected = registry.registrations.get((args.tenant, args.witness_id))
         if selected is None or selected.status == "revoked":
             raise ValueError("The organization and witness must be registered")
+        if args.command in {"once", "run", "verify-archive"}:
+            archive = _archive(args)
         if args.command == "verify-archive":
-            payload = LocalAuditArchive(args.archive).read(args.digest)
+            payload = archive.read(args.digest)
             verified = verify_archive(payload, args.digest, registry, tenant=args.tenant, stream=selected.stream)
             print(json.dumps({
                 "verified": True, "tree_size": verified["receipt"]["tree_size"], "events": len(verified["events"]),
@@ -128,7 +154,7 @@ def main() -> None:
             if args.command in {"once", "run"}:
                 if args.max_lag <= 0 or selected.status != "active":
                     raise ValueError("Publishing requires an active witness and a positive delay objective")
-                anyio.run(_run, args, db, registry, selected)
+                anyio.run(_run, args, db, registry, selected, archive)
                 return
             with db.transaction(args.tenant) as conn:
                 if args.command == "enroll":

@@ -353,7 +353,9 @@ def main() -> None:
                 command.add_argument("--trusted-floor", type=Path)
     server = commands.choices["serve"]
     server.add_argument("--ledger", type=Path, required=True)
-    server.add_argument("--private-key", type=Path, required=True)
+    custody = server.add_mutually_exclusive_group(required=True)
+    custody.add_argument("--private-key", type=Path)
+    custody.add_argument("--kms-key-arn", help="AWS-generated Ed25519 KMS key ARN (requires syndra[aws-audit])")
     server.add_argument("--certificate", type=Path, required=True)
     server.add_argument("--tls-key", type=Path, required=True)
     server.add_argument("--bind", default="127.0.0.1")
@@ -364,10 +366,19 @@ def main() -> None:
         if args.operation != "serve":
             print(anyio.run(_operate, args, registry).model_dump_json())
             return
-        key = load_pem_private_key(args.private_key.read_bytes(), password=None)
-        if not isinstance(key, Ed25519PrivateKey) or not 1 <= args.port <= 65535:
-            raise ValueError("Bind requires a valid port and the witness uses Ed25519")
+        if not 1 <= args.port <= 65535:
+            raise ValueError("Bind requires a valid port")
         host = str(_ip_address(args.bind))
+        if args.kms_key_arn is None:
+            key = load_pem_private_key(args.private_key.read_bytes(), password=None)
+            if not isinstance(key, Ed25519PrivateKey):
+                raise ValueError("The witness requires a PEM Ed25519 private key")
+        else:
+            try:
+                from .audit_aws import KmsAuditSigningKey
+            except ModuleNotFoundError as error:
+                raise WitnessError("AWS audit custody requires the syndra[aws-audit] extra") from error
+            key = KmsAuditSigningKey(args.kms_key_arn)
         ledger = WitnessLedger(args.ledger, key, args.tenant, args.witness_id, registry)
         app = create_witness_app(ledger, append_token=_token(os.getenv(APPEND_TOKEN_ENV)), read_token=_token(os.getenv(READ_TOKEN_ENV)))
         uvicorn.run(app, host=host, port=args.port, ssl_certfile=str(args.certificate), ssl_keyfile=str(args.tls_key),

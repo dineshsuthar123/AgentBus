@@ -12,7 +12,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -171,9 +171,14 @@ def _ledger(database: Path) -> Iterator[sqlite3.Connection]:
         yield conn
 
 
+class WitnessSigningKey(Protocol):
+    def public_key(self) -> Ed25519PublicKey: ...
+    def sign(self, data: bytes) -> bytes: ...
+
+
 class WitnessLedger:
     def __init__(
-        self, database: Path, key: Ed25519PrivateKey, tenant: str, witness_id: str, registry: WitnessRegistry,
+        self, database: Path, key: WitnessSigningKey, tenant: str, witness_id: str, registry: WitnessRegistry,
     ):
         self.database = database
         self.key = key
@@ -182,7 +187,7 @@ class WitnessLedger:
             self.selected is None or self.selected.status != "active"
             or self.selected.public_key != _public_key_text(key.public_key())
         ):
-            raise ValueError("The witness requires the current registered private key")
+            raise ValueError("The witness requires the current registered signing key")
         self.members = registry.members(self.selected)
         # Stored predecessors were issued under protected ledger custody. Public
         # receipt intake still excludes revoked keys through WitnessRegistry.
