@@ -60,8 +60,8 @@ def withhold_acknowledgement(lab, primary):
 def sync_wait(lab, primary, attempt):
     def check():
         if attempt.done():
-            attempt.result()
-            pytest.fail("The dispatch completed while synchronous WAL apply was paused")
+            result = attempt.result()
+            pytest.fail(f"The dispatch returned {result['state']} / {result['verification_state']} before observing SyncRep")
         with lab.connect(node=primary) as db:
             row = db.execute(
                 "SELECT pid FROM pg_stat_activity WHERE application_name='syndra-ha-service' "
@@ -132,6 +132,8 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
                 db.execute(setting)
     cases["setting_overrides"] = {"rejected": 2}
 
+    for node in (node for node in NODES if node != primary):
+        wait_for(lambda: ha.role(node) == "replica", f"{node} to join before preparing a time-limited permit")
     blocked = prepare(account, "ordinary", "ack-gate-withheld")
     with ThreadPoolExecutor(max_workers=1) as tasks:
         with withhold_acknowledgement(ha, primary):
@@ -195,16 +197,20 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
         try:
             outcome = attempt.result(timeout=15)
         except psycopg.Error:
-            # A checked-out socket can be lost with the former primary. Recover
-            # with a fresh connection to the writable timeline and observe only.
-            with ha.connect(database="syndra") as db:
-                db.execute(
-                    "UPDATE syndra_enterprise.action_reconciliation_outbox SET "
-                    "available_at=clock_timestamp(), verification_lease_until=clock_timestamp()-interval '1 second' "
-                    "WHERE tenant_id=%s AND action_id=%s", (account.tenant, interrupted.action_id),
-                )
-            assert account.service.reconcile_due(account.tenant)
-            outcome = success(account.owner.get(f"/v1/actions/{interrupted.action_id}"))
+            outcome = None
+
+    if outcome is None or outcome["verification_state"] != "VERIFIED_SUCCESS":
+        # The old backend can disappear and its observer lease can expire.
+        # The successor waits for the durable claim to become eligible.
+        def observe_without_replay():
+            try:
+                account.service.reconcile_due(account.tenant)
+                state = success(account.owner.get(f"/v1/actions/{interrupted.action_id}"))
+                return state if state["verification_state"] == "VERIFIED_SUCCESS" else None
+            except psycopg.OperationalError:
+                return None
+
+        outcome = wait_for(observe_without_replay, "the successor's independently observed invoice outcome", seconds=35)
     assert outcome["verification_state"] == "VERIFIED_SUCCESS"
     assert business["calls"]["lost"] == 1
     receipt = success(account.owner.get(f"/v1/actions/{interrupted.action_id}/receipt"))
