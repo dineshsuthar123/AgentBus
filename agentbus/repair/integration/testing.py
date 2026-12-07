@@ -44,7 +44,7 @@ def _postgres_diagnostics(directory: Path, password: str, stage: str, exc: Excep
 
 
 @contextmanager
-def disposable_postgres(root):
+def disposable_postgres(root, *, configure=None):
     binaries = shutil.which("initdb")
     if binaries is None:
         raise RuntimeError("Install PostgreSQL 16-18 with initdb/pg_ctl on PATH for the real service tests.")
@@ -92,6 +92,9 @@ def disposable_postgres(root):
             _postgres_diagnostics(directory, password, "shutdown-ownership", error)
             raise error
         run("pg_ctl-stop", [pg_ctl, "-D", str(data), "-m", "fast", "-w", "-t", "10", "stop"], 15)
+
+    if configure is not None:
+        configure(data)
 
     passfile = directory / "pgpass"
     write_private(passfile, f"127.0.0.1:{port}:postgres:syndra_test:{password}\n")

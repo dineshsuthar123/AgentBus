@@ -132,16 +132,20 @@ class Laboratory:
             "get", DCS_PATH, "--prefix", "--write-out=json", timeout=5,
         )
         keys = {}
+        leader_lease = None
         for row in json.loads(response).get("kvs", []):
             key = b64decode(row["key"]).decode("utf-8")
             if key in (DCS_PATH + "leader", DCS_PATH + "sync"):
                 keys[key] = b64decode(row["value"]).decode("utf-8")
+            if key == DCS_PATH + "leader":
+                leader_lease = row.get("lease")
         leader = keys.get(DCS_PATH + "leader")
         sync = json.loads(keys.get(DCS_PATH + "sync", "{}"))
         sync_leader = sync.get("leader")
         members = set((sync.get("sync_standby") or "").replace(" ", "").split(",")) - {""}
         return {
             "leader": leader if leader in NODES else None,
+            "leader_lease": leader_lease if leader in NODES else None,
             "sync_leader": sync_leader if sync_leader in NODES else None,
             "sync_standbys": [name for name in NODES if name in members],
             "sync_has_unknown_members": not members.issubset(NODES),

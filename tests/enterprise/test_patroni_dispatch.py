@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import json
 import os
@@ -14,10 +14,15 @@ import threading
 import time
 
 import pytest
+from psycopg_pool import PoolTimeout
 
+from agentbus.enterprise.actions import ActionService
 from agentbus.enterprise.audit import digest_json
 from agentbus.enterprise.db import Database
 from agentbus.enterprise.durability import CommitUnconfirmed, DurabilityUnavailable
+from agentbus.enterprise.runtime.models import digest
+from agentbus.enterprise.runtime.store import RuntimeStore
+from agentbus.enterprise.runtime.worker import work_once
 from scripts.enterprise_patroni_acceptance import NODES, PROFILE, Laboratory, laboratory, wait_for
 from test_external_effects import _prepare, accounts, business_api, tenants  # noqa: F401
 from test_control_plane import psycopg, success
@@ -47,7 +52,7 @@ def withhold_acknowledgement(lab, primary):
             lab.fault("unpause", node)
 
 
-def sync_wait(lab, primary, attempt):
+def sync_wait(lab, primary, attempt, *, backend_pid=None):
     def check():
         if attempt.done():
             result = attempt.result()
@@ -55,7 +60,8 @@ def sync_wait(lab, primary, attempt):
         with lab.connect(node=primary) as db:
             row = db.execute(
                 "SELECT pid FROM pg_stat_activity WHERE application_name='syndra-ha-service' "
-                "AND wait_event='SyncRep'"
+                "AND wait_event='SyncRep' AND (%s::int IS NULL OR pid=%s)",
+                (backend_pid, backend_pid),
             ).fetchone()
             return row["pid"] if row else None
 
@@ -231,33 +237,197 @@ def qualify_dispatch(ha: Laboratory, request, monkeypatch):
     ha.refresh_ports(primary)
     wait_for(lambda: ha.role(primary) == "replica", "the old member to rejoin as a replica", seconds=100)
     former, eligible = ha.wait_synced(expected=successor, all_followers=True)
-    stranded = prepare(account, "partial", "reachable-former-primary")
-    assert (former, eligible) == ha.wait_synced(expected=former, all_followers=True, seconds=12)
-    ha.stage = "dcs_partition_promotion"
-    with ha.connect(node=former) as before:
-        assert before.execute("SELECT NOT pg_is_in_recovery() AS writer").fetchone()["writer"]
-        ha.fault("isolate-dcs", former)
-        assert before.execute("SELECT 1 AS client_reachable").fetchone()["client_reachable"] == 1
-    start_partition = time.monotonic()
-    replacement = ha.wait_primary(eligible)
-    assert replacement == eligible
-    assert replacement != former
-    ha.stage = "dcs_partition_replication_reattachment"
-    ha.wait_synced(expected=replacement)
-    assert ha.direct_read_only(former)
-    stale = Database(ha.dsn(service=True, node=former), max_size=1)
-    try:
-        from psycopg_pool import PoolTimeout
-
-        with pytest.raises((psycopg.OperationalError, PoolTimeout)):
-            stale.open()
-            with stale.transaction(account.tenant):
-                pytest.fail("The former primary became a usable writer after losing its DCS lease")
-    finally:
-        stale.close()
-    assert target_operation(business, stranded) is None and business["calls"]["partial"] == 0
-    cases["dcs_isolated_application_reachable_former_primary"] = {
-        "client_socket_remained_usable_at_isolation": True, "former_primary_write_rejected_after_promotion": True,
-        "target_calls": 0, "elapsed_seconds_until_promoted_and_write_rejected": round(time.monotonic() - start_partition, 3),
-    }
+    cases["dcs_isolated_application_reachable_former_primary"] = qualify_primary_transition(
+        ha, account, business, former, eligible, monkeypatch,
+    )
     write_report(ha, cases, versions)
+
+
+def prepare_transition_workflow(account):
+    document = {"check": "independently observed invoice after promotion"}
+    definition = success(account.owner.put("/v1/runtime/workflow-definitions/primary-transition", json={
+        "expected_revision": 0, "name": "Invoice across primary transition",
+        "steps": [
+            {"id": "write", "kind": "action.connector.execute.v1", "approval_role": "approver", "max_attempts": 1},
+            {"id": "review", "kind": "digest.verify.v1", "depends_on": ["write"], "max_attempts": 1,
+             "payload": {"document": document, "expected_sha256": digest(document)}},
+        ],
+    }), 201)
+    action = account.create("transition-allowed", "lease-holder-write")
+    account.approve(action["id"])
+    run = success(account.workload.post("/v1/runtime/workflow-runs", json={
+        "definition_id": "primary-transition", "revision": definition["revision"], "idempotency_key": "transition-run",
+        "attempt_budget": 2, "action_bindings": {
+            "write": {"action_id": action["id"], "fingerprint": action["fingerprint"]},
+        },
+    }), 202)
+    step = next(item for item in run["steps"] if item["workflow_step"] == "write")
+    path = f"/v1/runtime/workflow-runs/{run['id']}"
+    success(account.reviewer.post(path + "/steps/write/approval", json={
+        "fingerprint": step["approval_fingerprint"], "decision": "approve",
+    }))
+    return path, step["id"]
+
+
+def transition_outbox(lab, node, probe):
+    with lab.connect(node=node, database="syndra") as conn:
+        return conn.execute(
+            """
+            SELECT i.operation_id, o.verification_dispatched_at IS NOT NULL AS dispatch_marked,
+                   o.verification_fence, o.processed_at IS NOT NULL AS processed
+            FROM syndra_enterprise.verified_effect_intents i
+            JOIN syndra_enterprise.action_reconciliation_outbox o USING (tenant_id, action_id)
+            WHERE i.tenant_id = %s AND i.action_id = %s
+            """,
+            (probe.tenant_id, probe.action_id),
+        ).fetchone()
+
+
+def qualify_primary_transition(ha: Laboratory, account, business, former, eligible, monkeypatch):
+    with sqlite3.connect(business["database"]) as target:
+        target.executemany("INSERT INTO invoices VALUES (?, 0, 'draft')", [
+            ("transition-allowed",), ("transition-unconfirmed",), ("transition-stale",),
+        ])
+    workflow_path, job_id = prepare_transition_workflow(account)
+    with ExitStack() as scope:
+        def open_runtime(node=None):
+            database = Database(ha.dsn(service=True, node=node), max_size=1)
+            scope.callback(database.close)
+            database.open()
+            with database.transaction(account.tenant) as connection:
+                backend_pid = connection.info.backend_pid
+            return database, ActionService(database, effect_connectors=account.service.effect_connectors), backend_pid
+
+        original, original_actions, session_pid = open_runtime(former)
+        _, unconfirmed_actions, unconfirmed_pid = open_runtime(former)
+        runtime = RuntimeStore(original)
+        principal = account.principal
+        claim = runtime.claim(account.tenant, "transition-old-worker", 12, pool="verified-effects")
+        assert claim is not None and claim.job_id == job_id
+        allowed, workflow_principal = runtime.prepare_verified_job(claim, original_actions)
+        unconfirmed = prepare(account, "transition-unconfirmed", "during-isolation-unconfirmed")
+        stale = prepare(account, "transition-stale", "usable-permit-before-isolation")
+        assert (former, eligible) == ha.wait_synced(expected=former, all_followers=True, seconds=12)
+        leader_before = ha.observe_election()
+        assert leader_before["leader"] == former and leader_before["leader_lease"]
+
+        reached_target, abandon_observation = threading.Event(), threading.Event()
+        with monkeypatch.context() as hooks, ThreadPoolExecutor(max_workers=2) as tasks:
+            # Keep the permitted write's result unknown to the operator after it reaches the target.
+            # The successor must independently observe it rather than using this sender's response.
+            def interrupted_observation(probe, **_):
+                assert probe.operation_id == allowed.operation_id
+                reached_target.set()
+                assert abandon_observation.wait(timeout=120)
+
+            def original_workflow_guard(connection):
+                assert connection.info.backend_pid == session_pid
+                return runtime.permits_verified_dispatch(connection, claim)
+
+            hooks.setattr(original_actions, "_observe_prepared_effect", interrupted_observation)
+            started = time.monotonic()
+            ha.stage = "dcs_isolation_before_lease_expiry"
+            try:
+                ha.fault("isolate-dcs", former)
+                leader_isolated = ha.observe_election()
+                assert leader_isolated["leader"] == former
+                assert leader_isolated["leader_lease"] == leader_before["leader_lease"]
+                send = tasks.submit(
+                    original_actions.execute_prepared_effect, allowed, workflow_principal,
+                    workflow_guard=original_workflow_guard,
+                )
+                assert reached_target.wait(timeout=8)
+                allowed_elapsed = round(time.monotonic() - started, 3)
+                ha.stage = "dcs_isolation_old_lease_target_commit"
+                leader_after_send = ha.observe_election()
+                assert leader_after_send["leader"] == former
+                assert leader_after_send["leader_lease"] == leader_before["leader_lease"]
+                assert target_operation(business, allowed) == ("transition-allowed", 0, "approved", "applied", 1)
+                before_promotion = success(account.owner.get(workflow_path))
+                assert before_promotion["status"] == "running"
+                assert {item["workflow_step"]: item["status"] for item in before_promotion["steps"]} == {
+                    "write": "running", "review": "queued",
+                }
+
+                ha.stage = "dcs_isolation_unconfirmed_commit"
+                with withhold_acknowledgement(ha, former):
+                    uncertain = tasks.submit(unconfirmed_actions.execute_prepared_effect, unconfirmed, principal)
+                    assert sync_wait(ha, former, uncertain, backend_pid=unconfirmed_pid) == unconfirmed_pid
+                    assert target_operation(business, unconfirmed) is None
+                    with ha.connect(node=former) as administrator:
+                        assert administrator.execute(
+                            "SELECT pg_cancel_backend(%s) AS ok", (unconfirmed_pid,)
+                        ).fetchone()["ok"]
+                    with pytest.raises(CommitUnconfirmed):
+                        uncertain.result(timeout=7)
+                    local_marker = transition_outbox(ha, former, unconfirmed)
+                    assert local_marker["dispatch_marked"] and local_marker["operation_id"] == unconfirmed.operation_id
+
+                ha.stage = "dcs_partition_promotion"
+                replacement = ha.wait_primary(eligible)
+                assert replacement != former
+                elected = ha.observe_election()
+                assert elected["leader"] == replacement and elected["leader_lease"] != leader_before["leader_lease"]
+                promotion_elapsed = round(time.monotonic() - started, 3)
+                ha.stage = "dcs_partition_replication_reattachment"
+                ha.wait_synced(expected=replacement)
+                assert ha.direct_read_only(former)
+                with pytest.raises((psycopg.OperationalError, PoolTimeout)):
+                    original_actions.execute_prepared_effect(stale, principal)
+                assert target_operation(business, stale) is None
+                stale_write_rejected_elapsed = round(time.monotonic() - started, 3)
+            finally:
+                abandon_observation.set()
+            send.result(timeout=10)
+
+        ha.stage = "dcs_partition_reconcile_on_successor"
+        successor, recovery, _ = open_runtime(replacement)
+        copied = transition_outbox(ha, replacement, unconfirmed)
+        assert copied["operation_id"] == unconfirmed.operation_id and not copied["processed"]
+        assessed = recovery.reconcile(principal, unconfirmed.action_id)
+        if copied["dispatch_marked"]:
+            # The target has no authoritative outcome for the consumed marker yet.
+            assert assessed["state"] == "DISPATCHED" and assessed["verification_state"] is None
+        else:
+            assert assessed["verification_state"] == "CANCELLED_BEFORE_EFFECT"
+            assert assessed["observation"]["operation_id"] == unconfirmed.operation_id
+        allowed_path = f"/v1/actions/{allowed.action_id}"
+
+        def reconcile_original():
+            response = recovery.reconcile(principal, allowed.action_id)
+            return response if response["verification_state"] == "VERIFIED_SUCCESS" else None
+
+        wait_for(reconcile_original, "the original transition operation's independent receipt", seconds=25)
+        receipt = success(account.owner.get(allowed_path + "/receipt"))
+        assert receipt["sha256"] == digest_json(receipt["receipt"])
+        assert receipt["receipt"]["observation"]["operation_id"] == allowed.operation_id
+        assert work_once(RuntimeStore(successor), account.tenant, "transition-successor-worker", 12)
+        resumed = success(account.owner.get(workflow_path))
+        assert resumed["status"] == "succeeded"
+        assert {item["workflow_step"]: item["status"] for item in resumed["steps"]} == {
+            "write": "succeeded", "review": "succeeded",
+        }
+        assert resumed["id"] == before_promotion["id"]
+        assert business["calls"]["transition-allowed"] == 1
+        assert business["calls"]["transition-unconfirmed"] == business["calls"]["transition-stale"] == 0
+        assert target_operation(business, unconfirmed) is None
+
+    return {
+        "client_socket_remained_usable_at_isolation": True, "former_primary_write_rejected_after_promotion": True,
+        "target_calls": 0, "elapsed_seconds_until_promoted_and_write_rejected": stale_write_rejected_elapsed,
+        "authority_observations": [leader_before, leader_isolated, leader_after_send, elected],
+        "elapsed_until_allowed_target_commit_seconds": allowed_elapsed, "elapsed_until_promotion_seconds": promotion_elapsed,
+        "old_lease_acknowledged_effect": {
+            "operation_id": allowed.operation_id, "target_calls": 1, "receipt_sha256": receipt["sha256"],
+            "original_workflow_id": resumed["id"], "workflow_status_before": before_promotion["status"],
+            "workflow_status_after": resumed["status"], "same_preconnected_backend_used": True,
+        },
+        "unconfirmed_effect": {
+            "operation_id": unconfirmed.operation_id, "target_calls": 0, "commit_result": "unconfirmed",
+            "marker_visible_on_former": local_marker["dispatch_marked"],
+            "marker_visible_on_successor": copied["dispatch_marked"],
+            "state_after_successor_observation": assessed["state"],
+            "outcome_after_successor_observation": assessed["verification_state"],
+        },
+        "rejected_stale_effect": {"operation_id": stale.operation_id, "target_calls": 0},
+    }
