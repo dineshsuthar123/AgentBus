@@ -11,17 +11,23 @@ import subprocess
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import psycopg
+from psycopg.rows import dict_row
 
 from agentbus.enterprise.gateway.wire import META_CAPABILITIES, META_VERSION, VERSION
 from agentbus.enterprise.runtime.models import digest
 from scripts.enterprise_preview_acceptance import ROOT
 
 ORIGIN = "http://127.0.0.1:17980"
-PROJECT = "syndra-enterprise-load"
+PROJECT = os.getenv("SYNDRA_ENTERPRISE_LOAD_PROJECT", "syndra-enterprise-load")
+if not re.fullmatch(r"syndra-enterprise-load(?:-[0-9a-f]{8})?", PROJECT):
+    raise ValueError("Unexpected disposable load project")
+METRICS_DSN = os.getenv("SYNDRA_ENTERPRISE_LOAD_METRICS_DSN")
 TENANTS = ("benchmark-alpha", "benchmark-beta")
 CONNECTORS = ("load-east", "load-west")
 DATABASE = os.getenv("SYNDRA_ENTERPRISE_LOAD_DATABASE", "syndra")
@@ -39,6 +45,7 @@ PROFILES = {
     "approved-write": ("counter_approve_and_verify",),
     "workflow": ("workflow_execute",),
     "pressure": ("mcp:load-east", "mcp:load-west", "counter_approve_and_verify", "security_read", "workflow_execute"),
+    "degradation": ("mcp:load-east", "mcp:load-west", "counter_approve_and_verify", "security_read", "workflow_execute"),
 }
 SERVER_REFUSALS = {
     "ingress_backpressure", "queue_backpressure", "connector_quota",
@@ -276,8 +283,19 @@ def connection_resources() -> dict:
                                     WHERE status = 'queued' AND available_at <= clock_timestamp())
         )
     """
-    data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", DATABASE,
-                              "-A", "-t", "-c", query))
+    if METRICS_DSN:
+        with psycopg.connect(METRICS_DSN, autocommit=True, row_factory=dict_row) as conn:
+            data = conn.execute(query).fetchone()["json_build_object"]
+            data.update(conn.execute("""
+                SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint AS wal_position_bytes,
+                       (SELECT to_jsonb(w) FROM pg_stat_wal w) AS wal,
+                       (SELECT row_to_json(c) FROM pg_stat_checkpointer c) AS checkpointer,
+                       (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+                        AND wait_event = 'SyncRep') AS sync_waiters
+            """).fetchone())
+    else:
+        data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", DATABASE,
+                                  "-A", "-t", "-c", query))
     names = compose("ps", "--status", "running", "--format", "{{.Name}}").splitlines()
     stats = command("docker", "stats", "--no-stream", "--format", "{{json .}}", *names) if names else ""
     data["containers"] = [
@@ -304,12 +322,17 @@ async def run(
     *, profile: str = "mixed", arrival_rate: int | None = None, warmup_seconds: int = 0,
     target_deadline_ms: int = 4_630, fault_target: str = "load-west",
 ) -> dict:
-    tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in TENANTS))
+    names = (*TENANTS, "benchmark-gamma") if profile == "degradation" else TENANTS
+    tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in names))
+    controller = await asyncio.to_thread(setup, "benchmark-control") if profile == "degradation" else None
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
     failures: list[str] = []
     histograms: dict = defaultdict(Counter)
     unsuccessful = defaultdict(Counter)
+    refused_by_segment = defaultdict(Counter)
+    client_headers = defaultdict(Counter)
+    control_timings: dict[str, dict] = {}
     outcomes: dict = defaultdict(Counter)
     accounting: dict = defaultdict(Counter)
     schedule_histograms: dict = defaultdict(Counter)
@@ -344,7 +367,7 @@ async def run(
             try:
                 samples.append({"elapsed_seconds": round(time.monotonic() - start, 3),
                                 **await asyncio.to_thread(connection_resources)})
-            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            except (ValueError, OSError, subprocess.SubprocessError, psycopg.Error) as exc:
                 failures.append("sampling:" + type(exc).__name__)
             try:
                 save_progress()
@@ -374,26 +397,95 @@ async def run(
             events.append({"peer": fault_target, "event": "started", "elapsed_seconds": round(time.monotonic() - start, 3)})
 
     async def revoke_fixture_credential(http: httpx.AsyncClient):
-        if profile != "pressure":
+        if profile not in ("pressure", "degradation"):
             return
         await asyncio.sleep(warmup_seconds + (interrupt_at + 2 if interrupt_at is not None else 10))
         tenant = tenants[1]
         credentials = "/v1/agents/" + tenant.agent + "/credentials"
         before = time.monotonic()
         observation = {"tenant": tenant.id, "event": "credential_revocation_probe"}
+        targets = {}
         try:
-            issued = evidence(await http.post(credentials, headers=auth(tenant.owner), json={"ttl_seconds": 60}))
-            response = await http.delete(credentials + "/" + issued["id"], headers=auth(tenant.owner))
-            checked = await http.get("/v1/me", headers=auth(issued["token"]))
+            issued = evidence(await timed_control(http, "issue", "POST", credentials, auth(tenant.owner),
+                                                  json={"ttl_seconds": 60}))
+            targets["revoke"] = (tenant.id, issued["id"])
+            response = await timed_control(http, "revoke", "DELETE", credentials + "/" + issued["id"], auth(tenant.owner))
+            checked = await timed_control(http, "first_use_after_revoke_response", "GET", "/v1/me", auth(issued["token"]))
             observation |= {"status": response.status_code, "revoked_credential_status": checked.status_code}
+            observation["sequence_end"] = round((time.monotonic() - before) * 1000, 3)
+            if controller is not None:
+                await lockdown_cancel(http, targets)
         except Classification as exc:
             observation["error"] = str(exc)
         except (httpx.RequestError, ValueError, TypeError, KeyError) as exc:
             observation["error"] = type(exc).__name__
-        events.append({
-            **observation, "elapsed_seconds": round(time.monotonic() - start, 3),
-            "latency_ms": round((time.monotonic() - before) * 1000, 3),
-        })
+        sequence_ms = observation.pop("sequence_end", round((time.monotonic() - before) * 1000, 3))
+        events.append({**observation, "elapsed_seconds": round(time.monotonic() - start, 3),
+                       "latency_ms": sequence_ms})
+        if METRICS_DSN and targets:
+            try:
+                await asyncio.to_thread(correlate_audit, targets)
+            except (psycopg.Error, ValueError) as exc:
+                failures.append("control_audit:" + type(exc).__name__)
+
+    def correlate_audit(targets):
+        kinds = {"revoke": "credential.revoked", "lockdown": "security.lockdown.updated", "cancel": "action.cancelled"}
+        with psycopg.connect(METRICS_DSN, autocommit=True, row_factory=dict_row) as conn:
+            for phase, (tenant, target) in targets.items():
+                event = conn.execute("""
+                    SELECT sequence, created_at FROM syndra_enterprise.audit_events
+                    WHERE tenant_id = %s AND target_id = %s AND kind = %s
+                    ORDER BY sequence DESC LIMIT 1
+                """, (tenant, target, kinds[phase])).fetchone()
+                if event:
+                    control_timings[phase]["observed_committed_audit_event"] = {
+                        "sequence": event["sequence"], "created_at_before_commit": event["created_at"].isoformat(),
+                    }
+
+    async def timed_control(http, phase, method, path, authorization, **kwargs):
+        now = time.monotonic()
+        request_id = uuid4().hex[:-1] + "0"
+        observation = {"request_id": request_id, "started_at": datetime.now(UTC).isoformat(),
+                       "start_after_measurement_s": round(now - start, 6)}
+        control_timings[phase] = observation
+        response = await http.request(method, path, headers={**authorization, "X-Syndra-Bench-Id": request_id}, **kwargs)
+        observation.update(response_status=response.status_code, response_at=datetime.now(UTC).isoformat(),
+                           response_after_measurement_s=round(time.monotonic() - start, 6),
+                           elapsed_ms=round((time.monotonic() - now) * 1000, 3))
+        return response
+
+    async def lockdown_cancel(http, targets):
+        key = uuid4().hex
+        action = evidence(await http.post(ACTIONS + "/submit", headers=auth(controller.agent_token), json={
+            "agent_id": controller.agent, "operation": OPERATION, "resource": "counter:" + key,
+            "arguments": {"expected_revision": 0, "value": 1}, "idempotency_key": key,
+        }))
+        owner = auth(controller.owner)
+        targets["cancel"] = (controller.id, action["id"])
+        await timed_control(http, "cancel", "POST", f"{ACTIONS}/{action['id']}/cancel", owner)
+        targets["lockdown"] = (controller.id, controller.id)
+        agent = auth(controller.agent_token)
+        ready = evidence(await http.post(ACTIONS + "/submit", headers=agent, json={
+            "agent_id": controller.agent, "operation": OPERATION, "resource": "counter:" + uuid4().hex,
+            "arguments": {"expected_revision": 0, "value": 2}, "idempotency_key": uuid4().hex,
+        }))
+        evidence(await http.post(f"{ACTIONS}/{ready['id']}/approvals", headers=owner, json={"decision": "approve"}))
+        await timed_control(http, "lockdown", "PUT", "/v1/security/lockdown", owner,
+                            json={"enabled": True, "reason": "owned degradation probe"})
+        await timed_control(http, "first_use_after_lockdown_response", "POST", f"{ACTIONS}/{ready['id']}/execute", agent)
+
+    async def request_started(request: httpx.Request):
+        request.extensions["fixture_start"] = time.monotonic()
+        if "X-Syndra-Bench-Id" not in request.headers:
+            request.headers["X-Syndra-Bench-Id"] = uuid4().hex
+
+    async def response_started(response: httpx.Response):
+        if time.monotonic() >= start:
+            elapsed_ms = round((time.monotonic() - response.request.extensions["fixture_start"]) * 1000)
+            lane = "control" if response.request.headers["X-Syndra-Bench-Id"] in {
+                item["request_id"] for item in control_timings.values()
+            } else "workload"
+            client_headers[lane][min(60_000, elapsed_ms)] += 1
 
     async def renew_credentials():
         while not deadline.is_set():
@@ -422,6 +514,8 @@ async def run(
                 counts["verified_business_writes"] += 1
         else:
             unsuccessful[outcome][bounded_latency] += 1
+            if outcome in SERVER_REFUSALS:
+                refused_by_segment[bucket][bounded_latency] += 1
 
     async def exercise(http: httpx.AsyncClient, tenant: Tenant, index: int, kind: str, tick: float, measured: bool):
         bucket = (tenant.id, kind)
@@ -474,6 +568,14 @@ async def run(
                 if profile == "pressure":
                     noisy = index % 4 != 3
                     tenant, kind = (tenants[0], "mcp:load-east") if noisy else (tenants[1], mix[(index // 4) % len(mix)])
+                elif profile == "degradation":
+                    slot = index % 16
+                    tenant = tenants[0] if slot < 10 else tenants[1 if slot < 13 else 2]
+                    sequence = ("mcp:load-east", "mcp:load-east", "mcp:load-west",
+                                "counter_approve_and_verify", "workflow_execute", "security_read")
+                    kind = "mcp:load-east" if slot < 10 else sequence[(index // 16 + slot) % len(sequence)]
+                    if tenant is tenants[2] and kind == "mcp:load-east":
+                        kind = "mcp:load-west"
                 else:
                     tenant = tenants[index % len(tenants)]
                     kind = mix[(index // len(tenants)) % len(mix)]
@@ -498,6 +600,7 @@ async def run(
     async with httpx.AsyncClient(
         base_url=ORIGIN, trust_env=False, timeout=12,
         limits=httpx.Limits(max_connections=clients, max_keepalive_connections=min(clients, 128)),
+        event_hooks={"request": [request_started], "response": [response_started]} if METRICS_DSN else None,
     ) as http:
         tasks.extend(asyncio.create_task(item()) for item in (collect, supervise, renew_credentials))
         tasks.append(asyncio.create_task(revoke_fixture_credential(http)))
@@ -529,6 +632,11 @@ async def run(
         "schedule_delay_percentiles_ms": latency_summary(sum(schedule_histograms.values(), Counter())),
         "successful_journeys_per_second": round(counters["ok"] / elapsed, 3),
         "success_percentiles_ms": latency_summary(good),
+        "success_latency_samples": sum(good.values()),
+        "refusal_latency_samples": sum(refused.values()),
+        "control_timings": control_timings,
+        "client_header_latency": {lane: {"samples": sum(values.values()), "percentiles_ms": latency_summary(values)}
+                                  for lane, values in client_headers.items()},
         "refusal_percentiles_ms": latency_summary(refused),
         "unsuccessful_percentiles_ms": {
             outcome: latency_summary(samples)
@@ -537,6 +645,9 @@ async def run(
         "segments": [
             {"tenant": tenant, "operation": kind, "outcomes": dict(outcomes[(tenant, kind)]),
              "success_percentiles_ms": latency_summary(histograms[(tenant, kind)]),
+             "refusal_percentiles_ms": latency_summary(refused_by_segment[(tenant, kind)]),
+             "success_latency_samples": sum(histograms[(tenant, kind)].values()),
+             "refusal_latency_samples": sum(refused_by_segment[(tenant, kind)].values()),
              "journey_accounting": dict(accounting[(tenant, kind)]),
              "schedule_delay_percentiles_ms": latency_summary(schedule_histograms[(tenant, kind)])}
             for tenant, kind in sorted(outcomes)
@@ -567,7 +678,7 @@ def main() -> None:
         parser.error("Use 1 to 500 arrivals per second for open-loop measurement.")
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", DATABASE):
         parser.error("Invalid disposable benchmark database name.")
-    if args.profile == "pressure" and (args.arrival_rate is None or args.seconds < 20):
+    if args.profile in ("pressure", "degradation") and (args.arrival_rate is None or args.seconds < 20):
         parser.error("The pressure fixture requires open-loop arrivals and at least twenty measurement seconds.")
     if args.interrupt_at is not None and not 1 <= args.interrupt_at <= args.seconds - 10:
         parser.error("A peer interruption requires at least ten seconds remaining in the run.")

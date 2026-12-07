@@ -13,6 +13,8 @@ from typing import Literal
 from opentelemetry import metrics
 from starlette.responses import JSONResponse
 
+from .telemetry import load_request_timing
+
 Mode = Literal["off", "fixed", "adaptive"]
 control_traffic: ContextVar[bool] = ContextVar("enterprise_control_traffic", default=False)
 
@@ -93,6 +95,11 @@ class AdmissionController:
                 self._execution += 1
                 self._peak = max(self._peak, self._execution)
         return AdmissionLease(self, control, start, deadline)
+
+    def occupancy(self, tenant: str | None) -> dict[str, int]:
+        with self._lock:
+            return {"limit": self.limit, "execution": self._execution, "control": self._control,
+                    "tenant": self._active_tenants.get(tenant, 0) if tenant is not None else 0}
 
     def identify(self, lease: AdmissionLease, tenant: str, now: float) -> str | None:
         if lease.control:
@@ -192,8 +199,12 @@ class AdmissionBoundary:
             await self.app(scope, receive, send)
             return
         path = scope["path"]
-        start = monotonic()
         control = is_control(scope["method"], path)
+        with load_request_timing(scope["headers"], control=control) as observation:
+            await self._execute(scope, receive, send, path, control, observation)
+
+    async def _execute(self, scope, receive, send, path, control, observation):
+        start = monotonic()
         try:
             deadline = None if control else _deadline(scope["headers"], start)
         except ValueError:
@@ -202,6 +213,9 @@ class AdmissionBoundary:
             await response(scope, receive, send)
             return
         lease = self.controller.begin(control=control, start=start, deadline=deadline)
+        if observation is not None:
+            observation["admission_ms"] = round((monotonic() - start) * 1000, 3)
+            observation["occupancy_on_admission"] = self.controller.occupancy(None)
         if lease is None:
             response = _overloaded(path, "control" if control else "execution")
             await response(scope, receive, send)
@@ -212,12 +226,18 @@ class AdmissionBoundary:
 
         async def measured_send(message):
             nonlocal elapsed
-            if message["type"] == "http.response.start" and 200 <= message["status"] < 300:
-                elapsed = monotonic() - lease.start
+            if message["type"] == "http.response.start":
+                headers_time = monotonic() - lease.start
+                if 200 <= message["status"] < 300:
+                    elapsed = headers_time
+                if observation is not None:
+                    observation.update(headers_ms=round(headers_time * 1000, 3), status=message["status"])
             await send(message)
 
         try:
             await self.app(scope, receive, measured_send)
         finally:
             control_traffic.reset(marker)
+            if observation is not None:
+                observation["occupancy_on_release"] = self.controller.occupancy(lease.tenant)
             self.controller.end(lease, elapsed)

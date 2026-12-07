@@ -109,7 +109,8 @@ class Database:
                 yield connection
             return
         with ExitStack() as stack:
-            with measure_phase("db.connection_acquisition"):
+            lane = "control" if self.control_pool is not None and control_traffic.get() else "execution"
+            with measure_phase(f"db.{lane}.connection_acquisition"):
                 connection = stack.enter_context(self._request_pool().connection())
             with measure_phase("db.transaction"), self._scoped(connection, tenant_id):
                 yield connection

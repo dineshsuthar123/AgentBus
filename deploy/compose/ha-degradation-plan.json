@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "application_durability": "remote_apply",
+  "warmup_seconds": 8,
+  "clients": 100,
+  "replicas": {
+    "api": 2,
+    "worker": 2
+  },
+  "engineering_objectives": {
+    "healthy_timely_fraction": 0.99,
+    "closed_successful_rate": 37.3,
+    "closed_success_p99_ms": 4630,
+    "journey_deadline_ms": 4630
+  },
+  "trials": [
+    {
+      "name": "healthy-fixed",
+      "mode": "fixed",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": null
+    },
+    {
+      "name": "healthy-adaptive",
+      "mode": "adaptive",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": null
+    },
+    {
+      "name": "delayed-adaptive",
+      "mode": "adaptive",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 300,
+      "stream_ms": 0,
+      "interrupt_at": null
+    },
+    {
+      "name": "delayed-fixed",
+      "mode": "fixed",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 300,
+      "stream_ms": 0,
+      "interrupt_at": null
+    },
+    {
+      "name": "api-loss-fixed",
+      "mode": "fixed",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": 12
+    },
+    {
+      "name": "api-loss-adaptive",
+      "mode": "adaptive",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": 12
+    },
+    {
+      "name": "combined-adaptive",
+      "mode": "adaptive",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 300,
+      "stream_ms": 0,
+      "interrupt_at": 12
+    },
+    {
+      "name": "combined-fixed",
+      "mode": "fixed",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 300,
+      "stream_ms": 0,
+      "interrupt_at": 12
+    },
+    {
+      "name": "slow-stream-fixed",
+      "mode": "fixed",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 1200,
+      "interrupt_at": null
+    },
+    {
+      "name": "slow-stream-adaptive",
+      "mode": "adaptive",
+      "seconds": 35,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 1200,
+      "interrupt_at": null
+    },
+    {
+      "name": "closed-adaptive",
+      "mode": "adaptive",
+      "seconds": 45,
+      "rate": null,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": null
+    },
+    {
+      "name": "closed-fixed",
+      "mode": "fixed",
+      "seconds": 45,
+      "rate": null,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": null
+    },
+    {
+      "name": "sustained-fixed",
+      "mode": "fixed",
+      "seconds": 360,
+      "rate": 25,
+      "delay_ms": 0,
+      "stream_ms": 0,
+      "interrupt_at": null
+    }
+  ]
+}

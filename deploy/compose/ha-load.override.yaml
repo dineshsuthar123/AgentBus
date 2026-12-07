@@ -1,0 +1,35 @@
+services:
+  migrate:
+    depends_on: !reset {}
+    environment:
+      SYNDRA_ENTERPRISE_ADMIN_DSN: ${SYNDRA_LOAD_HA_ADMIN_DSN:?Set the disposable cluster admin connection}
+      SYNDRA_ENTERPRISE_DB_DURABILITY: remote_apply
+    networks:
+      qualification-ha: {}
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_DSN: ${SYNDRA_LOAD_HA_SERVICE_DSN:?Set the disposable cluster service connection}
+      SYNDRA_ENTERPRISE_DB_DURABILITY: remote_apply
+      SYNDRA_ENTERPRISE_PROFILE: "1"
+      SYNDRA_ENTERPRISE_LOAD_TIMINGS: "1"
+    volumes:
+      - ${SYNDRA_LOAD_HA_CONNECTORS:?Set the load connector catalog}:/fixtures/mixed-load-connectors.json:ro
+    networks:
+      qualification-ha: {}
+  worker:
+    environment:
+      SYNDRA_ENTERPRISE_DSN: ${SYNDRA_LOAD_HA_SERVICE_DSN:?Set the disposable cluster service connection}
+      SYNDRA_ENTERPRISE_DB_DURABILITY: remote_apply
+      SYNDRA_ENTERPRISE_WORKER_TENANTS: benchmark-alpha,benchmark-beta,benchmark-gamma
+    networks:
+      qualification-ha: {}
+  studio:
+    volumes:
+      - ${SYNDRA_LOAD_HA_NGINX:?Set the sanitized load ingress configuration}:/etc/nginx/nginx.conf:ro
+  load-east:
+    environment:
+      SYNDRA_MCP_FIXTURE_STREAM_MS: ${SYNDRA_LOAD_HA_EAST_STREAM_MS:-0}
+networks:
+  qualification-ha:
+    external: true
+    name: ${SYNDRA_LOAD_HA_NETWORK:?Set the owned Patroni application network}

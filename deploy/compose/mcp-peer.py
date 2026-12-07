@@ -7,7 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "2026-07-28"
 DELAY_MS = int(os.getenv("SYNDRA_MCP_FIXTURE_DELAY_MS", "0"))
-if not 0 <= DELAY_MS <= 2_000:
+STREAM_MS = int(os.getenv("SYNDRA_MCP_FIXTURE_STREAM_MS", "0"))
+if not 0 <= DELAY_MS <= 2_000 or not 0 <= STREAM_MS <= 2_000:
     raise ValueError("The disposable MCP peer delay must be between 0 and 2,000 milliseconds")
 
 
@@ -44,11 +45,20 @@ class Fixture(BaseHTTPRequestHandler):
             return
         if DELAY_MS:
             time.sleep(DELAY_MS / 1000)
+        first = b": ready\n\n" if STREAM_MS else b""
+        payload = (b"data: " + body + b"\n\n") if STREAM_MS else body
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Type", "text/event-stream" if STREAM_MS else "application/json")
+        self.send_header("Content-Length", str(len(first) + len(payload)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            if first:
+                self.wfile.write(first)
+                self.wfile.flush()
+                time.sleep(STREAM_MS / 1000)
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            return
 
 
 if __name__ == "__main__":

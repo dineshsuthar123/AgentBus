@@ -1,5 +1,9 @@
+import json
+import logging
 import os
+import re
 from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from time import monotonic
 
 import anyio
@@ -8,6 +12,10 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 trace_context = TraceContextTextMapPropagator()
 profile_enabled = os.getenv("SYNDRA_ENTERPRISE_PROFILE") == "1"
+_request_timings = os.getenv("SYNDRA_ENTERPRISE_LOAD_TIMINGS") == "1"
+_request_id = re.compile(rb"[a-f0-9]{32}")
+_phases: ContextVar[dict | None] = ContextVar("enterprise_fixture_request_phases", default=None)
+_load_log = logging.getLogger("uvicorn.error")
 _meter = metrics.get_meter("syndra.enterprise.profile")
 _phase_buckets = (0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30)
 _phase_duration = _meter.create_histogram(
@@ -25,6 +33,11 @@ def record_phase(phase: str, start: float, *, outcome: str = "ok") -> None:
     duration = monotonic() - start
     attributes = {"syndra.phase": phase, "syndra.outcome": outcome}
     _phase_duration.record(duration, attributes)
+    phases = _phases.get()
+    if phases is not None:
+        sample = phases.setdefault(phase, {"count": 0, "ms": 0.0})
+        sample["count"] += 1
+        sample["ms"] += round(duration * 1000, 3)
     span = trace.get_current_span()
     if span.is_recording():
         span.add_event("syndra.phase", {**attributes, "syndra.duration_seconds": duration})
@@ -44,6 +57,25 @@ def measure_phase(phase: str):
         raise
     finally:
         record_phase(phase, start, outcome=outcome)
+
+
+@contextmanager
+def load_request_timing(headers: list[tuple[bytes, bytes]], *, control: bool):
+    request_ids = [value for key, value in headers if key == b"x-syndra-bench-id"] if _request_timings else []
+    if (len(request_ids) != 1 or not _request_id.fullmatch(request_ids[0])
+            or (not control and request_ids[0][-1:] != b"0")):
+        yield None
+        return
+    record = {"id": request_ids[0].decode("ascii"), "lane": "control" if control else "execution"}
+    phases: dict = {}
+    marker = _phases.set(phases)
+    start = monotonic()
+    try:
+        yield record
+    finally:
+        _phases.reset(marker)
+        record.update(occupied_ms=round((monotonic() - start) * 1000, 3), phases=phases)
+        _load_log.info("syndra-load %s", json.dumps(record, separators=(",", ":")))
 
 
 def record_queue_age(kind: str, seconds: float) -> None:
