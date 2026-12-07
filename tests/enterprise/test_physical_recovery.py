@@ -47,7 +47,7 @@ def _tool(name, *args, environment=None):
 def _settings(data, **values):
     with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
         for name, value in values.items():
-            literal = value.replace("'", "''")
+            literal = value.replace("\\", "\\\\").replace("'", "''")
             config.write(f"\n{name} = '{literal}'\n")
 
 
@@ -58,12 +58,12 @@ def _copy_command(source, destination):
 
 
 def _archive_config(archive):
-    path = archive.as_posix()
+    path = str(archive)
     if re.search(r'[%$"\x27\x60\r\n!]', path):
         raise RuntimeError("Select a fixture temporary directory without shell metacharacters")
 
     def configure(data):
-        _settings(data, archive_mode="on", archive_command=_copy_command("%p", path + "/%f"))
+        _settings(data, archive_mode="on", archive_command=_copy_command("%p", str(archive / "%f")))
 
     return configure
 
@@ -74,7 +74,7 @@ def _restore(base, archive, site, target, connection_parameters):
     data = site / "data"
     shutil.copytree(base, data)
     _settings(
-        data, archive_mode="off", restore_command=_copy_command(archive.as_posix() + "/%f", "%p"),
+        data, archive_mode="off", restore_command=_copy_command(str(archive / "%f"), "%p"),
         recovery_target_name=target, recovery_target_action="promote", recovery_target_timeline="current",
     )
     (data / "recovery.signal").touch()
