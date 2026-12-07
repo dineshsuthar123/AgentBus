@@ -198,6 +198,10 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
         ("syndra-enterprise-verification-" + revision, root),
     )
     artifacts = artifact_inventory(run_id, revision, {name for name, _ in downloads})
+    enterprise_artifacts = artifact_inventory(ids[ENTERPRISE_WORKFLOW], revision, {
+        f"enterprise-preview-{revision}", f"enterprise-patroni-dispatch-{revision}",
+        f"enterprise-supply-chain-{revision}", f"enterprise-signed-invoice-{revision}",
+    })
     root.mkdir(parents=True, exist_ok=False)
     for name, destination in downloads:
         github("run", "download", run_id, "--repo", REPOSITORY, "--name", name, "--dir", str(destination))
@@ -241,7 +245,7 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
     report = {"repository": REPOSITORY, "commit": revision, "run_id": run_id, "workflow": WORKFLOW,
               "run_url": run["url"], "workflow_conclusion": run["conclusion"], "source_ref": REF,
               "verified_sha256": digests, "fresh_installed_wheel": installed, "enterprise_installed": enterprise,
-              "required_workflows": runs, "workflow_artifacts": artifacts,
+              "required_workflows": runs, "workflow_artifacts": artifacts, "enterprise_artifacts": enterprise_artifacts,
               "evidence_note": "This verification was recorded after both required workflows finished on this commit."}
     (root / "verified-delivery.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))

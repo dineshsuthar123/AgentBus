@@ -187,6 +187,8 @@ def run(args) -> None:
             "owned_connector_subnet": "172.30.237.0/24",
             "worker_placement": "Two independent worker processes on the same Docker host",
             "evidence": "Local operator-controlled files",
+            "configuration_sha256": {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                     for path in (*OVERRIDES, connector, nginx, plan_path, COMPOSE / "mcp-peer.py")},
             "resources": {"api_and_worker_each_cpu": 1, "api_and_worker_each_mib": 512,
                           "primary_and_followers_each_cpu": 1, "primary_and_followers_each_mib": 512},
             "docker": json.loads(shell("docker", "info", "--format", "{{json .}}")),

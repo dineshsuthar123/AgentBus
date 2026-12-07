@@ -501,7 +501,7 @@ async def run(
     async def response_started(response: httpx.Response):
         if start <= response.request.extensions["fixture_start"] < end:
             elapsed_ms = round((time.monotonic() - response.request.extensions["fixture_start"]) * 1000)
-            lane = "control" if response.request.headers["X-Syndra-Bench-Id"] in {
+            lane = "probe" if response.request.headers["X-Syndra-Bench-Id"] in {
                 item["request_id"] for item in control_timings.values()
             } else "workload"
             client_headers[lane][min(60_000, elapsed_ms)] += 1
