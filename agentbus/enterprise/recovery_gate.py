@@ -10,7 +10,12 @@ from pathlib import Path
 import re
 
 import psycopg
+from psycopg.pq import PipelineStatus, TransactionStatus
 from psycopg.rows import dict_row
+
+from .durability import (
+    LOCAL, CommitUnconfirmed, DurabilityUnavailable, configured_durability, durable_transaction,
+)
 
 AUTHORITY_FILE = "SYNDRA_ENTERPRISE_RECOVERY_AUTHORITY_FILE"
 INCARNATION = "SYNDRA_ENTERPRISE_DEPLOYMENT_INCARNATION"
@@ -143,54 +148,73 @@ def _review(path: Path) -> tuple[dict, str]:
     return value, digest
 
 
-def bind_reviewed_database(conn, authority_path: Path, review_path: Path) -> dict:
-    """Management-plane bind after external writer fencing and reviewed reconciliation."""
+def bind_reviewed_database(conn: psycopg.Connection, authority_path: Path, review_path: Path) -> dict:
+    """Bind a reviewed cutover on a dedicated, idle management connection."""
     from .audit import append_event
 
     authority = DeploymentAuthority.read(authority_path)
     review, digest = _review(review_path)
     if authority.state != "quarantined" or authority.incarnation != review["incarnation"]:
         raise ValueError("Publish the reviewed quarantined incarnation before binding")
-    with conn.transaction():
-        conn.execute("SET LOCAL search_path = syndra_enterprise, pg_catalog")
-        conn.execute("SET LOCAL row_security = off")
-        conn.execute("SET LOCAL lock_timeout = '3s'")
-        conn.execute("SET LOCAL statement_timeout = '30s'")
-        conn.execute("LOCK TABLE recovery_incarnation, organizations IN SHARE ROW EXCLUSIVE MODE")
-        identity = _database_identity(conn)
-        if identity != {"system_identifier": authority.system_identifier, "database_oid": authority.database_oid}:
-            raise ValueError("Quarantine authority is bound to a different database")
-        previous = conn.execute(
-            "SELECT incarnation, system_identifier::text AS system_identifier, database_oid::bigint AS database_oid, review_digest "
-            "FROM recovery_incarnation"
-        ).fetchone()
-        if previous is not None and previous["incarnation"] == authority.incarnation:
-            if previous != {**identity, "incarnation": authority.incarnation, "review_digest": digest}:
-                raise ValueError("This incarnation already has a different binding or review")
+    mode = configured_durability()
+    if (conn.info.transaction_status != TransactionStatus.IDLE
+            or conn.info.pipeline_status != PipelineStatus.OFF):
+        raise ValueError("Recovery binding requires an idle connection outside a transaction or pipeline")
+    ready_to_commit = False
+    try:
+        with durable_transaction(conn, mode):
+            if mode == LOCAL:
+                conn.execute("SET LOCAL synchronous_commit = 'local'")
+            conn.execute("SET LOCAL search_path = syndra_enterprise, pg_catalog")
+            conn.execute("SET LOCAL row_security = off")
+            conn.execute("SET LOCAL lock_timeout = '3s'")
+            conn.execute("SET LOCAL statement_timeout = '30s'")
+            conn.execute("LOCK TABLE recovery_incarnation, organizations IN SHARE ROW EXCLUSIVE MODE")
+            identity = _database_identity(conn)
+            if identity != {"system_identifier": authority.system_identifier, "database_oid": authority.database_oid}:
+                raise ValueError("Quarantine authority is bound to a different database")
+            previous = conn.execute(
+                "SELECT incarnation, system_identifier::text AS system_identifier, database_oid::bigint AS database_oid, review_digest "
+                "FROM recovery_incarnation"
+            ).fetchone()
+            if previous is not None and previous["incarnation"] == authority.incarnation:
+                if previous != {**identity, "incarnation": authority.incarnation, "review_digest": digest}:
+                    raise ValueError("This incarnation already has a different binding or review")
+            else:
+                observed = _audit_heads(conn)
+                if observed != review["tenant_heads"]:
+                    raise ValueError("Database audit heads differ from the independently retained inventory")
+                for tenant in observed:
+                    conn.execute("SELECT pg_catalog.set_config('syndra.tenant_id', %s, true)", (tenant,))
+                    append_event(conn, tenant, "recovery-operator", "recovery.incarnation_bound", authority.incarnation, {
+                        "review_sha256": digest, "cutover_review_sha256": review["cutover_review_sha256"],
+                    })
+            # An identical retry emits WAL so a synchronous commit confirms replay
+            # through the retained binding.
+            written = conn.execute(
+                """
+                INSERT INTO recovery_incarnation (incarnation, system_identifier, database_oid, review_digest)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (singleton) DO UPDATE SET incarnation = EXCLUDED.incarnation,
+                    system_identifier = EXCLUDED.system_identifier, database_oid = EXCLUDED.database_oid,
+                    review_digest = EXCLUDED.review_digest
+                """,
+                (authority.incarnation, authority.system_identifier, authority.database_oid, digest),
+            )
+            if written.rowcount != 1:
+                raise ValueError("The recovery binding write did not update the reviewed row")
             if DeploymentAuthority.read(authority_path) != authority:
                 raise ValueError("Quarantine authority changed while binding")
-            return {"incarnation": authority.incarnation, "review_sha256": digest, "tenants": len(review["tenant_heads"])}
-        observed = _audit_heads(conn)
-        if observed != review["tenant_heads"]:
-            raise ValueError("Database audit heads differ from the independently retained inventory")
-        for tenant in observed:
-            conn.execute("SELECT pg_catalog.set_config('syndra.tenant_id', %s, true)", (tenant,))
-            append_event(conn, tenant, "recovery-operator", "recovery.incarnation_bound", authority.incarnation, {
-                "review_sha256": digest, "cutover_review_sha256": review["cutover_review_sha256"],
-            })
-        conn.execute(
-            """
-            INSERT INTO recovery_incarnation (incarnation, system_identifier, database_oid, review_digest)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (singleton) DO UPDATE SET incarnation = EXCLUDED.incarnation,
-                system_identifier = EXCLUDED.system_identifier, database_oid = EXCLUDED.database_oid,
-                review_digest = EXCLUDED.review_digest
-            """,
-            (authority.incarnation, authority.system_identifier, authority.database_oid, digest),
-        )
-        if DeploymentAuthority.read(authority_path) != authority:
-            raise ValueError("Quarantine authority changed while binding")
-    return {"incarnation": authority.incarnation, "review_sha256": digest, "tenants": len(observed)}
+            ready_to_commit = True
+    except DurabilityUnavailable:
+        raise
+    except psycopg.Error as error:
+        if ready_to_commit:
+            raise CommitUnconfirmed("Recovery binding commit acknowledgement is unconfirmed") from error
+        raise
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        raise CommitUnconfirmed("Recovery binding commit acknowledgement is unconfirmed")
+    return {"incarnation": authority.incarnation, "review_sha256": digest, "tenants": len(review["tenant_heads"])}
 
 
 def main() -> None:
@@ -211,6 +235,12 @@ def main() -> None:
                     value = {"database": _database_identity(conn), "tenant_heads": _audit_heads(conn)}
             else:
                 value = bind_reviewed_database(conn, args.authority, args.review)
+    except CommitUnconfirmed:
+        parser.error(
+            "Recovery binding commit acknowledgement is unconfirmed. Keep authority quarantined and retry the same review."
+        )
+    except DurabilityUnavailable:
+        parser.error("The selected recovery binding durability is unavailable. Keep authority quarantined.")
     except (KeyError, OSError, psycopg.Error):
         parser.error("The operator connection or recovery record is unavailable")
     except (ValueError, RecursionError) as exc:
