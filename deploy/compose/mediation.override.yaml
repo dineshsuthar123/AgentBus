@@ -13,6 +13,7 @@ x-effect-worker: &effect-worker
   environment: &worker-env
     SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/syndra
     SYNDRA_ENTERPRISE_PREVIEW: "1"
+    SYNDRA_ENTERPRISE_DB_DURABILITY: local
     SYNDRA_ENTERPRISE_EFFECT_CONNECTORS: /fixtures/effects.json
     SYNDRA_ENTERPRISE_WORKER_TENANTS: mediation-lab
     SYNDRA_ENTERPRISE_WORKER_POOL: verified-effects
@@ -34,6 +35,8 @@ services:
   api:
     image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
     environment:
+      SYNDRA_ENTERPRISE_DB_DURABILITY: local
+      SYNDRA_ENTERPRISE_ADMISSION: "off"
       SYNDRA_ENTERPRISE_EFFECT_CONNECTORS: /fixtures/effects.json
       SYNDRA_MEDIATION_OBSERVER: ${SYNDRA_MEDIATION_OBSERVER:?}
     volumes: ["${SYNDRA_MEDIATION_CATALOG:?}:/fixtures/effects.json:ro"]

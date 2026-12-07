@@ -222,6 +222,7 @@ def qualify(service_image: str, studio_image: str, port: int, output: Path,
                                 user="syndra_enterprise_service", password=environment["SYNDRA_DB_SERVICE_PASSWORD"])
             witness = Witness(custody_state, dsn, tenant=TENANT, witness_id="invoice-fixture",
                               environment=custody_environment)
+            witness.env["SYNDRA_ENTERPRISE_DB_DURABILITY"] = "local"
             try:
                 witness.start()
                 run(sys.executable, "-m", "agentbus.enterprise.audit_merkle_worker", "enroll",
@@ -374,6 +375,12 @@ def _journey(http, output, owned, peer, inspect, docker, environment, owner_toke
     evidence = verify_and_export(witness, output, [pending, final], custody_environment, run)
     return {
         "scope": "owned-preview-signed-protected-invoice", "images": images,
+        "deployment_profile": {
+            "database_durability": "local", "recovery_binding": "unenrolled", "admission_mode": "off",
+            "api_replicas": 1, "worker_placement": "writer and replacement observer in API network namespace",
+            "ingress": "numeric-loopback Studio proxy", "identity": "short-lived preview credentials",
+            "connector": connector, "custody": "local TLS witness and content-addressed file archive",
+        },
         "harness_commit": run("git", "rev-parse", "HEAD", env=environment),
         "retained_target_recreated": True,
         "setup_seconds": setup_seconds, "elapsed_seconds": round(monotonic() - started, 3),
