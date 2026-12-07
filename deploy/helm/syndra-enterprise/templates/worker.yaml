@@ -21,6 +21,14 @@ automountServiceAccountToken: false
 {{- include "syndra.workerDeployment" (dict "root" $ "config" $config "pool" $name "suffix" (printf "-%s" $name)) }}
 {{- end }}
 
+{{- define "syndra.workerLabels" -}}
+{{ include "syndra.commonLabels" .root }}
+app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
+{{- if .suffix }}
+syndra.dev/worker-group: {{ .pool | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "syndra.workerDeployment" }}
 {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" .pool) }}
 {{- fail "worker.pool must be a valid runtime identifier" }}
@@ -34,11 +42,7 @@ spec:
   replicas: {{ if hasKey .config "replicas" }}{{ .config.replicas }}{{ else }}1{{ end }}
   selector:
     matchLabels:
-      {{- include "syndra.commonLabels" .root | nindent 6 }}
-      app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
-      {{- if .suffix }}
-      syndra.dev/worker-group: {{ .pool | quote }}
-      {{- end }}
+      {{- include "syndra.workerLabels" . | nindent 6 }}
   template:
     metadata:
       {{- if .root.Values.telemetry.otlpEndpoint }}
@@ -46,11 +50,7 @@ spec:
         checksum/config: {{ include (print .root.Template.BasePath "/common.yaml") .root | sha256sum }}
       {{- end }}
       labels:
-        {{- include "syndra.commonLabels" .root | nindent 8 }}
-        app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
-        {{- if .suffix }}
-        syndra.dev/worker-group: {{ .pool | quote }}
-        {{- end }}
+        {{- include "syndra.workerLabels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "syndra.name" .root }}-worker
       automountServiceAccountToken: false
@@ -59,6 +59,18 @@ spec:
         {{- include "syndra.podSecurity" .root | nindent 8 }}
         runAsUser: 10001
         runAsGroup: 10001
+      {{- if and (hasKey .config "spreadAcrossNodes") (not (kindIs "bool" .config.spreadAcrossNodes)) }}
+      {{- fail "Worker pool spreadAcrossNodes must be a boolean" }}
+      {{- end }}
+      {{- if .config.spreadAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "syndra.workerLabels" . | nindent 14 }}
+      {{- end }}
       containers:
         - name: worker
           image: {{ required "api.image must specify an enterprise service image" .root.Values.api.image | quote }}

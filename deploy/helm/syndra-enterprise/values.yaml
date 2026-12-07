@@ -18,6 +18,7 @@ worker:
   replicas: 1
   tenants: ""
   pool: default
+  spreadAcrossNodes: false
   additionalPools: {}
   resources:
     requests: {cpu: 50m, memory: 128Mi}
