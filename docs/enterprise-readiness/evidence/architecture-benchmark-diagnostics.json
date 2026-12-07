@@ -1,0 +1,411 @@
+{
+  "excluded_from_matched_comparison": {
+    "a-matched-dec7": "Overlay retained newer source files.",
+    "a-rebuilt-dec3": "Partial run. Host loopback failed before one trial generated load.",
+    "a-rebuilt-retry": "Overlay retained newer source files and dependencies differed from the final benchmark cohort."
+  },
+  "identities": {
+    "benchmark_integrated_application": "b69e22be464a3242d19ac44543126bd71aaf2872",
+    "benchmark_reference_application": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012",
+    "exact_release_image": {
+      "benchmark_python_inventory_equal": true,
+      "service_image": "sha256:9b384a7c08862d7e2c2dbff592b754957baf385ad4ce2d5a1cbf6c612188c285",
+      "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+      "studio_image": "sha256:8a6b2873365a0af8842e84e1a8d9a1bb05b2d5fc24a289dc374ca380b4d6d440"
+    },
+    "exact_workload_baseline": {
+      "baseline_file_digests_match_archived_commit": true,
+      "baseline_image": "sha256:f25930790cf717dd7b43abd58bed60b6b3a0a5afc36ddd10fb42656962b42449",
+      "baseline_migration_count": 28,
+      "baseline_source_file_count": 463,
+      "candidate_image": "sha256:fe763cdcae55c55e701d33946eaa64bca4dac7667f9d413688aa6371668c95c1",
+      "candidate_migration_count": 31,
+      "dependency_inventory_sha256": "05f34fe01f6d04444d6ec6fabd270a809bea5af66869c92ada1798b7bc18d295",
+      "matching_dependency_count": 43,
+      "python": "3.12.16"
+    }
+  },
+  "schema_version": 1,
+  "scope": {
+    "postgres": "Completed lock acquisitions logged after the 150 ms threshold within each driver window. Shorter and unresolved waits are excluded.",
+    "workflow": "Elapsed time from durable job creation to the first claim audit event. Includes prerequisite delays and audit append contention. Never-claimed jobs are excluded."
+  },
+  "variants": {
+    "a-exact-dec7": {
+      "closed-1": {
+        "postgres_lock_waits_logged": 144,
+        "postgres_logged_wait_max_ms": 312.925,
+        "postgres_logged_wait_total_ms": 27725.862,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 25897.798,
+          "negative": 0,
+          "observations": 152,
+          "p50": 14144.943500000001,
+          "p95": 23337.500399999997,
+          "p99": 25250.89477
+        }
+      },
+      "closed-2": {
+        "postgres_lock_waits_logged": 109,
+        "postgres_logged_wait_max_ms": 300.768,
+        "postgres_logged_wait_total_ms": 20037.192,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 27298.926,
+          "negative": 0,
+          "observations": 151,
+          "p50": 13624.084,
+          "p95": 25103.694499999998,
+          "p99": 26999.369
+        }
+      },
+      "open-20": {
+        "postgres_lock_waits_logged": 0,
+        "postgres_logged_wait_max_ms": null,
+        "postgres_logged_wait_total_ms": 0,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 504.669,
+          "negative": 0,
+          "observations": 90,
+          "p50": 239.426,
+          "p95": 480.67855,
+          "p99": 504.46608
+        }
+      },
+      "open-25": {
+        "postgres_lock_waits_logged": 4,
+        "postgres_logged_wait_max_ms": 170.319,
+        "postgres_logged_wait_total_ms": 680.782,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 811.271,
+          "negative": 0,
+          "observations": 112,
+          "p50": 256.6635,
+          "p95": 598.5069,
+          "p99": 696.91827
+        }
+      },
+      "open-35": {
+        "postgres_lock_waits_logged": 31,
+        "postgres_logged_wait_max_ms": 185.667,
+        "postgres_logged_wait_total_ms": 5265.745,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 6130.443,
+          "negative": 0,
+          "observations": 129,
+          "p50": 3315.546,
+          "p95": 5338.5217999999995,
+          "p99": 6070.25404
+        }
+      }
+    },
+    "a-matched-dec7": {
+      "closed-1": {
+        "postgres_lock_waits_logged": 94,
+        "postgres_logged_wait_max_ms": 330.002,
+        "postgres_logged_wait_total_ms": 17098.662,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 21901.527,
+          "negative": 0,
+          "observations": 165,
+          "p50": 11472.504,
+          "p95": 19811.3968,
+          "p99": 21101.76467999999
+        }
+      },
+      "closed-2": {
+        "postgres_lock_waits_logged": 220,
+        "postgres_logged_wait_max_ms": 388.046,
+        "postgres_logged_wait_total_ms": 44847.129,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 35207.833,
+          "negative": 0,
+          "observations": 133,
+          "p50": 14602.502,
+          "p95": 32303.8824,
+          "p99": 34845.147240000006
+        }
+      },
+      "open-20": {
+        "postgres_lock_waits_logged": 0,
+        "postgres_logged_wait_max_ms": null,
+        "postgres_logged_wait_total_ms": 0,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 514.845,
+          "negative": 0,
+          "observations": 90,
+          "p50": 260.957,
+          "p95": 483.06604999999996,
+          "p99": 512.19369
+        }
+      },
+      "open-25": {
+        "postgres_lock_waits_logged": 0,
+        "postgres_logged_wait_max_ms": null,
+        "postgres_logged_wait_total_ms": 0,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 504.55,
+          "negative": 0,
+          "observations": 112,
+          "p50": 254.70299999999997,
+          "p95": 480.7391999999999,
+          "p99": 501.40169000000003
+        }
+      },
+      "open-35": {
+        "postgres_lock_waits_logged": 59,
+        "postgres_logged_wait_max_ms": 327.42,
+        "postgres_logged_wait_total_ms": 11889.094,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 7163.151,
+          "negative": 0,
+          "observations": 129,
+          "p50": 3748.263,
+          "p95": 6739.6456,
+          "p99": 7004.30608
+        }
+      }
+    },
+    "a-rebuilt-retry": {
+      "closed-1": {
+        "postgres_lock_waits_logged": 187,
+        "postgres_logged_wait_max_ms": 302.135,
+        "postgres_logged_wait_total_ms": 34550.238,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 28135.265,
+          "negative": 0,
+          "observations": 145,
+          "p50": 12726.935,
+          "p95": 26319.26659999999,
+          "p99": 27497.191880000002
+        }
+      },
+      "closed-2": {
+        "postgres_lock_waits_logged": 254,
+        "postgres_logged_wait_max_ms": 452.816,
+        "postgres_logged_wait_total_ms": 56576.144,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 27995.852,
+          "negative": 0,
+          "observations": 134,
+          "p50": 13473.943,
+          "p95": 26116.908999999996,
+          "p99": 27870.778899999998
+        }
+      },
+      "open-20": {
+        "postgres_lock_waits_logged": 4,
+        "postgres_logged_wait_max_ms": 198.393,
+        "postgres_logged_wait_total_ms": 780.365,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 738.679,
+          "negative": 0,
+          "observations": 90,
+          "p50": 271.71000000000004,
+          "p95": 508.61129999999997,
+          "p99": 633.4187
+        }
+      },
+      "open-25": {
+        "postgres_lock_waits_logged": 173,
+        "postgres_logged_wait_max_ms": 350.602,
+        "postgres_logged_wait_total_ms": 34450.408,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 8209.878,
+          "negative": 0,
+          "observations": 94,
+          "p50": 2471.4714999999997,
+          "p95": 7394.285099999999,
+          "p99": 7744.160039999996
+        }
+      },
+      "open-35": {
+        "postgres_lock_waits_logged": 173,
+        "postgres_logged_wait_max_ms": 506.265,
+        "postgres_logged_wait_total_ms": 37951.614,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 11381.249,
+          "negative": 0,
+          "observations": 100,
+          "p50": 4616.815500000001,
+          "p95": 10634.27185,
+          "p99": 11182.36196
+        }
+      }
+    },
+    "f-integrated-dec7": {
+      "closed-1": {
+        "postgres_lock_waits_logged": 28,
+        "postgres_logged_wait_max_ms": 267.297,
+        "postgres_logged_wait_total_ms": 5073.349,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 1708.933,
+          "negative": 0,
+          "observations": 122,
+          "p50": 90.533,
+          "p95": 1189.460949999999,
+          "p99": 1525.7959799999985
+        }
+      },
+      "closed-2": {
+        "postgres_lock_waits_logged": 37,
+        "postgres_logged_wait_max_ms": 494.3,
+        "postgres_logged_wait_total_ms": 7488.934,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 1994.65,
+          "negative": 0,
+          "observations": 153,
+          "p50": 52.042,
+          "p95": 1170.2348000000009,
+          "p99": 1814.476599999999
+        }
+      },
+      "open-20": {
+        "postgres_lock_waits_logged": 5,
+        "postgres_logged_wait_max_ms": 192.657,
+        "postgres_logged_wait_total_ms": 855.141,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 330.454,
+          "negative": 0,
+          "observations": 88,
+          "p50": 10.257000000000001,
+          "p95": 36.663749999999794,
+          "p99": 148.14027999999905
+        }
+      },
+      "open-25": {
+        "postgres_lock_waits_logged": 13,
+        "postgres_logged_wait_max_ms": 210.719,
+        "postgres_logged_wait_total_ms": 2232.292,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 872.447,
+          "negative": 0,
+          "observations": 109,
+          "p50": 10.382,
+          "p95": 558.2187999999993,
+          "p99": 722.50084
+        }
+      },
+      "open-35": {
+        "postgres_lock_waits_logged": 69,
+        "postgres_logged_wait_max_ms": 396.601,
+        "postgres_logged_wait_total_ms": 13891.916,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 5821.361,
+          "negative": 0,
+          "observations": 78,
+          "p50": 2681.916,
+          "p95": 5201.4821999999995,
+          "p99": 5661.06317
+        }
+      }
+    },
+    "g-replicated-dec7": {
+      "closed-1": {
+        "postgres_lock_waits_logged": 95,
+        "postgres_logged_wait_max_ms": 335.864,
+        "postgres_logged_wait_total_ms": 18238.658,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 2229.463,
+          "negative": 0,
+          "observations": 251,
+          "p50": 43.267,
+          "p95": 958.231,
+          "p99": 1308.795
+        }
+      },
+      "closed-2": {
+        "postgres_lock_waits_logged": 128,
+        "postgres_logged_wait_max_ms": 249.784,
+        "postgres_logged_wait_total_ms": 23217.7,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 4581.276,
+          "negative": 0,
+          "observations": 290,
+          "p50": 145.91750000000002,
+          "p95": 3365.4140500000008,
+          "p99": 4230.243510000001
+        }
+      },
+      "open-20": {
+        "postgres_lock_waits_logged": 0,
+        "postgres_logged_wait_max_ms": null,
+        "postgres_logged_wait_total_ms": 0,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 15.085,
+          "negative": 0,
+          "observations": 90,
+          "p50": 8.4275,
+          "p95": 13.54455,
+          "p99": 14.66848
+        }
+      },
+      "open-25": {
+        "postgres_lock_waits_logged": 0,
+        "postgres_logged_wait_max_ms": null,
+        "postgres_logged_wait_total_ms": 0,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 38.441,
+          "negative": 0,
+          "observations": 112,
+          "p50": 8.367999999999999,
+          "p95": 20.297949999999997,
+          "p99": 36.67153
+        }
+      },
+      "open-35": {
+        "postgres_lock_waits_logged": 4,
+        "postgres_logged_wait_max_ms": 251.661,
+        "postgres_logged_wait_total_ms": 875.327,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 682.092,
+          "negative": 0,
+          "observations": 156,
+          "p50": 7.705,
+          "p95": 47.97425,
+          "p99": 333.4734999999984
+        }
+      }
+    },
+    "g-sustained-dec7": {
+      "closed-1": {
+        "postgres_lock_waits_logged": 6,
+        "postgres_logged_wait_max_ms": 191.875,
+        "postgres_logged_wait_total_ms": 1015.22,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 749.836,
+          "negative": 0,
+          "observations": 85,
+          "p50": 22.556,
+          "p95": 335.9923999999999,
+          "p99": 592.4283999999993
+        }
+      },
+      "closed-2": {
+        "postgres_lock_waits_logged": 31,
+        "postgres_logged_wait_max_ms": 263.895,
+        "postgres_logged_wait_total_ms": 5673.141,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 1904.912,
+          "negative": 0,
+          "observations": 88,
+          "p50": 305.98199999999997,
+          "p95": 1348.6632499999998,
+          "p99": 1747.7038699999991
+        }
+      },
+      "open-25": {
+        "postgres_lock_waits_logged": 0,
+        "postgres_logged_wait_max_ms": null,
+        "postgres_logged_wait_total_ms": 0,
+        "workflow_created_to_first_claim_audit_ms": {
+          "max": 19.349,
+          "negative": 0,
+          "observations": 750,
+          "p50": 7.7985,
+          "p95": 12.681799999999999,
+          "p99": 14.191109999999998
+        }
+      }
+    }
+  }
+}

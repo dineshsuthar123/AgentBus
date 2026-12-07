@@ -1,0 +1,890 @@
+{
+  "application_commit": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+  "benchmark_integrated_application_commit": "b69e22be464a3242d19ac44543126bd71aaf2872",
+  "command_records": {
+    "benchmarks": {
+      "lines": [
+        "b69e22be464a3242d19ac44543126bd71aaf2872",
+        "replacement baseline exit 0",
+        "starting f-integrated-dec7",
+        "f-integrated-dec7 exit 0",
+        "starting g-replicated-dec7",
+        "g-replicated-dec7 exit 0",
+        "exact baseline exit 0"
+      ],
+      "sha256": "e785f58b3eb45e701742040f21993b7ee4e34957be85866d228f30db195e4671"
+    },
+    "compose_recheck": {
+      "lines": [
+        "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "startup 0",
+        "acceptance 0"
+      ],
+      "sha256": "68bb3de015632797304f043c9a97c1388d164103a230d900173f65ed712c9f73"
+    },
+    "console_and_extension_dependency_first_recheck": {
+      "lines": [
+        "f704b0bf8dcf66b3b8283e85de934446f9ca2ce6",
+        "2026-12-07T21:45:39.4484468+05:30 studio install 0",
+        "2026-12-07T21:45:41.9607530+05:30 studio dependency audit 0",
+        "2026-12-07T21:46:14.2101827+05:30 vscode install 0",
+        "2026-12-07T21:46:16.5359788+05:30 vscode dependency audit 0",
+        "2026-12-07T21:46:36.5409553+05:30 Studio lint 0",
+        "2026-12-07T21:46:48.0137566+05:30 Studio typecheck 0",
+        "2026-12-07T21:49:48.5760362+05:30 Studio test 1",
+        "2026-12-07T21:50:07.5677799+05:30 Studio build:enterprise 0",
+        "2026-12-07T21:50:13.2707392+05:30 VS Code test 1",
+        "2026-12-07T21:50:24.7848791+05:30 VS Code package 0",
+        "2026-12-07T21:50:25.5798229+05:30 VS Code package:audit 0",
+        "2026-12-07T21:52:09.9589194+05:30 VS Code test:integration 1",
+        "2026-12-07T21:55:01.8755799+05:30 VS Code fresh profile 0",
+        "2026-12-07T21:56:28.8901859+05:30 service image 0",
+        "2026-12-07T21:57:36.4015104+05:30 studio image 0",
+        "2026-12-07T21:57:38.6416377+05:30 complete 1"
+      ],
+      "sha256": "9b5c31217ec306c6f53bfddaf44df94e08a762a4b4cf60dad64d003d9dc2f634"
+    },
+    "console_and_extension_dependency_root_recheck": {
+      "lines": [
+        "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+        "2026-12-07T21:57:00.0941020+05:30 Studio tests 0",
+        "2026-12-07T21:57:06.3014967+05:30 Studio dependency audit 0",
+        "2026-12-07T21:57:28.4250998+05:30 VS Code install 0",
+        "2026-12-07T21:57:30.8801679+05:30 VS Code dependency audit 0",
+        "2026-12-07T21:57:36.4645716+05:30 VS Code test 0",
+        "2026-12-07T21:57:43.7051379+05:30 VS Code package 0",
+        "2026-12-07T21:57:44.4104591+05:30 VS Code package:audit 0",
+        "2026-12-07T22:00:10.1790762+05:30 VS Code integration 0",
+        "2026-12-07T22:01:55.5056491+05:30 VS Code fresh profile 0",
+        "2026-12-07T22:02:01.0177005+05:30 service image 0",
+        "2026-12-07T22:02:04.1479918+05:30 studio image 0",
+        "2026-12-07T22:02:05.9114525+05:30 complete 0"
+      ],
+      "sha256": "c3ebfff36035c1bfa62c18c6fb6853446bcecc5b28bc6a8551530481615f082d"
+    },
+    "console_and_extension_prior_build": {
+      "lines": [
+        "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "studio lint 0",
+        "studio typecheck 0",
+        "studio tests 0",
+        "studio enterprise build 0",
+        "vscode tests 0",
+        "vscode package 0",
+        "vscode package audit 0",
+        "vscode integration 0",
+        "vscode fresh profile 0",
+        "studio dependencies 1",
+        "vscode dependencies 1",
+        "complete"
+      ],
+      "sha256": "1d2c4f982167512f4609a0d2cffdd4b6c43af616797e603597362bd24ba381cb"
+    },
+    "deployment": {
+      "lines": [
+        "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "Minikube start 0",
+        "Kubernetes acceptance 0",
+        "Kubernetes secondary node recovery 0",
+        "Compose startup 1"
+      ],
+      "sha256": "aff57de1aa75882db747fa65854068e425d6bc59fdaf9d113c85fcbad813ac10"
+    },
+    "distributions": {
+      "lines": [
+        "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+        "studio native build 0",
+        "one distribution 0",
+        "two distribution 0",
+        "package contents and reproducibility 0",
+        "distribution smoke 0",
+        "installed wheel smoke 0",
+        "source security 0",
+        "enterprise runtime dependency audit 0"
+      ],
+      "sha256": "3504b80d6088cbbe481d30d16178bfc15e4475ef51ae32bc92655a4154987798"
+    },
+    "identity": {
+      "lines": [
+        "oidc 0; saml 0"
+      ],
+      "sha256": "e74088a2aa56b0725f6b061aa91a07c9235076fb2f1d7a954dd685590ca50286"
+    },
+    "image_builds": {
+      "lines": [
+        "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "service image 0",
+        "Studio image 0"
+      ],
+      "sha256": "26399559df0ce1bca8569042616532e0a071b12171968cee643c1d2c375c1131"
+    },
+    "runner": {
+      "lines": [
+        "2026-12-07T20:56:46.4027300+05:30 b69e22be464a3242d19ac44543126bd71aaf2872",
+        "2026-12-07T20:58:30.8606656+05:30 starting images",
+        "2026-12-07T20:59:50.9841981+05:30 finished images process-exit=0",
+        "2026-12-07T20:59:50.9871971+05:30 starting aggregate-bench",
+        "2026-12-07T21:25:33.8104653+05:30 qualification application 49e38daaf9ec894728f95acdada5fd0fbef99d10; benchmark application b69e22be464a3242d19ac44543126bd71aaf2872",
+        "2026-12-07T21:26:15.5328363+05:30 qualification image rebuild process-exit=0",
+        "2026-12-07T21:26:17.4395228+05:30 starting final application five-minute workload at 25 arrivals/s",
+        "2026-12-07T21:33:04.1308121+05:30 final application five-minute workload process-exit=0",
+        "2026-12-07T21:33:04.9034298+05:30 finished aggregate-bench process-exit=0",
+        "2026-12-07T21:33:04.9500099+05:30 native Windows and frontend starting",
+        "2026-12-07T21:41:37.5053737+05:30 native Windows and frontend finished",
+        "2026-12-07T21:41:37.5087937+05:30 starting deploy",
+        "2026-12-07T21:48:49.9920370+05:30 finished deploy process-exit=1",
+        "2026-12-07T21:48:50.0040330+05:30 starting identity-retry",
+        "2026-12-07T21:50:10.1392397+05:30 finished identity-retry process-exit=0",
+        "2026-12-07T21:50:10.1420857+05:30 starting native-linux",
+        "2026-12-07T21:52:08.9097496+05:30 production build dependency application 3ce868e8d0b8ca62d9ad964f7654297e3ae54911; executable core qualification 49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "2026-12-07T21:52:35.2854935+05:30 qualification packaging Studio dependency install process-exit=0",
+        "2026-12-07T21:59:14.7441658+05:30 finished native-linux process-exit=0",
+        "2026-12-07T21:59:14.7477992+05:30 starting linux-isolation",
+        "2026-12-07T21:59:30.7932559+05:30 finished linux-isolation process-exit=0",
+        "2026-12-07T21:59:30.7942582+05:30 starting dist",
+        "2026-12-07T22:03:07.0015623+05:30 finished dist process-exit=0",
+        "2026-12-07T22:03:07.0035593+05:30 starting wheel-browser",
+        "2026-12-07T22:04:35.1078998+05:30 finished wheel-browser process-exit=0",
+        "2026-12-07T22:04:35.1098922+05:30 starting enterprise",
+        "2026-12-07T22:10:11.4375630+05:30 finished enterprise process-exit=0",
+        "2026-12-07T22:10:11.4403417+05:30 starting cells",
+        "2026-12-07T22:11:07.5097329+05:30 finished cells process-exit=0",
+        "2026-12-07T22:11:07.5139971+05:30 qualification jobs complete"
+      ],
+      "sha256": "90b71e919321dc13769ccbd803d2b6e559afa4064d1287efc02b418ea53f1307"
+    }
+  },
+  "compatibility": {
+    "generated_openapi_sha256": "9852d14fc8136242296b50eb7eecbf2d5ce3cb179055fa64061c3286af805e04",
+    "migration_count": 31,
+    "new_migration_blobs": {
+      "agentbus/enterprise/migrations/032_dispatch_authority.sql": "2dcf92fad9ba2eda3434b4b97556c60ea1482db7",
+      "agentbus/enterprise/migrations/033_audit_merkle.sql": "c6516a189568cfc7092a225b5cd239cfe0502d8f",
+      "agentbus/enterprise/migrations/035_workflow_model_requests.sql": "6458a6f5d2014ebadced3ff1ad9fc4af4cfe8f97"
+    },
+    "openapi_paths": 111,
+    "path_methods_removed": 0,
+    "preserved_migrations": 28
+  },
+  "distribution_evidence": {
+    "built_artifacts": {
+      "syndra-0.6.0b1-py3-none-any.whl": {
+        "bytes": 1940602,
+        "sha256": "ac63fb501fc764029c1b19d17c13b2389c20f5bbaabe90a547a2898747aad755"
+      },
+      "syndra-0.6.0b1.tar.gz": {
+        "bytes": 2374999,
+        "sha256": "b5d4d8b878ccb7b257c7500336bee73b1e8f8ed538cd1f85117db9a752991ee6"
+      },
+      "syndra-vscode.vsix": {
+        "bytes": 99932,
+        "sha256": "90befcac697926692f789ec8716ce86e0ca2fb5d30cfff591d27df367f84f054"
+      }
+    },
+    "distribution.json": {
+      "result": {
+        "sdist": "syndra-0.6.0b1.tar.gz",
+        "sdist_files": 1024,
+        "status": "PASS",
+        "studio_assets_verified": 58,
+        "summary": "Wheel and sdist contents, metadata, entry points, and resource hygiene passed.",
+        "version": "0.6.0b1",
+        "wheel": "syndra-0.6.0b1-py3-none-any.whl",
+        "wheel_files": 544
+      },
+      "sha256": "53ba793ce73a80778bc1eecb0cee724e2fb2287331df639b90c296463118b83e"
+    },
+    "install-smoke.json": {
+      "result": {
+        "evaluation": "Evaluation run: c7d7455ad50c4820a38fc1a6e7318e1a",
+        "repository_pythonpath_used": false,
+        "status": "PASS",
+        "summary": "Fresh virtual-environment wheel install and console smoke passed.",
+        "version": "0.6.0b1"
+      },
+      "sha256": "51648dc1c3711379710190eb6f006ce6e2d39a23484ce13c0ef8c39065a077ce"
+    },
+    "package-audit.json": {
+      "result": {
+        "artifacts": [
+          {
+            "entry_count": 929,
+            "kind": "sdist",
+            "name": "syndra-0.6.0b1.tar.gz",
+            "semantic_sha256": "33385753d231b961bc50885ee7bd29a7e86ecd14c40cc4b157eb99be55923aa0",
+            "sha256": "b5d4d8b878ccb7b257c7500336bee73b1e8f8ed538cd1f85117db9a752991ee6",
+            "size_bytes": 2374999
+          },
+          {
+            "entry_count": 544,
+            "kind": "wheel",
+            "name": "syndra-0.6.0b1-py3-none-any.whl",
+            "semantic_sha256": "2cf4af557dc23957f987bf7a4c817c5948fd40912262d957f5572d7483a81d47",
+            "sha256": "ac63fb501fc764029c1b19d17c13b2389c20f5bbaabe90a547a2898747aad755",
+            "size_bytes": 1940602
+          }
+        ],
+        "expected_version": "0.6.0b1",
+        "finding_count": 0,
+        "findings": [],
+        "network_used": false,
+        "ok": true,
+        "published": false,
+        "reproducibility_findings": [],
+        "reproducible": true
+      },
+      "sha256": "d8fb35a601e460cdf30234716d73f0a5bc882de7aa61d7b64deaf5097bf604eb"
+    },
+    "runtime_dependency_audit": {
+      "known_advisories": 0,
+      "reported_dependencies": 42,
+      "sha256": "95109100c36e9fe722eb965e7b553d5c7a0000bde3aaa2d9208e973a26e23561",
+      "skipped": 0
+    },
+    "static-security.json": {
+      "result": {
+        "finding_count": 0,
+        "findings": [],
+        "network_used": false,
+        "ok": true,
+        "scanned_artifacts": [
+          "syndra-vscode.vsix"
+        ],
+        "scanned_files": 1381
+      },
+      "sha256": "8c0608d98399d7f01e20f594ecbc9d5fab0e860719001d0c6d2605f041fd478b"
+    }
+  },
+  "fixture_reports": {
+    "compose_deployment": {
+      "result": {
+        "harness_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "qualified": [
+          "studio asset and CSP",
+          "two organizations",
+          "default denial and an allowed MCP read",
+          "independent PostgreSQL verification",
+          "separate runtime worker",
+          "audit chain",
+          "approved counter action executed and independently verified through a workflow",
+          "receipt continuity across service restart",
+          "browser sign-in, registry, approval, incident, SIEM download, administration and outcome evidence",
+          "two browser identities published, ran and reviewed an exact workflow approval"
+        ],
+        "restore": {
+          "elapsed_seconds": 4.113,
+          "matching_organization_audit_heads": 6
+        },
+        "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "studio": {
+          "image": "sha256:8a6b2873365a0af8842e84e1a8d9a1bb05b2d5fc24a289dc374ca380b4d6d440",
+          "revision": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+        }
+      },
+      "sha256": "f4b819e0049df98b88b79375a5ea759b9433a6bc719fb43721b4946639b1b7be"
+    },
+    "installed_browser": {
+      "result": {
+        "offlineAttempts": 1,
+        "onboardingAxeViolations": [],
+        "quickstart": {
+          "changed_files": [
+            "syndra_result.py",
+            "test_syndra_result.py"
+          ],
+          "cleaned": true,
+          "network_used": false,
+          "ok": true,
+          "reviewer_approved": true,
+          "verifier_passed": true
+        },
+        "registrations": 1,
+        "successes": [
+          "browser downloaded the exact review wheel and pip rejected a corrupt wheel with zero registrations",
+          "unattended launch with no browser redemption registered zero events",
+          "skipped via keyboard and reopened with zero registrations",
+          "offline opt-in survived restart, exchanged one registration, and showed provider acceptance",
+          "390px layout, native validation, keyboard order, focus handoff, reduced motion, and calculator execution verified"
+        ]
+      },
+      "sha256": "0a3847c0ee7cbc8511f5e920c540e48c6aad47ec4ee389171c3b381541251032"
+    },
+    "kubernetes_worker_node_recovery": {
+      "result": {
+        "authenticated_api_during_node_loss": true,
+        "job_attempts_succeeded": 1,
+        "job_submission_status": "queued",
+        "node_stop_to_not_ready_s": 49.969,
+        "node_stop_to_verified_result_s": 58.953,
+        "nodes_before_interruption": 2,
+        "primary_recovered_workers": 2,
+        "profile": "syndra-architecture-qual",
+        "scope": "A two-node Minikube fixture on one workstation. The secondary worker node stopped while the original PostgreSQL and control-plane node stayed online.",
+        "secondary_initial_workers": 2,
+        "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "unchanged_primary_database_pod": true
+      },
+      "sha256": "dacefaa034ac68cefdad7b6864ed08b111e18be1dcf368ff805044638896cfa8"
+    },
+    "oidc_browser": {
+      "result": {
+        "harness_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "images": {
+          "api": {
+            "image": "sha256:9b384a7c08862d7e2c2dbff592b754957baf385ad4ce2d5a1cbf6c612188c285",
+            "revision": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+          },
+          "studio": {
+            "image": "sha256:8a6b2873365a0af8842e84e1a8d9a1bb05b2d5fc24a289dc374ca380b4d6d440",
+            "revision": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+          }
+        },
+        "logout": true,
+        "pkce_s256": true,
+        "raw_report_sha256": "590e1c0f1c492971437fe793afaca8c1c5bb354cf859421434df84262ffb0fcd",
+        "saml_round_trip": false,
+        "seconds": 6.031,
+        "signed_in": true,
+        "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+      },
+      "sha256": "23eed44cf717d349579c3f4a8ff8df7c3aa853f332d741682d0c8fb26781386e"
+    },
+    "patched_build_executable_file_inventory": {
+      "result": {
+        "common_filesystem_layers": 4,
+        "non_bytecode_inventory": {
+          "application": {
+            "different": 0,
+            "files": 968,
+            "paths": []
+          },
+          "installed_python": {
+            "different": 0,
+            "files": 2704,
+            "paths": []
+          }
+        },
+        "preceding_source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "rootfs_layers_identical": false,
+        "same_interpreter": true,
+        "source_commit": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911"
+      },
+      "sha256": "1c37c717b6beccd02244acf82d17f6fd33648494926324ba43a9c58a33f72c35"
+    },
+    "patched_build_runtime_equivalence": {
+      "result": {
+        "final_service_image": "sha256:20c61f1b3aa0f03404b769775b1ad2e742a4c6b0f1150dfe77610a2fbd680d0d",
+        "final_studio_image": "sha256:8328a018676347de288a83cd114ffe52ce19fa40cfbe164c02cf854c1101baa1",
+        "preceding_source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "service_layers_equal": false,
+        "source_commit": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+        "studio_assets_equal": true,
+        "studio_file_count": 33
+      },
+      "sha256": "7a54efd5d8b9bd717e7551796c3f799fc7fecea31ba5b15fcdcb4ab56f6c81a8"
+    },
+    "patched_editor_browser": {
+      "after": "succeeded",
+      "before": "waiting_for_approval",
+      "browser_errors": 0,
+      "manual_token_entry": false,
+      "raw_report_sha256": [
+        "df196af6fb51f661f8f9f728aca4ca9ab40aa0f1e0908498a6bb069b050e28dc",
+        "78bbf102e81ed524f3409f03b82917dfc0a961fe68aeb2682f7b6105dec1e13e"
+      ],
+      "reviewer": "approved",
+      "same_run": true
+    },
+    "runtime_qualification_images": {
+      "result": {
+        "benchmark_python_inventory_equal": true,
+        "service_image": "sha256:9b384a7c08862d7e2c2dbff592b754957baf385ad4ce2d5a1cbf6c612188c285",
+        "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "studio_image": "sha256:8a6b2873365a0af8842e84e1a8d9a1bb05b2d5fc24a289dc374ca380b4d6d440"
+      },
+      "sha256": "e4a3250b1a82e7395dd1ccb0936ffd365e5fb622bf423322ccf0cefca68a35f3"
+    },
+    "saml_browser": {
+      "result": {
+        "harness_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "images": {
+          "api": {
+            "image": "sha256:9b384a7c08862d7e2c2dbff592b754957baf385ad4ce2d5a1cbf6c612188c285",
+            "revision": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+          },
+          "studio": {
+            "image": "sha256:8a6b2873365a0af8842e84e1a8d9a1bb05b2d5fc24a289dc374ca380b4d6d440",
+            "revision": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+          }
+        },
+        "logout": true,
+        "pkce_s256": true,
+        "raw_report_sha256": "da2dd30f1cd4f3702db559ab01c481026bb5eddd45bfd9420c2fc1f241881ab8",
+        "saml_round_trip": true,
+        "seconds": 6.563,
+        "signed_in": true,
+        "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10"
+      },
+      "sha256": "b9cfa69060366900ae219bba3571ff03e918aecad0f29b8de904f037a2f234f6"
+    },
+    "single_node_kubernetes_deployment": {
+      "result": {
+        "api_replicas_after_rollout": 2,
+        "database_migrations": 31,
+        "kubernetes": "v1.37.0",
+        "old_database_secret_rejected": true,
+        "restore": {
+          "matching_audit_heads": 1,
+          "sha256": "b16e4019cacbda80a3346186b85be9de2f486e78954d50dc414bcc30fd635697"
+        },
+        "runtime_classes": 0,
+        "second_worker_pool": "check",
+        "service_role": "restricted",
+        "service_tokens_automounted": false,
+        "source_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+        "unlabelled_api_egress": "blocked",
+        "unlabelled_api_ingress": "blocked",
+        "verified_workload_survived_restarts": true,
+        "worker_replicas_after_recovery": 2
+      },
+      "sha256": "7674b333bc450d9f4524a2e29084533ec69a4380e34c8a4b8a212c98bfcc944c"
+    },
+    "two_api_gateway": {
+      "result": {
+        "logical_cores": 16,
+        "os": "Windows-11-10.0.26300-SP0",
+        "postgres": "18.6",
+        "profiles": [
+          {
+            "authority_failures": [],
+            "concurrency": 10,
+            "distinct_upstream_socket_pairs": 20,
+            "elapsed_seconds": 1.151,
+            "latency_ms": {
+              "p50": 119.888,
+              "p95": 840.789,
+              "p99": 841.202
+            },
+            "peak_simultaneous_upstream_handlers": 10,
+            "requests": 30,
+            "requests_per_second": 26.06,
+            "statuses": {
+              "200": 30
+            },
+            "test_process_cpu_seconds": 1.484,
+            "test_process_peak_working_set_bytes": 202235904
+          },
+          {
+            "authority_failures": [],
+            "concurrency": 100,
+            "distinct_upstream_socket_pairs": 156,
+            "elapsed_seconds": 5.002,
+            "latency_ms": {
+              "p50": 1210.689,
+              "p95": 1690.818,
+              "p99": 1719.466
+            },
+            "peak_simultaneous_upstream_handlers": 5,
+            "requests": 300,
+            "requests_per_second": 59.98,
+            "statuses": {
+              "200": 300
+            },
+            "test_process_cpu_seconds": 6.828,
+            "test_process_peak_working_set_bytes": 223469568
+          }
+        ],
+        "python": "3.12.10",
+        "replicas": 2,
+        "schema_version": 1,
+        "source_commit": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+        "upstream_fixed_delay_ms": 20,
+        "upstreams": [
+          "json",
+          "sse"
+        ]
+      },
+      "sha256": "97d7cc9c4f350fa90f637d19fa0e71059fd278a4ab127bb5c6c59cffeb315ef7"
+    },
+    "two_compose_cells": {
+      "result": {
+        "admission": "fixed",
+        "east_lockdown_persisted_after_restart": true,
+        "images": {
+          "api": {
+            "id": "sha256:20c61f1b3aa0f03404b769775b1ad2e742a4c6b0f1150dfe77610a2fbd680d0d",
+            "revision": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911"
+          },
+          "studio": {
+            "id": "sha256:8328a018676347de288a83cd114ffe52ce19fa40cfbe164c02cf854c1101baa1",
+            "revision": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911"
+          }
+        },
+        "independent_transit_networks": true,
+        "pressure": {
+          "east_lockdown": true,
+          "east_statuses": {
+            "200": 12,
+            "429": 116
+          },
+          "elapsed_seconds": 0.578,
+          "west_successes": 16
+        },
+        "profile": "two-compose-cells",
+        "replicas": {
+          "east": {
+            "api": 2,
+            "worker": 2
+          },
+          "west": {
+            "api": 1,
+            "worker": 1
+          }
+        },
+        "unknown_tenant_host_denied": true,
+        "west_healthy_during_east_outage": true,
+        "wrong_cell_credentials_denied": true
+      },
+      "sha256": "3a0dfd87726fe40af0807ee1a9cfe0d08bbde111e491f4929d81664510a75cbd"
+    }
+  },
+  "frontend": {
+    "studio": {
+      "dependency_audit": {
+        "counts": {
+          "critical": 0,
+          "high": 0,
+          "info": 0,
+          "low": 0,
+          "moderate": 0,
+          "total": 0
+        },
+        "sha256": "5aa929db65c752297d53d6f77cbe04c16df6aaa9ddf78423f7ceb6b7523df81f"
+      },
+      "prior_dependency_audit": {
+        "counts": {
+          "critical": 1,
+          "high": 0,
+          "info": 0,
+          "low": 1,
+          "moderate": 0,
+          "total": 2
+        },
+        "sha256": "a189d145fd0d26da9382cce6d3411c08ce8b90352b9cad72ac2755da00729e0d"
+      },
+      "prior_tests": {
+        "passed": 232,
+        "sha256": "d04d08547b7c1129333ce76587f697a086e06e39b40d15d3117655e51676fa3d"
+      },
+      "tests": {
+        "passed": 232,
+        "sha256": "36b2269dc7fad057ebf872f9715978f36d0df308d55f134defcb0c212eefe1ad"
+      }
+    },
+    "vscode": {
+      "dependency_audit": {
+        "counts": {
+          "critical": 0,
+          "high": 0,
+          "info": 0,
+          "low": 0,
+          "moderate": 0,
+          "total": 0
+        },
+        "sha256": "ef177f4dabf976c6be2c7ced9dc7334746131928f9cfdb2c197c882cc24406cd"
+      },
+      "prior_dependency_audit": {
+        "counts": {
+          "critical": 1,
+          "high": 0,
+          "info": 0,
+          "low": 1,
+          "moderate": 2,
+          "total": 4
+        },
+        "sha256": "4e7770835b86f5f9a741a4d3fb55e8d725772c0d1d552583883a82eae6c3cda9"
+      },
+      "prior_tests": {
+        "passed": 104,
+        "sha256": "2e333af5e0c0a9ec388224f6b64c465ce4d7fcbe2500b2c7b63356c41577c42b"
+      },
+      "tests": {
+        "passed": 104,
+        "sha256": "c12d9e5a535543c09fc47bda45d3b571f0d9fbc185de5433c450fd0852099a92"
+      }
+    }
+  },
+  "qualification_rechecks": {
+    "compose_first_startup": "The MCP fixture still selected a missing local service tag. The recheck pinned it to the same production service image as the API.",
+    "npm_initial_audit": "The earlier Studio and VS Code lockfiles returned newly published advisories.",
+    "patched_isolated_attempt": "Studio hit unavailable temporary transform files, the SSE test raced its reconnect timer, and editor integration failed at the cross-client control-plane call. The final worktree rerun used an isolated temporary directory and awaits the SSE outcome directly."
+  },
+  "readiness": {
+    "hostile_code_execution": "DISABLED",
+    "local_evaluation": "QUALIFIED_DOCUMENTED_PROFILES",
+    "managed_saas": "UNQUALIFIED",
+    "production_self_hosting": "UNQUALIFIED",
+    "supervised_enterprise_evaluation": "QUALIFIED_DOCUMENTED_OWNED_FIXTURES"
+  },
+  "reference_application_commit": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012",
+  "reference_qualification_commit": "a6bcf6c2ff2de46d046a8770bc1a13b734ad9754",
+  "runtime_qualification_application_commit": "49e38daaf9ec894728f95acdada5fd0fbef99d10",
+  "source_linked_architecture_checks": {
+    "admission_and_reserved_controls": {
+      "git_blob": "1b380c7266ced03c6289177b43ee2314e2aa78a1",
+      "outcomes": {
+        "passed": 4
+      },
+      "source_file": "tests/enterprise/test_admission.py"
+    },
+    "audit_index_and_witness": {
+      "git_blob": "322f96c78647282decf81160923be624d22d6f09",
+      "outcomes": {
+        "passed": 5
+      },
+      "source_file": "tests/enterprise/test_audit_merkle.py"
+    },
+    "dispatch_authority": {
+      "git_blob": "aff15a2d17a919a56a4fb3b26ba4270d2f905b1b",
+      "outcomes": {
+        "passed": 5
+      },
+      "source_file": "tests/enterprise/test_authority_kernel.py"
+    },
+    "durable_notification": {
+      "git_blob": "a20638c81c7fe31047fa88c64e3695f58c7109ed",
+      "outcomes": {
+        "passed": 1
+      },
+      "source_file": "tests/enterprise/test_workflow_notifications.py"
+    },
+    "github": {
+      "git_blob": "68cb4584cb72d9908d72ab05691de1ebe11716fd",
+      "outcomes": {
+        "passed": 4
+      },
+      "source_file": "tests/enterprise/test_github_effect.py"
+    },
+    "kubernetes": {
+      "git_blob": "0f95f623b18caf29e312f07fa27c58a29ebc3776",
+      "outcomes": {
+        "passed": 4
+      },
+      "source_file": "tests/enterprise/test_kubernetes_effect.py"
+    },
+    "local_git": {
+      "git_blob": "572d6f52657d2e7203075200e5b53ce84001f7ad",
+      "outcomes": {
+        "passed": 4
+      },
+      "source_file": "tests/enterprise/test_git_effect.py"
+    },
+    "model_workflow": {
+      "git_blob": "d3111645d4218746e8d36ff11a076fc7f01fcf27",
+      "outcomes": {
+        "passed": 7
+      },
+      "source_file": "tests/enterprise/test_workflow_models.py"
+    },
+    "official_a2a_outbound_stream": {
+      "git_blob": "a50bb7a4a6754dbc668e7ae684d8cad30e72ca62",
+      "outcomes": {
+        "passed": 5
+      },
+      "source_file": "tests/enterprise/test_a2a_outbound_stream.py"
+    }
+  },
+  "supporting_evidence_hash_scope": "Stored Git file bytes",
+  "supporting_evidence_sha256": {
+    "architecture-audit-checkpoints.json": "9d0349f3554f3f34d81ef99b6317bc77e9d0789e9eda850e196f40af68dacee1",
+    "architecture-benchmark-diagnostics.json": "e2c281f07768b60c9bf78538f2b134e544718f415f7dac5b9a08f052f4ada913",
+    "architecture-benchmarks.json": "f203fe9c588ae01c11a8c3515b89ef202b1b27a178c3836924fe1a5f58b00cfc",
+    "architecture-cedar.json": "e3beb37e8b8d904cf66234b4f0896bebda48b8cfdb5ac1f301160491f020b575",
+    "architecture-cells.json": "62f577757a596b7d8066533c567f6f965a7cfc4ed3141f334788031412b49df7",
+    "architecture-formal-correspondence.json": "97c177fec73df3fee4c4b04f4a1da0b624d9d0e7e0c0a6742db0d4ead6b7e2d1",
+    "architecture-formal-tlc.json": "11de38349745f11a752eb91f0a159b40d8f67c1c3345be75d1ca9fdb1dfe17a4",
+    "architecture-kube-effects.json": "e5a184a76dcd636f558747d359ad0820af05b794dccc2165275e1b6037cec3f9",
+    "architecture-temporal-comparison.json": "26b48877aae96264cd4af069a0526d883fa3838c5f2b42b3118a0a5bbe24789b",
+    "authority-architecture.json": "461721470cc7760cdeccc32a84569f10f7fa919a22320830b2c91db5585d7826"
+  },
+  "test_reports": {
+    "enterprise_restricted_postgres": {
+      "artifact": "architecture-final-enterprise.xml",
+      "enterprise_modules": {
+        "tests/enterprise/test_a2a.py": {
+          "passed": 2
+        },
+        "tests/enterprise/test_a2a_inbound.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_a2a_outbound_stream.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_action_recovery.py": {
+          "passed": 3
+        },
+        "tests/enterprise/test_admission.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_alert_escalation.py": {
+          "passed": 3
+        },
+        "tests/enterprise/test_audit_merkle.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_authority_kernel.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_browser_identity.py": {
+          "passed": 2
+        },
+        "tests/enterprise/test_commercial_billing.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_connected_repair.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_control_plane.py": {
+          "passed": 6
+        },
+        "tests/enterprise/test_dispatch_entitlements.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_external_effects.py": {
+          "passed": 10
+        },
+        "tests/enterprise/test_gateway.py": {
+          "passed": 19
+        },
+        "tests/enterprise/test_gateway_load.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_gateway_progress.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_gateway_scaling.py": {
+          "passed": 2
+        },
+        "tests/enterprise/test_gateway_subscriptions.py": {
+          "passed": 3
+        },
+        "tests/enterprise/test_git_effect.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_github_effect.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_isolation.py": {
+          "passed": 14
+        },
+        "tests/enterprise/test_kubernetes_effect.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_model_broker.py": {
+          "passed": 10
+        },
+        "tests/enterprise/test_multi_project_access.py": {
+          "passed": 2
+        },
+        "tests/enterprise/test_operational_summary.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_project_access.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_remote_audit_witness.py": {
+          "passed": 2
+        },
+        "tests/enterprise/test_retention.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_runtime.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_schema_readiness.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_scim.py": {
+          "passed": 3
+        },
+        "tests/enterprise/test_siem_delivery.py": {
+          "passed": 9
+        },
+        "tests/enterprise/test_signing_keys.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_stripe_sandbox.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_transaction_scope.py": {
+          "passed": 2
+        },
+        "tests/enterprise/test_workflow_counter.py": {
+          "passed": 4
+        },
+        "tests/enterprise/test_workflow_models.py": {
+          "passed": 7
+        },
+        "tests/enterprise/test_workflow_notifications.py": {
+          "passed": 1
+        },
+        "tests/enterprise/test_workflows.py": {
+          "passed": 5
+        },
+        "tests/enterprise/test_workload_credentials.py": {
+          "passed": 1
+        }
+      },
+      "outcomes": {
+        "passed": 178
+      },
+      "sha256": "ccb0f14ab588bed581208510ecf25ebe8b8323496b24482fd54e30e7cda05e35"
+    },
+    "installed_wheel_edge": {
+      "artifact": "architecture-final-wheel-browser-ide.xml",
+      "enterprise_modules": {},
+      "outcomes": {
+        "passed": 1
+      },
+      "sha256": "419e8d449c165226ec360138bad5f0cb06d097080eabeffd296d327d2573b0ca"
+    },
+    "linux_wasm_profile": {
+      "artifact": "architecture-final-linux-isolation.xml",
+      "enterprise_modules": {
+        "tests/enterprise/test_isolation.py": {
+          "passed": 13,
+          "skipped": 1
+        }
+      },
+      "outcomes": {
+        "passed": 13,
+        "skipped": 1
+      },
+      "sha256": "bef25d3c712977dfabdc5ee74f3721c18e76ec716582de5770c9a44bb28eee25"
+    },
+    "native_linux_general": {
+      "artifact": "architecture-final-native-linux.xml",
+      "enterprise_modules": {},
+      "outcomes": {
+        "passed": 2184,
+        "skipped": 36
+      },
+      "sha256": "1cc19bb41ea4cfffa444467fbd4f5a21ec262ebcfe1424372719bfd7ff739476"
+    },
+    "native_windows_general": {
+      "artifact": "architecture-final-native-win.xml",
+      "enterprise_modules": {},
+      "outcomes": {
+        "passed": 2207,
+        "skipped": 13
+      },
+      "sha256": "cf20f181a5bbe11bcf8a557a4bdf11cdebe240a46647f36a1ded6219c003f416"
+    }
+  },
+  "worker_node_fixture": {
+    "live_runner_sha256": "bde5ccbe5ce2a4d90e8a61bd5565d2d63800ef2ea2aba0cf2897b97ae71401ae",
+    "published_runner_sha256": "049f24214a4fa8a691403acea36025512a6f19306a266d5f556729ec24695701",
+    "scope_guard_optimized_python_rejected_wrong_config": true,
+    "source": "scripts/enterprise_kubernetes_worker_recovery.py"
+  }
+}
