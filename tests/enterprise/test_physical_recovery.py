@@ -38,8 +38,11 @@ def _tool(name, *args, environment=None):
     binary = shutil.which(name)
     if binary is None:
         raise RuntimeError(f"Physical recovery requires {name} from the selected PostgreSQL suite")
-    # No command output retained from commands that may include fixture authentication parameters.
-    result = subprocess.run((binary, *map(str, args)), env=environment, capture_output=True, timeout=75, check=False)
+    # pg_ctl children can keep inherited pipes open on Windows after successful startup.
+    result = subprocess.run(
+        (binary, *map(str, args)), env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        timeout=75, check=False,
+    )
     if result.returncode:
         raise RuntimeError(f"Disposable physical recovery command {name} failed with {result.returncode}")
 
