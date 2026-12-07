@@ -15,6 +15,7 @@ from psycopg_pool import ConnectionPool
 
 from .admission import control_traffic
 from .durability import LOCAL, SYNCHRONOUS, DurabilityUnavailable, check_primary, configured_durability, durable_transaction
+from .recovery_gate import RecoveryGate
 from .telemetry import measure_phase, profile_enabled
 
 SCHEMA = "syndra_enterprise"
@@ -42,19 +43,29 @@ def _expected_migrations() -> dict[str, str]:
 @contextmanager
 def scoped_transaction(
     connection: psycopg.Connection, tenant_id: str, *, durability: str = LOCAL,
+    recovery_gate: RecoveryGate | None = None,
 ) -> Iterator[psycopg.Connection]:
     if not re.fullmatch(TENANT_PATTERN, tenant_id):
         raise ValueError("Invalid organization identifier")
     with durable_transaction(connection, durability):
-        connection.execute(
-            """
+        settings = """
             SELECT pg_catalog.set_config('search_path', 'syndra_enterprise, pg_catalog', true),
                    pg_catalog.set_config('statement_timeout', '5s', true),
                    pg_catalog.set_config('lock_timeout', '3s', true),
                    pg_catalog.set_config('syndra.tenant_id', %s, true)
-            """,
-            (tenant_id,),
-        )
+        """
+        if recovery_gate is None:
+            connection.execute(settings, (tenant_id,))
+        else:
+            # Check live enrollment on every runtime transaction. An older live
+            # checkout can outlast enrollment of the database it is connected to.
+            settings += """
+                , (SELECT pg_catalog.row_to_json(binding)
+                   FROM syndra_enterprise.runtime_recovery_binding() AS binding) AS recovery_binding
+            """
+            with connection.cursor(row_factory=dict_row) as cursor:
+                row = cursor.execute(settings, (tenant_id,)).fetchone()
+            recovery_gate.require_binding(row["recovery_binding"])
         yield connection
 
 
@@ -64,6 +75,7 @@ class Database:
             raise ValueError("Invalid control connection reservation")
         self.dsn = dsn
         self.durability = configured_durability()
+        self.recovery_gate = RecoveryGate.from_env()
         self.pool = self._new_pool(max_size - control_reserve)
         self.control_pool = self._new_pool(control_reserve) if control_reserve else None
 
@@ -105,7 +117,9 @@ class Database:
     @contextmanager
     def _scoped(self, connection: psycopg.Connection, tenant_id: str) -> Iterator[psycopg.Connection]:
         try:
-            with scoped_transaction(connection, tenant_id, durability=self.durability):
+            with scoped_transaction(
+                connection, tenant_id, durability=self.durability, recovery_gate=self.recovery_gate,
+            ):
                 yield connection
         except (DurabilityUnavailable, psycopg.errors.ReadOnlySqlTransaction):
             # Exclude an old primary or uncertain connection from the pool. A new
@@ -113,7 +127,7 @@ class Database:
             connection.close()
             raise
 
-    def check(self) -> None:
+    def check(self, *, allow_quarantine: bool = False) -> None:
         with self._request_pool().connection() as connection:
             role = connection.execute(
                 "SELECT current_user AS name, rolsuper OR rolbypassrls AS bypass "
@@ -130,6 +144,7 @@ class Database:
             }
             if any(applied.get(name) != digest for name, digest in _expected_migrations().items()):
                 raise RuntimeError("Enterprise database schema does not match the bundled migrations")
+            self.recovery_gate.check(connection, allow_quarantine=allow_quarantine)
 
 
 def migrate(dsn: str | None = None) -> list[str]:
