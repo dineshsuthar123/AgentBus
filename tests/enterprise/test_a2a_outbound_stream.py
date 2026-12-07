@@ -196,7 +196,8 @@ def test_ambiguous_stream_preserves_uncertainty_without_resending(tenants, monke
     calls = []
     app = FastAPI()
     if fault == "deadline":
-        monkeypatch.setattr(a2a, "STREAM_SECONDS", 0.40)
+        # Leave room for TCP setup on Windows before deliberately stalling mid-stream.
+        monkeypatch.setattr(a2a, "STREAM_SECONDS", 2.0)
 
     @app.post("/rpc")
     async def rpc(request: Request):
@@ -213,7 +214,9 @@ def test_ambiguous_stream_preserves_uncertainty_without_resending(tenants, monke
             if fault == "different_task":
                 yield frame({"statusUpdate": {"taskId": "unrelated", "contextId": "context",
                                               "status": {"state": "TASK_STATE_COMPLETED"}}})
-            if fault in ("deadline", "detach"):
+            if fault == "deadline":
+                await anyio.sleep(3)
+            if fault == "detach":
                 await anyio.sleep(1)
 
         return StreamingResponse(chunks(), media_type="text/event-stream")
@@ -243,6 +246,8 @@ def test_ambiguous_stream_preserves_uncertainty_without_resending(tenants, monke
                             assert (await anext(stream.events))["task"]["id"] == "task-one"
                             await anext(stream.events)
                     assert interrupted.value.state == "UNCERTAIN"
+                    assert interrupted.value.action_id == action_id
+                assert action_id is not None
                 evidence = control.receipt(action_id)
                 assert receipt_integrity(evidence)
                 assert evidence["receipt"]["verification_state"] == "UNCERTAIN"
