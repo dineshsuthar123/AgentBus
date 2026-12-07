@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import pytest
 
@@ -196,6 +197,69 @@ def test_changed_authority_cannot_consume_the_workflow_model_permit(fixtures, mo
                 assert not peer.calls
             finally:
                 db.close()
+
+
+def test_local_deadline_after_workflow_permit_releases_the_hold(fixtures, monkeypatch):
+    first, _, settings, path, _ = fixtures
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_MODEL_WORKFLOWS", "1")
+    tenant = first["tenant_id"]
+    peer = ProviderPeer()
+    with network_app(peer.app) as origin:
+        path.write_text(json.dumps([binding(tenant, origin)]), encoding="utf-8")
+        with network_app(settings_app(settings, path)) as address, client(address, first["credential"]["token"]) as owner:
+            configure(owner, tokens=TOKENS, nano=HELD)
+            publish(owner)
+            _, credential = add_agent(owner, "model.generate")
+            with client(address, credential["token"]) as actor:
+                request_id = success(reserve(actor), 201)["id"]
+                run = success(launch(actor, request_id), 202)
+                db = Database(settings.dsn)
+                db.open()
+                try:
+                    runtime = RuntimeStore(db)
+                    broker = ModelBroker(db, load_model_providers(str(path), preview=True))
+                    prepare = runtime.prepare_model_job
+
+                    def prepare_near_deadline(*args):
+                        prepared = prepare(*args)
+                        assert prepared is not None
+                        issued = success(owner.get(f"{REQUESTS}/{request_id}"))
+                        assert issued["state"] == "dispatched" and issued["dispatch_policy_version"] is not None
+                        assert success(owner.get(MODELS + "/budget"))["usage"]["held_nano_usd"] == HELD
+                        # Simulate the remaining transport window elapsing with a live workflow lease.
+                        prepared.row["dispatch_deadline"] = datetime.now(timezone.utc)
+                        return prepared
+
+                    monkeypatch.setattr(runtime, "prepare_model_job", prepare_near_deadline)
+                    assert work_once(runtime, tenant, "model-worker", 30, pool=MODEL_POOL,
+                                     model_broker=broker, model_prompts={(tenant, "approved"): PROMPT})
+                    assert not work_once(runtime, tenant, "model-worker", 30, pool=MODEL_POOL,
+                                         model_broker=broker, model_prompts={(tenant, "approved"): PROMPT})
+                    with db.transaction(tenant) as conn:
+                        event = conn.execute(
+                            "SELECT details FROM audit_events WHERE target_id = %s AND kind = 'model.request.expired'",
+                            (request_id,),
+                        ).fetchone()
+                        assert event["details"] == {"outcome_code": "local_dispatch_deadline"}
+                finally:
+                    db.close()
+                workflow = run_view(owner, run["id"])
+                assert workflow["status"] == "failed"
+                step = workflow["steps"][0]
+                assert step["status"] == "failed" and step["attempt"] == 1
+                assert step["error_code"] == "WORKFLOW_MODEL_DEADLINE"
+                assert step["result"] == {
+                    "model_request_id": request_id, "model_state": "expired", "outcome_code": "local_dispatch_deadline",
+                }
+                expired = success(actor.get(f"{REQUESTS}/{request_id}"))
+                assert expired["state"] == "expired" and expired["outcome_code"] == "local_dispatch_deadline"
+                assert expired["dispatch_deadline"] is None and expired["dispatch_policy_version"] is None
+                assert success(dispatch(actor, request_id))["state"] == "expired"
+                usage = success(owner.get(MODELS + "/budget"))["usage"]
+                assert usage["held_nano_usd"] == usage["held_tokens"] == 0
+                assert usage["used_nano_usd"] == usage["used_tokens"] == 0
+                assert success(reserve(actor, "fresh-capacity"), 201)["state"] == "reserved"
+                assert not peer.calls
 
 
 @pytest.mark.parametrize("phase", ("after_permit", "after_provider"))

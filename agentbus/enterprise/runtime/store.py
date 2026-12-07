@@ -17,7 +17,7 @@ from ..audit import append_event, lock_organization
 from ..auth import Principal, validate_current
 from ..db import Database
 from ..effects import EffectProbe
-from ..model_broker.models import PROVIDER_TIMEOUT
+from ..model_broker.models import LOCAL_DISPATCH_DEADLINE, PROVIDER_TIMEOUT
 from ..model_broker.providers import ProviderResult
 from ..model_broker.store import ModelBroker
 from ..models import CounterInput
@@ -681,6 +681,10 @@ class RuntimeStore:
             # Neither a retry nor releasing the held usage is safe before an observation.
             return False
         result = {"model_request_id": request["id"], "model_state": request["state"]}
+        if request["state"] == "expired" and request["outcome_code"] == LOCAL_DISPATCH_DEADLINE:
+            result["outcome_code"] = LOCAL_DISPATCH_DEADLINE
+            self._settle(conn, row, "failed", "WORKFLOW_MODEL_DEADLINE", result=result, observed=True)
+            return True
         if request["state"] != "settled" or request["usage_source"] != "provider_reported":
             self._settle(conn, row, "uncertain", "WORKFLOW_MODEL_OUTCOME_UNCONFIRMED", result=result)
             return True

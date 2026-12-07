@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import Principal, require_principal
 from ..models import Identifier
 from .models import (
-    PROVIDER_TIMEOUT, BudgetInput, ModelBudgetView, ModelCatalogView, ModelDispatchView,
+    LOCAL_DISPATCH_DEADLINE, PROVIDER_TIMEOUT, BudgetInput, ModelBudgetView, ModelCatalogView, ModelDispatchView,
     ModelPolicyInput, ModelPolicyView, ModelRequestsView, ModelRequestView,
     PromptInput, ReconcileInput, RequestState, ReserveInput,
 )
@@ -39,7 +39,7 @@ async def _execute(
 ) -> ProviderResult:
     remaining = (row["dispatch_deadline"] - datetime.now(timezone.utc)).total_seconds()
     if remaining <= PROVIDER_TIMEOUT + 2:
-        return ProviderResult("local_dispatch_deadline")
+        return ProviderResult(LOCAL_DISPATCH_DEADLINE)
     call = asyncio.create_task(generate(transport, provider, prompt, row["output_token_ceiling"]))
     cancel = asyncio.create_task(_wait_for_cancellation(broker, tenant_id, row["id"]))
     try:

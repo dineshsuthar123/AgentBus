@@ -17,7 +17,7 @@ from ..models import ActionInput
 from ..policy import DeterministicPolicy, load_policy
 from ..telemetry import measure_phase
 from .models import (
-    DISPATCH_LEASE_SECONDS, MAX_OPEN_REQUESTS, RESERVATION_SECONDS,
+    DISPATCH_LEASE_SECONDS, LOCAL_DISPATCH_DEADLINE, MAX_OPEN_REQUESTS, RESERVATION_SECONDS,
     BudgetInput, ModelPolicyInput, ReconcileInput, ReserveInput,
 )
 from .providers import Provider, ProviderBindings, ProviderResult
@@ -431,6 +431,22 @@ class ModelBroker:
         row = _request(conn, actor, request_id, workload_only=True)
         if row["state"] not in ("dispatched", "uncertain"):
             return public_request(row, _clock(conn)), False
+        if result.outcome_code == LOCAL_DISPATCH_DEADLINE:
+            # The local deadline guard runs before the provider task is created.
+            if row["state"] == "uncertain" and row["outcome_code"] != "dispatch_outcome_unrecorded":
+                return public_request(row, _clock(conn)), False
+            _release(conn, row["month"], row["input_token_ceiling"] + row["output_token_ceiling"], row["reserved_nano_usd"])
+            final = conn.execute(
+                """
+                UPDATE model_requests SET state = 'expired', outcome_code = %s,
+                    dispatch_deadline = NULL, dispatch_policy_version = NULL, updated_at = clock_timestamp()
+                WHERE id = %s RETURNING *
+                """,
+                (LOCAL_DISPATCH_DEADLINE, request_id),
+            ).fetchone()
+            append_event(conn, actor.tenant_id, actor.id, "model.request.expired", request_id,
+                         {"outcome_code": LOCAL_DISPATCH_DEADLINE})
+            return public_request(final, _clock(conn)), False
         if result.input_tokens is None or result.output_tokens is None:
             final = conn.execute(
                 """
