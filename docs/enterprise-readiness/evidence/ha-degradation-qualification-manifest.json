@@ -9,12 +9,13 @@
     "campaign-recovery-binding.json": "75cfe9d4bc50ccd5032193c9029b3203584575f40570ca112b1d750ebeb1aeae",
     "campaign-signed-mediation-e31c5a12/qualification.json": "c39f64495a0f9608b37a3e8c605ff1b204469f300ef3f06ee8c99ea7bd2f295f",
     "campaign-signed-mediation-e31c5a12/signed-invoice-evidence.zip": "aab4c0f9bd897993e1defc35b3a5ba09b277e4be10c661d4c7f3f222cfa3779e",
-    "ha-continuation-checkpoint-evidence.json": "59915c54f5dcc56cf143628d192647cf1b49c0582939c1562bf7edb4beaac8bf",
+    "ha-continuation-checkpoint-evidence.json": "c5f725b1820bfaa569dbca52a34ee3f7d6a7d53c1034b57c672d6d9e709603f1",
     "ha-synchronous-degradation-dec8.json": "5ffeb3b1d5936d20b137e86c846515e951a44c94e769a9515ce1caa09d04bf6d",
     "recovery-intervals-dec8.json": "79fcaffad25997fc3ff7e0792e3219aea547a4275030901f9d1f679fb11ba482"
   },
   "frozen_application": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
   "git_branch": "feature/syndra-enterprise-20261120",
+  "github_repository_id": 1295666253,
   "load_source": {
     "application_git_archive_sha256": "4c27ac11c4e5946bcd14ffb4e6f3fe54fc84dfb6bb953084bf20efca522dcd7e",
     "harness_commit": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
@@ -50,7 +51,7 @@
     "timed_trial_count": 13
   },
   "qualification_ref": "The Git commit containing this manifest; exact-head delivery observation is published independently by its workflow",
-  "repository": "dineshsuthar123/AgentBus",
+  "repository_url": "https://github.com/dineshsuthar123/AgentBus",
   "schema_version": 1,
   "scope_limits": [
     "Single Docker host and DCS member; watchdog and independent-host fencing unqualified",

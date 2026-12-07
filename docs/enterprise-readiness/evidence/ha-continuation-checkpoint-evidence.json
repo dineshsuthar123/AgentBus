@@ -3638,5 +3638,14 @@
     "enterprise": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189307",
     "observation": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47908189689"
   },
+  "delivery_candidate_rejected": {
+    "commit": "bbec7feac6728764059bbe7c72a42e4a7f985171",
+    "correction": "Use the canonical URL and immutable GitHub repository ID in the same manifest.",
+    "finding": "The first public manifest wrote a bare repository slug. The existing check accepts the canonical repository URL.",
+    "job": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47913398281/job/146956634297",
+    "required_step": "python -m scripts.audit_branding",
+    "result": "failed",
+    "workflow_run": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47913398281"
+  },
   "historical_baseline": "edb596c9722fd0e0d0581222eebf19b85e8f20ee"
 }
