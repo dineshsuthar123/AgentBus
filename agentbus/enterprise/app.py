@@ -145,7 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configure_telemetry()
         try:
             db.open()
-            db.check()
+            db.check(allow_quarantine=True)
             async with monitor_event_loop():
                 yield
         finally:

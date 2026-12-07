@@ -1,0 +1,21 @@
+x-recovery-env: &recovery-env
+  SYNDRA_ENTERPRISE_RECOVERY_AUTHORITY_FILE: /run/syndra-recovery/authority.json
+  SYNDRA_ENTERPRISE_DEPLOYMENT_INCARNATION: ${SYNDRA_ENTERPRISE_DEPLOYMENT_INCARNATION:?Set the approved deployment incarnation}
+
+x-recovery-directory: &recovery-directory
+  type: bind
+  source: ${SYNDRA_RECOVERY_AUTHORITY_DIRECTORY:?Set the independently retained authority directory}
+  target: /run/syndra-recovery
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  api:
+    environment: *recovery-env
+    volumes:
+      - *recovery-directory
+  worker:
+    environment: *recovery-env
+    volumes:
+      - *recovery-directory

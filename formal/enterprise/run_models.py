@@ -38,6 +38,12 @@ MODELS = {
         "replay": "NoRedispatch",
         "empty-is-negative": "NegativeHasEvidence",
     },
+    "RestoreOwnership": {
+        "dual-owner": "OnlyCurrentOwnerCanGrant",
+        "ignore-acknowledgment": "KnownCommitBeforeSend",
+        "stale-target": "RecipientRejectsOldGeneration",
+        "ignore-review": "RestoreDoesNotReviveRights",
+    },
     "AuditCheckpoint": {
         "out-of-transaction": "MandatoryAuditComplete",
         "ignore-entries": "CheckpointComplete",
@@ -120,13 +126,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar", required=True, type=Path, help="TLA+ release v1.7.4 tla2tools.jar")
     parser.add_argument("--output", required=True, type=Path, help="Write the JSON qualification report here")
+    parser.add_argument("--model", action="append", choices=tuple(MODELS), help="Run only the selected model(s)")
     args = parser.parse_args()
     jar = args.jar.resolve(strict=True)
     if digest(jar.read_bytes()) != JAR_SHA256:
         parser.error(f"The TLC artifact does not match the pinned {RELEASE} SHA-256.")
     engine_versions = set()
     results = []
-    for name, faults in MODELS.items():
+    selected = tuple(dict.fromkeys(args.model or MODELS))
+    for name in selected:
+        faults = MODELS[name]
         source = (HERE / f"{name}.tla").read_bytes().replace(b"\r\n", b"\n")
         base_config = (HERE / f"{name}.cfg").read_bytes().replace(b"\r\n", b"\n")
         if base_config.count(b'Fault = "none"') != 1:
@@ -144,8 +153,8 @@ def main() -> None:
         "release": RELEASE,
         "jar_sha256": JAR_SHA256,
         "engine": next(iter(engine_versions)),
-        "checked_models": len(MODELS),
-        "negative_controls": sum(len(faults) for faults in MODELS.values()),
+        "checked_models": len(selected),
+        "negative_controls": sum(len(MODELS[name]) for name in selected),
         "canonical_line_endings": "LF",
         "cases": results,
     }

@@ -1,0 +1,46 @@
+{
+  "attempts": [
+    "Initial restore history passed using a separate binding query.",
+    "The first combined process experiment reached the owned target and retained the successor lease. Its assertion read the operation ID from the wrong return representation. The retry checks the durable intent and outbox instead.",
+    "The first combined PostgreSQL transaction setup projected an OID as JSON text. The return schema now projects a bigint to preserve numeric identity comparison.",
+    "The first TLC attempt required an explicit Naturals module import. The corrected model and four negative controls completed."
+  ],
+  "base_source_commit": "7e271d2942a9179092acf442490e636f217d9d6c",
+  "command": "python -m pytest tests/enterprise/test_recovery_gate.py tests/enterprise/test_external_effects.py tests/enterprise/test_schema_readiness.py",
+  "database_wiring": {
+    "scope": "The worktree qualification projected the live recovery binding in the same PostgreSQL request as tenant transaction setup. Shared production wiring is integrated separately.",
+    "worktree_qualification_hook_sha256": "d09b9b817309b1ebf0aa4a28ef77809b447f904016296582d3de09f8d9f39316"
+  },
+  "environment": {
+    "os": "Windows 11",
+    "postgresql": "18.6"
+  },
+  "limits": [
+    "The actual fixture used a single physical host and native logical PostgreSQL restore.",
+    "The independently retained review was operator-controlled and the synthetic target enforced former credential rejection.",
+    "The recovery binding cannot infer an in-place PITR on the same PostgreSQL identity. Operator quarantine and separately retained authority must precede attachment.",
+    "Physically independent storage and customer target fencing remain outside this qualification."
+  ],
+  "observations": {
+    "former_process": "A former runtime remained reachable after cutover and could not use tenant authority. The current code also closed a process lacking settings that was running before enrollment.",
+    "paused_delayed_sender": "An owned Windows process was suspended after the committed dispatch marker. A successor obtained observation fence 2 after natural lease expiry. The resumed sender's withdrawn target credential was rejected. The target reported no mutation and the same unresolved operation remained in the outbox.",
+    "reviewed_logical_restore": "An exact reviewed newer snapshot activated. Revoked identity remained invalid, a repeat bind did not append audit, and the original receipt matched the independent target operation history with one mutation.",
+    "stale_logical_restore": "Stored READY approval and unrevoked credential remained in the snapshot. Runtime refused both and the independently retained newer audit inventory prevented binding."
+  },
+  "outcomes": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 13,
+    "skipped": 0
+  },
+  "profile": "Native restricted PostgreSQL recovery history with owned loopback invoice target and independent SQLite operation history",
+  "pytest_seconds": 70.68,
+  "raw_junit_sha256": "c5fb43b69eeda26837f28e54e610c7542346903e0dbe81bfd5150638ed6b1b57",
+  "schema_version": 1,
+  "source_sha256": {
+    "agentbus/enterprise/migrations/036_recovery_incarnation.sql": "817a8e91b0757df94132a302b8594b34f53957d30279b147cc21fd5cdfe56c4c",
+    "agentbus/enterprise/recovery_gate.py": "c0efd9972bc630a75ef4eae41daea28c6abdb920f71cc0e04e5621ac1cc9798d",
+    "tests/enterprise/test_external_effects.py": "de29a462ed7ba4e0100b0eb6d71ea552d748776b3e3405077359599dff4e3b36",
+    "tests/enterprise/test_recovery_gate.py": "a527b8f6e4f504f38ca76a1398e08dd3174e86795f7ec63dca1784919cdb3b02"
+  }
+}

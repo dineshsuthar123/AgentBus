@@ -36,6 +36,8 @@ def business_api(tmp_path, monkeypatch):
     calls = Counter()
     writer_env, observer_env = "SYNDRA_TEST_INVOICE_WRITER", "SYNDRA_TEST_INVOICE_OBSERVER"
     writer, observer = token_urlsafe(24), token_urlsafe(24)
+    authorized_writer = [writer]
+    rejected_writes = Counter()
     monkeypatch.setenv(writer_env, writer)
     monkeypatch.setenv(observer_env, observer)
     with sqlite3.connect(database) as db:
@@ -70,7 +72,8 @@ def business_api(tmp_path, monkeypatch):
             self.wfile.write(data)
 
         def do_PATCH(self):
-            if self.headers.get("Authorization") != f"Bearer {writer}":
+            if self.headers.get("Authorization") != f"Bearer {authorized_writer[0]}":
+                rejected_writes["writer"] += 1
                 self.reply(401)
                 return
             _, version, collection, invoice, field = self.path.split("/")
@@ -119,12 +122,18 @@ def business_api(tmp_path, monkeypatch):
                     row = None
             self.reply(200 if row else 404, dict(row) if row else None)
 
+    def rotate_writer():
+        value = token_urlsafe(24)
+        authorized_writer[0] = value
+        monkeypatch.setenv(writer_env, value)
+
     with ThreadingHTTPServer(("127.0.0.1", 0), Business) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             yield {
-                "calls": calls, "database": database, "entry": {
+                "calls": calls, "database": database, "rotate_writer": rotate_writer,
+                "rejected_writes": rejected_writes, "entry": {
                     "name": "owned-billing", "revision": "1", "origin": f"http://127.0.0.1:{server.server_port}",
                     "writer_credential_env": writer_env, "observer_credential_env": observer_env,
                 },
