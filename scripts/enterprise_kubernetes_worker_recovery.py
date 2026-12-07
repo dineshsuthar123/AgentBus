@@ -16,27 +16,47 @@ primary = fixture.FRESH_CONTEXT
 secondary = primary + "-m02"
 
 
-def ready_workers(node):
+def scheduled_workers(node):
     pods = fixture.kubedata("get", "pods", "-l", "app.kubernetes.io/component=worker")["items"]
     return [
-        pod["metadata"]["name"]
-        for pod in pods
-        if pod["spec"].get("nodeName") == node
-        and "deletionTimestamp" not in pod["metadata"]
-        and any(condition["type"] == "Ready" and condition["status"] == "True"
-                for condition in pod["status"].get("conditions", []))
+        pod for pod in pods
+        if pod["spec"].get("nodeName") == node and "deletionTimestamp" not in pod["metadata"]
     ]
 
 
-def wait_node_loss():
-    end = time.monotonic() + 130
-    while time.monotonic() < end:
-        node = fixture.kubedata("get", "node", secondary)
-        if any(c["type"] == "Ready" and c["status"] in ("False", "Unknown")
-               for c in node["status"]["conditions"]):
-            return
-        time.sleep(2)
-    raise RuntimeError("The control plane did not observe the disposable worker node loss.")
+def is_ready(pod):
+    return any(condition["type"] == "Ready" and condition["status"] == "True"
+               for condition in pod["status"].get("conditions", []))
+
+
+def ready_workers(node):
+    return [pod["metadata"]["name"] for pod in scheduled_workers(node) if is_ready(pod)]
+
+
+def observe_recovery(http, headers, job_id, stop):
+    stages = {}
+    deadline = stop + 150
+    while time.monotonic() < deadline:
+        if "node_not_ready" not in stages:
+            node = fixture.kubedata("get", "node", secondary)
+            if any(c["type"] == "Ready" and c["status"] in ("False", "Unknown")
+                   for c in node["status"]["conditions"]):
+                stages["node_not_ready"] = time.monotonic()
+        pods = scheduled_workers(primary)
+        if pods:
+            stages.setdefault("first_replacement_scheduled", time.monotonic())
+        replacements = [pod["metadata"]["name"] for pod in pods if is_ready(pod)]
+        if replacements:
+            stages.setdefault("first_replacement_ready", time.monotonic())
+        if "verified_result" not in stages:
+            result = http.get(f"/v1/runtime/jobs/{job_id}", headers=headers).raise_for_status().json()
+            if result["status"] == "succeeded":
+                assert result["result"]["match"] is True and result["fence"] == 1
+                stages["verified_result"] = time.monotonic()
+        if len(stages) == 4 and len(replacements) == 2:
+            return stages, replacements
+        time.sleep(0.8)
+    raise RuntimeError("The disposable worker node and its queued result did not recover.")
 
 
 def enqueue(http, headers, label):
@@ -91,31 +111,41 @@ def exercise(revision):
         fixture.call(("minikube", "-p", primary, "node", "stop", secondary), timeout=85)
         assert http.get("/v1/me", headers=headers).raise_for_status().json()["role"] == "service_agent"
         queued = enqueue(http, headers, "worker-node-unavailable")
+        admitted = time.monotonic()
         reported_status = queued["status"]
-        wait_node_loss()
-        detected = time.monotonic()
-        fixture.kube("rollout", "status", "deployment/" + deployment, "--timeout=100s", timeout=110)
-        fixture.wait_for_job(http, headers, queued["id"])
-        end = time.monotonic()
-    deadline = time.monotonic() + 45
-    replacements = ready_workers(primary)
-    while len(replacements) < 2 and time.monotonic() < deadline:
-        time.sleep(1)
-        replacements = ready_workers(primary)
-    assert len(replacements) == 2
+        stages, replacements = observe_recovery(http, headers, queued["id"], stop)
     assert not set(original) & set(replacements)
     assert fixture.kubedata("get", "pod", "postgres-fixture")["metadata"]["uid"] == postgres["metadata"]["uid"]
     if not isinstance(queued["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", queued["id"]):
         raise RuntimeError("The disposable runtime returned an unexpected job identifier.")
-    assert fixture.psql(admin, "SELECT count(*) FROM syndra_enterprise.runtime_attempts "
-                          f"WHERE tenant_id='qualification' AND job_id='{queued['id']}' AND status='succeeded';") == "1"
+    job_id = queued["id"]
+    queue_and_execution = fixture.psql(admin, f"""
+        SELECT EXTRACT(epoch FROM (claimed.created_at - j.created_at)),
+               EXTRACT(epoch FROM (attempt.finished_at - claimed.created_at))
+        FROM syndra_enterprise.runtime_jobs j
+        JOIN syndra_enterprise.audit_events claimed ON claimed.tenant_id = j.tenant_id
+            AND claimed.target_id = j.id AND claimed.kind = 'runtime.job.claimed'
+        JOIN syndra_enterprise.runtime_attempts attempt ON attempt.tenant_id = j.tenant_id
+            AND attempt.job_id = j.id AND attempt.status = 'succeeded'
+        WHERE j.tenant_id = 'qualification' AND j.id = '{job_id}' AND attempt.fence = 1;
+    """)
+    enqueue_to_claim, claim_to_finish = (float(value) for value in queue_and_execution.split("|"))
     return {
         "source_commit": revision, "profile": primary, "nodes_before_interruption": len(nodes),
         "secondary_initial_workers": len(original), "primary_recovered_workers": len(replacements),
         "unchanged_primary_database_pod": True, "authenticated_api_during_node_loss": True,
         "job_submission_status": reported_status, "job_attempts_succeeded": 1,
-        "node_stop_to_not_ready_s": round(detected - stop, 3),
-        "node_stop_to_verified_result_s": round(end - stop, 3),
+        "node_stop_to_not_ready_s": round(stages["node_not_ready"] - stop, 3),
+        "node_stop_to_verified_result_s": round(stages["verified_result"] - stop, 3),
+        "host_monotonic_seconds_after_stop": {
+            "job_admitted": round(admitted - stop, 3),
+            **{stage: round(observed - stop, 3) for stage, observed in stages.items()},
+        },
+        "database_intervals_seconds": {
+            "enqueue_to_first_claim": enqueue_to_claim,
+            "first_claim_to_finish": claim_to_finish,
+        },
+        "effect_reconciliation": "The new job verifies a digest and never starts an external effect.",
         "scope": "A two-node Minikube fixture on one workstation. The secondary worker node stopped while the original PostgreSQL and control-plane node stayed online.",
     }
 
