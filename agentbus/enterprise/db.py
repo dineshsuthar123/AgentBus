@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from .admission import control_traffic
+from .durability import LOCAL, SYNCHRONOUS, DurabilityUnavailable, check_primary, configured_durability, durable_transaction
 from .telemetry import measure_phase, profile_enabled
 
 SCHEMA = "syndra_enterprise"
@@ -39,10 +40,12 @@ def _expected_migrations() -> dict[str, str]:
 
 
 @contextmanager
-def scoped_transaction(connection: psycopg.Connection, tenant_id: str) -> Iterator[psycopg.Connection]:
+def scoped_transaction(
+    connection: psycopg.Connection, tenant_id: str, *, durability: str = LOCAL,
+) -> Iterator[psycopg.Connection]:
     if not re.fullmatch(TENANT_PATTERN, tenant_id):
         raise ValueError("Invalid organization identifier")
-    with connection.transaction():
+    with durable_transaction(connection, durability):
         connection.execute(
             """
             SELECT pg_catalog.set_config('search_path', 'syndra_enterprise, pg_catalog', true),
@@ -60,13 +63,16 @@ class Database:
         if not 0 <= control_reserve < max_size:
             raise ValueError("Invalid control connection reservation")
         self.dsn = dsn
+        self.durability = configured_durability()
         self.pool = self._new_pool(max_size - control_reserve)
         self.control_pool = self._new_pool(control_reserve) if control_reserve else None
 
     def _new_pool(self, capacity: int) -> ConnectionPool:
+        kwargs = {"row_factory": dict_row, "connect_timeout": 4, "autocommit": True}
+        if self.durability == SYNCHRONOUS:
+            kwargs["target_session_attrs"] = "read-write"
         return ConnectionPool(
-            self.dsn, kwargs={"row_factory": dict_row, "connect_timeout": 4, "autocommit": True},
-            min_size=1, max_size=capacity, timeout=4, max_waiting=64, open=False,
+            self.dsn, kwargs=kwargs, min_size=1, max_size=capacity, timeout=4, max_waiting=64, open=False,
         )
 
     def _request_pool(self) -> ConnectionPool:
@@ -87,14 +93,25 @@ class Database:
     @contextmanager
     def transaction(self, tenant_id: str) -> Iterator[psycopg.Connection]:
         if not profile_enabled:
-            with self._request_pool().connection() as connection, scoped_transaction(connection, tenant_id):
+            with self._request_pool().connection() as connection, self._scoped(connection, tenant_id):
                 yield connection
             return
         with ExitStack() as stack:
             with measure_phase("db.connection_acquisition"):
                 connection = stack.enter_context(self._request_pool().connection())
-            with measure_phase("db.transaction"), scoped_transaction(connection, tenant_id):
+            with measure_phase("db.transaction"), self._scoped(connection, tenant_id):
                 yield connection
+
+    @contextmanager
+    def _scoped(self, connection: psycopg.Connection, tenant_id: str) -> Iterator[psycopg.Connection]:
+        try:
+            with scoped_transaction(connection, tenant_id, durability=self.durability):
+                yield connection
+        except DurabilityUnavailable:
+            # Exclude an old primary or uncertain connection from the pool. A new
+            # connection lets libpq select the current writable member.
+            connection.close()
+            raise
 
     def check(self) -> None:
         with self._request_pool().connection() as connection:
@@ -104,6 +121,8 @@ class Database:
             ).fetchone()
             if role["name"] != SERVICE_ROLE or role["bypass"]:
                 raise RuntimeError("Enterprise requires the restricted service database role")
+            if self.durability == SYNCHRONOUS:
+                check_primary(connection)
             connection.execute("SELECT 1 FROM syndra_enterprise.organizations LIMIT 1")
             applied = {
                 row["name"]: row["sha256"]

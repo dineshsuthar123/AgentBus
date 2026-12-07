@@ -1,0 +1,89 @@
+# Qualification-only deployment. Use scripts.enterprise_patroni_acceptance to create isolated credentials.
+x-credentials: &credentials
+  PATRONI_SUPERUSER_PASSWORD: ${SYNDRA_HA_ADMIN_PASSWORD:?Disposable HA administrator credential required}
+  PATRONI_REPLICATION_PASSWORD: ${SYNDRA_HA_REPLICATION_PASSWORD:?Disposable HA replication credential required}
+x-postgres: &postgres
+  image: syndra-patroni-qualification:pg17.9-patroni4.1.5
+  build:
+    context: .
+  depends_on:
+    - etcd
+  mem_limit: 512m
+  cpus: 1
+  ports:
+    - "127.0.0.1::5432"
+    - "127.0.0.1::8008"
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.6
+    entrypoint: [/usr/local/bin/etcd]
+    command:
+      - --name=etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --initial-cluster=etcd=http://etcd:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --listen-peer-urls=http://0.0.0.0:2380
+    mem_limit: 256m
+    cpus: 0.50
+    volumes:
+      - etcd:/etcd-data
+    networks:
+      dcs: {}
+
+  pg1:
+    <<: *postgres
+    environment:
+      <<: *credentials
+      PATRONI_NAME: pg1
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg1-db:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg1-db:8008
+    volumes:
+      - pg1:/var/lib/postgresql/patroni
+    networks:
+      dcs: {}
+      application:
+        gw_priority: 1
+        aliases: [pg1-db]
+
+  pg2:
+    <<: *postgres
+    environment:
+      <<: *credentials
+      PATRONI_NAME: pg2
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg2-db:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg2-db:8008
+    volumes:
+      - pg2:/var/lib/postgresql/patroni
+    networks:
+      dcs: {}
+      application:
+        gw_priority: 1
+        aliases: [pg2-db]
+
+  pg3:
+    <<: *postgres
+    environment:
+      <<: *credentials
+      PATRONI_NAME: pg3
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg3-db:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg3-db:8008
+    volumes:
+      - pg3:/var/lib/postgresql/patroni
+    networks:
+      dcs: {}
+      application:
+        gw_priority: 1
+        aliases: [pg3-db]
+
+networks:
+  dcs:
+    internal: true
+  application: {}
+volumes:
+  etcd:
+  pg1:
+  pg2:
+  pg3:
