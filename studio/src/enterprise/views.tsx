@@ -14,6 +14,9 @@ interface Summary {
     committed_size: number;
     indexed_size: number;
     published_size: number;
+    signature_confirmed_size?: number;
+    witness_read_confirmed_size?: number;
+    archive_read_confirmed_size?: number;
     oldest_unpublished_seconds: number | null;
   };
 }
@@ -47,7 +50,15 @@ export function Overview({ client, openAction }: { client: Client; openAction: (
     {summary?.error && <Feedback error={summary.error} />}
     {checkpoint && <section className="ent-panel" aria-label="Audit checkpoint progress">
       <h2>Audit checkpoint progress</h2>
-      <p>Archived and witnessed through event {checkpoint.published_size.toLocaleString()} of {checkpoint.committed_size.toLocaleString()}.</p>
+      <dl>
+        <dt>Committed events</dt><dd>{checkpoint.committed_size.toLocaleString()}</dd>
+        <dt>Signed checkpoint through event</dt>
+        <dd>{(checkpoint.signature_confirmed_size ?? checkpoint.published_size).toLocaleString()}</dd>
+        <dt>Independent witness confirmed through event</dt>
+        <dd>{(checkpoint.witness_read_confirmed_size ?? checkpoint.published_size).toLocaleString()}</dd>
+        <dt>Archive read verified through event</dt>
+        <dd>{(checkpoint.archive_read_confirmed_size ?? checkpoint.published_size).toLocaleString()}</dd>
+      </dl>
       {checkpoint.indexed_size > checkpoint.committed_size ? <Feedback error="The indexed checkpoint exceeds the current audit head." /> :
         checkpoint.published_size < checkpoint.committed_size &&
           (checkpoint.oldest_unpublished_seconds === null ? <Feedback error="The next audit event is unavailable." /> :

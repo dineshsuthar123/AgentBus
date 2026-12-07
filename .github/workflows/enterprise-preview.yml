@@ -20,10 +20,10 @@ permissions:
 
 jobs:
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17.9-bookworm
+        image: postgres:16.16-bookworm
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
@@ -52,6 +52,10 @@ jobs:
           with psycopg.connect(os.environ["SYNDRA_ENTERPRISE_TEST_ADMIN_DSN"]) as connection:
               connection.execute("CREATE ROLE syndra_enterprise_service LOGIN NOSUPERUSER NOBYPASSRLS")
           PY
+      - name: Check the version-matched restore utilities
+        run: |
+          pg_dump --version | grep 'PostgreSQL) 16\.'
+          pg_restore --version | grep 'PostgreSQL) 16\.'
       - run: python -m pytest tests/enterprise --junitxml=enterprise-tests.xml
       - run: python -m agentbus.enterprise export-openapi --output enterprise-openapi.json
       - run: cmp protocol/syndra-enterprise-v1.openapi.json enterprise-openapi.json
@@ -62,6 +66,28 @@ jobs:
           path: |
             enterprise-tests.xml
             enterprise-openapi.json
+
+  patroni-dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[enterprise,dev]'
+      - name: Verify dispatch against the disposable PostgreSQL failover profile
+        run: |
+          docker version
+          docker compose version
+          python -m scripts.enterprise_patroni_acceptance --output patroni-report.json --junit patroni-tests.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: enterprise-patroni-dispatch-${{ github.sha }}
+          path: |
+            patroni-report.json
+            patroni-tests.xml
 
   studio:
     runs-on: ubuntu-latest

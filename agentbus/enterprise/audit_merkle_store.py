@@ -221,8 +221,13 @@ def complete(
     )
 
 
+# Publication advances only after a verified signature, an independent witness
+# read and a verified archive read. Partial attempts may exist outside this ledger.
 CHECKPOINT_STATUS_SQL = """
     SELECT s.witness_stream,s.published_size,s.indexed_size,o.audit_sequence AS committed_size,
+           s.published_size AS signature_confirmed_size,
+           s.published_size AS witness_read_confirmed_size,
+           s.published_size AS archive_read_confirmed_size,
            CASE WHEN e.sequence IS NOT NULL
                 THEN GREATEST(0,EXTRACT(epoch FROM statement_timestamp() - e.created_at))
            END AS oldest_unpublished_seconds

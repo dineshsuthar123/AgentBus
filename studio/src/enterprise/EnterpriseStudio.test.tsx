@@ -54,6 +54,29 @@ describe("enterprise session", () => {
     expect(screen.getByLabelText("Access token")).toHaveValue("");
   });
 
+  it("shows distinct confirmations for audit publication", async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path === "/v1/browser/session") return reply(browserBootstrap);
+      if (path === "/v1/me") return reply(principal);
+      if (path === "/v1/observability/summary") return reply({
+        audit_checkpoint: {
+          committed_size: 9, indexed_size: 6, published_size: 3, signature_confirmed_size: 3,
+          witness_read_confirmed_size: 3, archive_read_confirmed_size: 3, oldest_unpublished_seconds: 31,
+        },
+      });
+      return reply({ items: [] });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<EnterpriseStudio />);
+    await signIn(userEvent.setup());
+    const progress = within(await screen.findByRole("region", { name: "Audit checkpoint progress" }));
+    expect(progress.getByText("Committed events").nextElementSibling).toHaveTextContent("9");
+    expect(progress.getByText("Signed checkpoint through event").nextElementSibling).toHaveTextContent("3");
+    expect(progress.getByText("Independent witness confirmed through event").nextElementSibling).toHaveTextContent("3");
+    expect(progress.getByText("Archive read verified through event").nextElementSibling).toHaveTextContent("3");
+    expect(progress.getByText("Oldest event awaiting publication is 31 seconds old.")).toBeInTheDocument();
+  });
+
   it("uses the selected server session and revokes it on sign-out", async () => {
     const fetcher = vi.fn(async (path: string, options: RequestInit) => {
       if (path === "/v1/browser/session") {

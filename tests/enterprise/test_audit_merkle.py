@@ -226,6 +226,9 @@ def test_merkle_checkpoint_worker_archives_before_retention(audit_history, tmp_p
                 with db.transaction(tenant) as conn:
                     state = status(conn, tenant)
                     assert (state["indexed_size"], state["published_size"]) == (2, 0)
+                    assert state["signature_confirmed_size"] == 0
+                    assert state["witness_read_confirmed_size"] == 0
+                    assert state["archive_read_confirmed_size"] == 0
                 assert list(archive_dir.iterdir()) == []
                 retried = _worker("once", tenant, registry_path, *options, env=worker_env)
                 assert retried.returncode == 0, retried.stderr.decode()
@@ -237,6 +240,9 @@ def test_merkle_checkpoint_worker_archives_before_retention(audit_history, tmp_p
                 assert second["tree_size"] == 4
                 checkpoint = success(owner.get("/v1/observability/summary"))["audit_checkpoint"]
                 assert checkpoint["published_size"] == checkpoint["indexed_size"] == 4
+                assert checkpoint["signature_confirmed_size"] == 4
+                assert checkpoint["witness_read_confirmed_size"] == 4
+                assert checkpoint["archive_read_confirmed_size"] == 4
                 assert checkpoint["committed_size"] > 4
                 assert checkpoint["oldest_unpublished_seconds"] is not None
                 with client(server, beta["credential"]["token"]) as other:
