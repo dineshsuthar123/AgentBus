@@ -15,9 +15,12 @@ from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 import httpx
+from psycopg.conninfo import make_conninfo
 
 from agentbus.enterprise.sdk import ControlPlaneClient
 
+from .enterprise_audit_checkpoint_benchmark import Witness
+from .enterprise_mediation_custody import bundle, publish, verify_and_export
 from .enterprise_mediation_evidence import require
 
 
@@ -107,9 +110,11 @@ def run(*args: str, env: dict[str, str], input_value: dict | None = None, timeou
     if result.returncode:
         message = (result.stderr or result.stdout)[-1400:]
         for name, value in env.items():
-            if name.startswith(("SYNDRA_MEDIATION_", "SYNDRA_DB_", "SYNDRA_IDENTITY_")) and value:
-                if len(value) >= 16 and (name.endswith(("WRITER", "OBSERVER", "REVIEWER", "SECURITY", "PASSWORD"))):
+            if name.startswith(("SYNDRA_MEDIATION_", "SYNDRA_DB_", "SYNDRA_IDENTITY_", "SYNDRA_AUDIT_")) and value:
+                if len(value) >= 16 and name.endswith(("WRITER", "OBSERVER", "REVIEWER", "SECURITY", "PASSWORD", "TOKEN")):
                     message = message.replace(value, "[redacted]")
+        if dsn := env.get("SYNDRA_ENTERPRISE_DSN"):
+            message = message.replace(dsn, "[redacted]")
         if input_value and "token" in input_value:
             message = message.replace(input_value["token"], "[redacted]")
         raise RuntimeError(f"{args[0]} fixture command returned {result.returncode}: {message}")
@@ -161,16 +166,26 @@ def qualify(service_image: str, studio_image: str, port: int, output: Path,
     origin = f"http://127.0.0.1:{port}"
     started = monotonic()
     with TemporaryDirectory(prefix="syndra-mediation-") as temporary:
-        catalog = Path(temporary) / "effects.json"
-        catalog.write_text(json.dumps([{
+        fixture = Path(temporary)
+        catalog = fixture / "effects.json"
+        connector = {
             "tenant": TENANT, "name": CONNECTOR, "revision": "1", "origin": TARGET,
             "writer_credential_env": WRITER_ENV, "observer_credential_env": OBSERVER_ENV,
-        }]), encoding="utf-8")
+        }
+        catalog.write_text(json.dumps([connector]), encoding="utf-8")
+        target_state = fixture / "target"
+        target_state.mkdir()
+        # Docker Engine mounts this private fixture subdirectory into the stock image's unprivileged UID.
+        target_state.chmod(0o777)
+        custody_state = fixture / "custody"
+        custody_state.mkdir()
+        custody_environment = dict(environment)
         environment.update(
             SYNDRA_DB_ADMIN_PASSWORD=token_urlsafe(32), SYNDRA_DB_SERVICE_PASSWORD=token_urlsafe(32),
             SYNDRA_IDENTITY_PASSWORD=token_urlsafe(32), SYNDRA_STUDIO_PORT=str(port),
             SYNDRA_MEDIATION_SERVICE_IMAGE=service_image, SYNDRA_MEDIATION_STUDIO_IMAGE=studio_image,
-            SYNDRA_MEDIATION_CATALOG=catalog.as_posix(), SYNDRA_MEDIATION_WRITER=token_urlsafe(32),
+            SYNDRA_MEDIATION_CATALOG=catalog.as_posix(), SYNDRA_MEDIATION_TARGET_STATE=target_state.as_posix(),
+            SYNDRA_MEDIATION_WRITER=token_urlsafe(32),
             SYNDRA_MEDIATION_OBSERVER=token_urlsafe(32),
         )
 
@@ -190,6 +205,8 @@ def qualify(service_image: str, studio_image: str, port: int, output: Path,
             # Contrast the agent's blocked network probes with a listening, authenticated peer from the API namespace.
             owned("exec", "-T", "api", "python", "-c", PEER_REACHABILITY)
             api = inspect("api")
+            db = inspect("db")
+            images["postgres"] = {"id": db["Image"], "reference": db["Config"]["Image"]}
             require(inspect("invoice-target")["HostConfig"]["NetworkMode"] == "container:" + api["Id"],
                     "The target must share the control plane's dedicated loopback")
             addresses = ["127.0.0.1"] + [
@@ -197,15 +214,29 @@ def qualify(service_image: str, studio_image: str, port: int, output: Path,
             ]
             ready = json.loads(owned("run", "--rm", "--no-deps", "-T", "migrate", "agentbus.enterprise", "bootstrap",
                                      "--tenant", TENANT, "--name", "Mediation lab", "--principal", "owner", "--ttl-seconds", "600"))
-            with httpx.Client(base_url=origin, trust_env=False, timeout=5) as http:
-                return _journey(http, output, owned, peer, inspect, docker, environment, ready["credential"]["token"],
-                                addresses, origin, images, started, studio_dependencies)
+            bind = owned("port", "db", "5432").split(":")
+            require(len(bind) == 2 and bind[0] == "127.0.0.1" and bind[1].isdigit(),
+                    "The archive worker requires the owned database's numeric loopback port")
+            dsn = make_conninfo(host=bind[0], port=int(bind[1]), dbname="syndra",
+                                user="syndra_enterprise_service", password=environment["SYNDRA_DB_SERVICE_PASSWORD"])
+            witness = Witness(custody_state, dsn, tenant=TENANT, witness_id="invoice-fixture",
+                              environment=custody_environment)
+            try:
+                witness.start()
+                run(sys.executable, "-m", "agentbus.enterprise.audit_merkle_worker", "enroll",
+                    *witness.common, env=witness.env)
+                with httpx.Client(base_url=origin, trust_env=False, timeout=5) as http:
+                    return _journey(http, output, owned, peer, inspect, docker, environment, ready["credential"]["token"],
+                                    addresses, origin, images, started, studio_dependencies, connector, witness,
+                                    custody_environment)
+            finally:
+                witness.close()
         finally:
             owned("down", "--volumes", "--remove-orphans", timeout=120)
 
 
 def _journey(http, output, owned, peer, inspect, docker, environment, owner_token, addresses,
-             origin, images, started, studio_dependencies) -> dict:
+             origin, images, started, studio_dependencies, connector, witness, custody_environment) -> dict:
     owner = authenticate(owner_token)
     scoped = ControlPlaneClient(origin, owner_token, organization=TENANT, timeout_seconds=8)
     agent = scoped.register_agent("Disposable procurement agent", capabilities=[OPERATION],
@@ -256,6 +287,10 @@ def _journey(http, output, owned, peer, inspect, docker, environment, owner_toke
         "actions": actions, "arguments": ARGUMENTS, "tenant_id": TENANT,
         "agent_id": agent["id"], "credential_id": credential["id"],
     })
+    revision = expect(http.get(f"/v1/agents/{agent['id']}/revisions", headers=owner))["items"][0]["revision"]
+    write_json(output / "review-profile.json", {
+        "principal": submitted["identity"]["id"], "agent_revision": revision, "connector": connector,
+    })
     setup_seconds = round(monotonic() - started, 3)
     browser("review")
     for item in actions:
@@ -284,6 +319,26 @@ def _journey(http, output, owned, peer, inspect, docker, environment, owner_toke
     require(dispatched["state"] == "DISPATCHED" and dispatched["effect"]["operation_id"] == operation,
             "The original stable operation did not survive worker loss")
     expect(http.get(action_path + "/receipt", headers=owner), 409)
+    before_restart = inspect("invoice-target")["Id"]
+    before_snapshot = json.loads(peer("snapshot"))
+    require(before_snapshot["operations"][0]["operation_id"] == operation,
+            "The durable target history does not contain the stable operation")
+    restart_started = monotonic()
+    owned("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "--force-recreate", "invoice-target")
+    after_restart = inspect("invoice-target")["Id"]
+    after_snapshot = json.loads(peer("snapshot"))
+    require(before_restart != after_restart and before_snapshot == after_snapshot,
+            "The recreated target lost the operation or its durable effect")
+    after_dispatched = expect(http.get(action_path, headers=owner))
+    require(after_dispatched["state"] == "DISPATCHED" and after_dispatched["effect"]["operation_id"] == operation,
+            "The action lost its pending operation during target recreation")
+    expect(http.get(action_path + "/receipt", headers=owner), 409)
+    write_json(output / "target-restart.json", {
+        "before_container_id": before_restart, "after_container_id": after_restart,
+        "before_snapshot": before_snapshot, "after_snapshot": after_snapshot,
+        "target_recreation_seconds": round(monotonic() - restart_started, 3),
+    })
+    pending = publish(witness, output, "dispatch", 0, run)
     peer("allow-observation")
     owned("up", "-d", "--no-build", "--pull", "never", "invoice-observer")
     replacement = inspect("invoice-observer")
@@ -314,10 +369,12 @@ def _journey(http, output, owned, peer, inspect, docker, environment, owner_toke
     browser("export")
     write_json(output / "action-receipt.json", expect(http.get(action_path + "/receipt", headers=owner)))
     write_json(output / "target-history.json", json.loads(peer("snapshot")))
-    evidence = json.loads(run(sys.executable, "-m", "scripts.enterprise_mediation_evidence",
-                              str(output), env=environment))
+    final = publish(witness, output, "final", pending["last_sequence"], run)
+    evidence = verify_and_export(witness, output, [pending, final], custody_environment, run)
     return {
-        "scope": "owned-preview-protected-invoice", "images": images,
+        "scope": "owned-preview-signed-protected-invoice", "images": images,
+        "harness_commit": run("git", "rev-parse", "HEAD", env=environment),
+        "retained_target_recreated": True,
         "setup_seconds": setup_seconds, "elapsed_seconds": round(monotonic() - started, 3),
         "agent_target_network_probes": len(addresses), "direct_agent_connector_credentials_absent": True,
         "target_reachable_inside_control_plane_requires_credentials": True,
@@ -348,7 +405,9 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     report = qualify(args.service_image, args.studio_image, args.port, output, args.studio_dependencies)
     write_json(output / "result.json", report)
-    print(json.dumps(report, sort_keys=True, indent=2))
+    artifact = bundle(output)
+    write_json(output / "bundle.json", artifact)
+    print(json.dumps({**report, "bundle": artifact}, sort_keys=True, indent=2))
 
 
 if __name__ == "__main__":

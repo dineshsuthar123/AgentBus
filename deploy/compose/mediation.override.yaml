@@ -20,9 +20,11 @@ x-effect-worker: &effect-worker
   volumes: ["${SYNDRA_MEDIATION_CATALOG:?}:/fixtures/effects.json:ro"]
   depends_on:
     api: {condition: service_healthy}
-    invoice-target: {condition: service_started}
+    invoice-target: {condition: service_healthy}
 
 services:
+  db:
+    ports: ["127.0.0.1::5432"]
   migrate:
     image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
   api:
@@ -47,7 +49,14 @@ services:
     environment:
       SYNDRA_MEDIATION_WRITER: ${SYNDRA_MEDIATION_WRITER:?}
       SYNDRA_MEDIATION_OBSERVER: ${SYNDRA_MEDIATION_OBSERVER:?}
-    volumes: ["../../scripts/enterprise_mediation_target.py:/fixtures/invoice_target.py:ro"]
+    volumes:
+      - "../../scripts/enterprise_mediation_target.py:/fixtures/invoice_target.py:ro"
+      - "${SYNDRA_MEDIATION_TARGET_STATE:?}:/invoice-state"
+    healthcheck:
+      test: ["CMD", "python", "/fixtures/invoice_target.py", "ready"]
+      interval: 1s
+      timeout: 2s
+      retries: 10
     depends_on:
       api: {condition: service_healthy}
   invoice-writer:

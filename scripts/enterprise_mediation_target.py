@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -12,7 +13,7 @@ import sqlite3
 import time
 
 
-DATABASE = Path("/tmp/mediation-invoices.sqlite3")
+DATABASE = Path("/invoice-state/invoices.sqlite3")
 OBSERVATION_ENABLED = Path("/tmp/mediation-observation-enabled")
 PORT = 19865
 
@@ -38,19 +39,19 @@ def serve() -> None:
         raise RuntimeError("Use distinct fixture credentials")
     with sqlite3.connect(DATABASE) as database:
         database.executescript("""
-            CREATE TABLE invoices (invoice TEXT PRIMARY KEY, revision INTEGER NOT NULL, status TEXT NOT NULL);
-            CREATE TABLE operations (
+            CREATE TABLE IF NOT EXISTS invoices (invoice TEXT PRIMARY KEY, revision INTEGER NOT NULL, status TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS operations (
                 operation_id TEXT PRIMARY KEY, invoice TEXT NOT NULL, expected_revision INTEGER NOT NULL,
                 status TEXT NOT NULL, result TEXT NOT NULL, revision INTEGER NOT NULL
             );
-            CREATE TABLE history (
+            CREATE TABLE IF NOT EXISTS history (
                 invoice TEXT NOT NULL, revision INTEGER NOT NULL, operation_id TEXT NOT NULL, status TEXT NOT NULL,
                 PRIMARY KEY (invoice,revision)
             );
-            CREATE TABLE peer_records (
+            CREATE TABLE IF NOT EXISTS peer_records (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT, phase TEXT NOT NULL, operation_id TEXT NOT NULL
             );
-            INSERT INTO invoices VALUES ('reviewed',0,'draft'), ('after-lockdown',0,'draft');
+            INSERT OR IGNORE INTO invoices VALUES ('reviewed',0,'draft'), ('after-lockdown',0,'draft');
         """)
 
     class InvoiceHandler(BaseHTTPRequestHandler):
@@ -88,7 +89,12 @@ def serve() -> None:
                     self._reply(404)
                     return
                 revision, = current
-                prior = database.execute("SELECT 1 FROM operations WHERE operation_id = ?", (operation,)).fetchone()
+                prior = database.execute(
+                    "SELECT invoice,expected_revision,status FROM operations WHERE operation_id = ?", (operation,),
+                ).fetchone()
+                if prior is not None and prior != (invoice, expected, requested):
+                    self._reply(409)
+                    return
                 if prior is None:
                     result = "conflict"
                     if revision == expected:
@@ -144,14 +150,22 @@ def serve() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("serve", "snapshot", "allow-observation"))
+    parser.add_argument("command", choices=("serve", "snapshot", "allow-observation", "ready"))
     args = parser.parse_args()
     if args.command == "serve":
         serve()
     elif args.command == "snapshot":
         print(json.dumps(snapshot(), sort_keys=True))
-    else:
+    elif args.command == "allow-observation":
         OBSERVATION_ENABLED.touch(exist_ok=True)
+    else:
+        connection = HTTPConnection("127.0.0.1", PORT, timeout=1)
+        try:
+            connection.request("GET", "/v1/operations/owned-fixture-probe")
+            if connection.getresponse().status != 401:
+                raise RuntimeError("The invoice target is not enforcing observer authentication")
+        finally:
+            connection.close()
 
 
 if __name__ == "__main__":

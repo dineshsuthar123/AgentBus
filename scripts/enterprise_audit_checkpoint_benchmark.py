@@ -76,9 +76,9 @@ def _pem(key) -> bytes:
                              serialization.NoEncryption())
 
 
-def _witness_material(root: Path) -> None:
+def _witness_material(root: Path, tenant: str, witness_id: str) -> None:
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Disposable benchmark witness")])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Disposable audit witness")])
     now = _utc()
     certificate = (
         x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
@@ -95,7 +95,7 @@ def _witness_material(root: Path) -> None:
     (root / "signing.key").write_bytes(_pem(signing))
     public = signing.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     (root / "registry.json").write_text(json.dumps([{
-        "tenant_id": TENANT, "witness_id": WITNESS, "public_key": base64.b64encode(public).decode("ascii"),
+        "tenant_id": tenant, "witness_id": witness_id, "public_key": base64.b64encode(public).decode("ascii"),
     }]), encoding="ascii")
 
 
@@ -110,9 +110,12 @@ def _stop(process: subprocess.Popen) -> None:
 
 
 class Witness:
-    def __init__(self, root: Path, service_dsn: str):
+    def __init__(self, root: Path, service_dsn: str, *, tenant: str = TENANT, witness_id: str = WITNESS,
+                 environment: dict[str, str] | None = None):
         self.root = root
-        _witness_material(root)
+        self.tenant = tenant
+        self.witness_id = witness_id
+        _witness_material(root, tenant, witness_id)
         self.registry = load_witness_registry(root / "registry.json")
         self.archive = root / "archive"
         self.archive.mkdir()
@@ -122,13 +125,13 @@ class Witness:
             listener.bind(("127.0.0.1", 0))
             self.port = listener.getsockname()[1]
         self.origin = f"https://127.0.0.1:{self.port}"
-        self.env = {
-            **os.environ,
-            "SYNDRA_ENTERPRISE_DSN": service_dsn,
+        self.witness_env = {
+            **(os.environ if environment is None else environment),
             APPEND_TOKEN_ENV: token_urlsafe(32),
             READ_TOKEN_ENV: token_urlsafe(32),
         }
-        self.common = ["--tenant", TENANT, "--witness-id", WITNESS, "--registry", str(root / "registry.json")]
+        self.env = {**self.witness_env, "SYNDRA_ENTERPRISE_DSN": service_dsn}
+        self.common = ["--tenant", tenant, "--witness-id", witness_id, "--registry", str(root / "registry.json")]
         self.client = httpx.Client(
             verify=ssl.create_default_context(cafile=str(root / "tls.pem")), trust_env=False,
             timeout=1.5, headers={"Authorization": "Bearer " + self.env[READ_TOKEN_ENV]},
@@ -140,7 +143,7 @@ class Witness:
                 [sys.executable, "-m", "agentbus.enterprise.audit_witness_remote", "serve", *self.common,
                  "--port", str(self.port), "--ledger", str(self.ledger), "--private-key", str(self.root / "signing.key"),
                  "--certificate", str(self.root / "tls.pem"), "--tls-key", str(self.root / "tls.key")],
-                cwd=ROOT, env=self.env, stdout=log, stderr=log, creationflags=FLAGS,
+                cwd=ROOT, env=self.witness_env, stdout=log, stderr=log, creationflags=FLAGS,
             )
         deadline = time.monotonic() + 10
         while self.process.poll() is None and time.monotonic() < deadline:
@@ -182,7 +185,7 @@ class Witness:
         response = self.client.get(self.origin + MERKLE_ROUTE + "/head")
         response.raise_for_status()
         receipt = AuditTreeReceipt.model_validate_json(response.content)
-        if receipt.tenant_id != TENANT or not verify_tree_receipt(receipt, self.registry, stream=WITNESS):
+        if receipt.tenant_id != self.tenant or not verify_tree_receipt(receipt, self.registry, stream=self.witness_id):
             raise RuntimeError("Witness head failed independent verification")
         return receipt
 
