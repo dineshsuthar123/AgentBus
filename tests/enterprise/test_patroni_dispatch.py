@@ -398,11 +398,24 @@ def qualify_primary_transition(ha: Laboratory, account, business, former, eligib
             return response if response["verification_state"] == "VERIFIED_SUCCESS" else None
 
         wait_for(reconcile_original, "the original transition operation's independent receipt", seconds=25)
-        receipt = success(account.owner.get(allowed_path + "/receipt"))
+
+        transient_reads = {"receipt": 0, "workflow": 0}
+
+        def read_after_reconnect(path, kind):
+            def read():
+                response = account.owner.get(path)
+                if response.status_code == 503:
+                    transient_reads[kind] += 1
+                    return None
+                return success(response)
+
+            return wait_for(read, f"the existing API pool to serve the {kind} from the successor", seconds=25)
+
+        receipt = read_after_reconnect(allowed_path + "/receipt", "receipt")
         assert receipt["sha256"] == digest_json(receipt["receipt"])
         assert receipt["receipt"]["observation"]["operation_id"] == allowed.operation_id
         assert work_once(RuntimeStore(successor), account.tenant, "transition-successor-worker", 12)
-        resumed = success(account.owner.get(workflow_path))
+        resumed = read_after_reconnect(workflow_path, "workflow")
         assert resumed["status"] == "succeeded"
         assert {item["workflow_step"]: item["status"] for item in resumed["steps"]} == {
             "write": "succeeded", "review": "succeeded",
@@ -430,4 +443,5 @@ def qualify_primary_transition(ha: Laboratory, account, business, former, eligib
             "outcome_after_successor_observation": assessed["verification_state"],
         },
         "rejected_stale_effect": {"operation_id": stale.operation_id, "target_calls": 0},
+        "transient_api_reads_until_pool_reconnect": transient_reads,
     }
