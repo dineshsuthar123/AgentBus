@@ -22,6 +22,7 @@ from agentbus.enterprise.runtime.models import digest
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT = "syndra-enterprise-qual"
+FRESH_CONTEXT = "syndra-architecture-qual"
 NAMESPACE = "syndra-qualification"
 RELEASE = "qualification"
 DEPLOYMENT = RELEASE + "-syndra"
@@ -199,10 +200,52 @@ def restore(admin):
         psql(admin, f'DROP DATABASE "{name}";')
 
 
-def qualify(helm, revision):
+def initialize_postgres_fixture():
+    admin_password = token_urlsafe(32)
+    service_password = token_urlsafe(32)
+    admin_user = "syndra_preview_admin"
+    service_user = "syndra_enterprise_service"
+    image = "postgres:17.9-bookworm"
+    database = "syndra"
+    call(("docker", "image", "inspect", image), timeout=30)
+    call(("minikube", "-p", CONTEXT, "image", "load", image), timeout=140)
+
+    def create(kind, name, fields):
+        kube("create", "-f", "-", data=json.dumps({
+            "apiVersion": "v1", "kind": kind, "metadata": {"name": name}, **fields,
+        }).encode())
+
+    create("Namespace", NAMESPACE, {})
+    create("Pod", "postgres-fixture", {
+        "spec": {
+            "automountServiceAccountToken": False,
+            "restartPolicy": "Never",
+            "containers": [{
+                "name": "postgres", "image": image, "imagePullPolicy": "Never",
+                "env": [
+                    {"name": "POSTGRES_DB", "value": database},
+                    {"name": "POSTGRES_USER", "value": admin_user},
+                    {"name": "POSTGRES_PASSWORD", "value": admin_password},
+                    {"name": "POSTGRES_INITDB_ARGS", "value": "--auth-host=scram-sha-256"},
+                    {"name": "SYNDRA_DB_SERVICE_PASSWORD", "value": service_password},
+                ],
+            }],
+        },
+    })
+    host = postgres_fixture_ip()
+    admin = f"postgresql://{admin_user}:{admin_password}@{host}:5432/{database}"
+    service = f"postgresql://{service_user}:{service_password}@{host}:5432/{database}"
+    psql(urlsplit(admin), (ROOT / "deploy/compose/postgres-init.sql").read_text(encoding="utf-8"))
+    create("Secret", "syndra-migration-db", {"stringData": {"dsn": admin}})
+    create("Secret", "syndra-service-db", {"stringData": {"dsn": service}})
+
+
+def qualify(helm, revision, *, fresh_local=False):
     nodes = json.loads(call(("kubectl", "--context", CONTEXT, "get", "nodes", "-o", "json")))["items"]
     if len(nodes) != 1 or nodes[0]["metadata"]["name"] != CONTEXT:
         raise RuntimeError("This check is scoped to the named single-node Minikube fixture.")
+    if fresh_local:
+        initialize_postgres_fixture()
     host = postgres_fixture_ip()
     dsn_admin_obj, admin = get_dsn("syndra-migration-db")
     dsn_service_obj, service = get_dsn("syndra-service-db")
@@ -218,7 +261,7 @@ def qualify(helm, revision):
         assert json.loads(detected).get("org.opencontainers.image.revision") == revision
         call(("minikube", "-p", CONTEXT, "image", "load", image), timeout=140)
     chart = ROOT / "deploy" / "helm" / "syndra-enterprise"
-    call((helm, "upgrade", RELEASE, str(chart), "--kube-context", CONTEXT, "-n", NAMESPACE,
+    call((helm, "upgrade", "--install", RELEASE, str(chart), "--kube-context", CONTEXT, "-n", NAMESPACE,
           "--reset-values", "--wait", "--wait-for-jobs", "--timeout", "180s",
           "--set", f"api.image={api},api.replicas=2,studio.image={studio},network.databaseCIDR={host}/32",
           "--set", "oidc.issuer=https://identity.example.test,oidc.audience=syndra-api,oidc.jwksUrl=https://identity.example.test/jwks",
@@ -283,16 +326,21 @@ except psycopg.OperationalError:
 
 
 def main():
+    global CONTEXT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--helm", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--fresh-local", action="store_true", help="Initialize the dedicated architecture fixture.")
     args = parser.parse_args()
-    expected = ROOT / ".tmp" / "completion-kubeconfig.yaml"
+    if args.fresh_local:
+        CONTEXT = FRESH_CONTEXT
+    config_name = "architecture-kubeconfig.yaml" if args.fresh_local else "completion-kubeconfig.yaml"
+    expected = ROOT / ".tmp" / config_name
     if Path(os.environ.get("KUBECONFIG", "")).resolve() != expected.resolve():
         parser.error(f"Set KUBECONFIG to the local fixture file {expected}.")
     revision = call(("git", "rev-parse", "--verify", args.revision + "^{commit}")).decode().strip()
-    report = qualify(str(args.helm.resolve()), revision)
+    report = qualify(str(args.helm.resolve()), revision, fresh_local=args.fresh_local)
     output = json.dumps(report, indent=2, sort_keys=True) + "\n"
     args.output.write_text(output, encoding="utf-8")
     print(output, end="")
