@@ -2,7 +2,7 @@
 
 The business HTTP reference connector changes the status of an invoice in an operator-owned application. It uses a single conditional write and independently reads the target application's durable operation and revision records. The connector issues a versioned observation through the existing enterprise receipt API.
 
-The catalog also supports reviewed Git branch advances and exact Kubernetes Deployment scaling. [Verified Git ref advances](git-connector.md) ? [Verified Kubernetes Deployment scaling](kubernetes-connector.md)
+The catalog supports reviewed Git branch advances, exact Kubernetes Deployment scaling and a narrowly scoped GitHub text-commit profile. [Verified Git ref advances](git-connector.md) ? [Verified Kubernetes Deployment scaling](kubernetes-connector.md) ? [Verified GitHub text commits](github-connector.md)
 
 ## Capability contract
 

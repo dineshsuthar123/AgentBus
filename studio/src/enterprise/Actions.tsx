@@ -9,7 +9,9 @@ type ActionDetailRecord = Action & {
   effect?: { connector_id: string; connector_revision: string; operation_id: string; deadline_at: string } | null;
 };
 const reconcileRoles = ["owner", "admin", "operator", "security_admin", "service_agent"];
-const verifiedWriteOperations = new Set(["http.business.invoice.set_status", "git.ref.advance", "kubernetes.deployment.scale"]);
+const verifiedWriteOperations = new Set([
+  "http.business.invoice.set_status", "git.ref.advance", "kubernetes.deployment.scale", "github.branch.commit_text",
+]);
 
 type Mode = "actions" | "approvals" | "verification" | "gateway";
 const emptyStates: Record<Mode, string> = {

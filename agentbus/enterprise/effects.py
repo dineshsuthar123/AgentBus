@@ -26,7 +26,8 @@ from .telemetry import trace_context
 INVOICE_OPERATION = "http.business.invoice.set_status"
 GIT_REF_OPERATION = "git.ref.advance"
 KUBERNETES_SCALE_OPERATION = "kubernetes.deployment.scale"
-EFFECT_OPERATIONS = frozenset({INVOICE_OPERATION, GIT_REF_OPERATION, KUBERNETES_SCALE_OPERATION})
+GITHUB_COMMIT_OPERATION = "github.branch.commit_text"
+EFFECT_OPERATIONS = frozenset({INVOICE_OPERATION, GIT_REF_OPERATION, KUBERNETES_SCALE_OPERATION, GITHUB_COMMIT_OPERATION})
 EFFECT_CHANNEL = "verified_effect"
 _LEASE_SECONDS = 15
 _DEADLINE_SECONDS = 120
@@ -35,11 +36,12 @@ _IDENTIFIER = r"[a-z0-9][a-z0-9_-]{0,63}"
 _CREDENTIAL_ENV = r"^[A-Z][A-Z0-9_]{0,127}$"
 KUBE_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 KUBERNETES_SCALE_RESOURCE = re.compile(rf"deployment:(?P<connector>{_IDENTIFIER}):(?P<deployment>{KUBE_LABEL})")
+GITHUB_COMMIT_RESOURCE = re.compile(rf"github:(?P<connector>{_IDENTIFIER}):(?P<branch>{_IDENTIFIER})")
 GIT_REF_RESOURCE = re.compile(rf"git-ref:(?P<connector>{_IDENTIFIER}):(?P<branch>{_IDENTIFIER})")
 _RESOURCE = re.compile(rf"invoice:(?P<connector>{_IDENTIFIER}):(?P<invoice>{_IDENTIFIER})")
 _EFFECT_RESOURCES = {
     INVOICE_OPERATION: _RESOURCE, GIT_REF_OPERATION: GIT_REF_RESOURCE,
-    KUBERNETES_SCALE_OPERATION: KUBERNETES_SCALE_RESOURCE,
+    KUBERNETES_SCALE_OPERATION: KUBERNETES_SCALE_RESOURCE, GITHUB_COMMIT_OPERATION: GITHUB_COMMIT_RESOURCE,
 }
 
 
@@ -301,12 +303,14 @@ def load_effect_connectors(path: str | None, *, preview: bool) -> EffectCatalog:
         raise ValueError("Verified connector catalog requires up to 100 entries")
 
     from .git_effect import GitRefConnector
+    from .github_effect import GitHubCommitConnector
     from .kubernetes_effect import KubernetesScaleConnector
 
-    kinds = {"git_ref": GitRefConnector, "kubernetes_scale": KubernetesScaleConnector}
+    kinds = {"git_ref": GitRefConnector, "kubernetes_scale": KubernetesScaleConnector, "github_commit": GitHubCommitConnector}
     catalog: EffectCatalog = {}
     credentials: set[str] = set()
     kubernetes_targets: set[tuple[str, int, str, str]] = set()
+    github_targets: set[tuple[str, int, str]] = set()
     for row in rows:
         try:
             kind = row.get("kind") if isinstance(row, dict) else None
@@ -323,6 +327,11 @@ def load_effect_connectors(path: str | None, *, preview: bool) -> EffectCatalog:
             if kubernetes_targets & claimed:
                 raise ValueError("Duplicate Kubernetes Deployment target")
             kubernetes_targets.update(claimed)
+        if isinstance(connector, GitHubCommitConnector):
+            target = (connector.origin.rstrip("/"), connector.repository_id, connector.branch)
+            if target in github_targets:
+                raise ValueError("Duplicate GitHub branch target")
+            github_targets.add(target)
         catalog[key] = connector
         credentials.update(names)
     return catalog
