@@ -41,6 +41,18 @@ function Write-Status($message) {
 function Assert-Previous($condition, $message) {
     if (-not $condition) { throw $message }
 }
+function Wait-ForIngress {
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        try {
+            $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:17980/readyz' -TimeoutSec 3
+            if ($response.StatusCode -eq 200) { return }
+        } catch {
+            Start-Sleep -Milliseconds 500
+        }
+    } while ((Get-Date) -lt $deadline)
+    throw 'The benchmark gateway did not become ready on loopback'
+}
 function Read-WalPosition($database) {
     $value = docker @compose exec -T db psql -U syndra_preview_admin -d $database -X -qAt -c 'SELECT pg_current_wal_insert_lsn();'
     Assert-Previous ($LASTEXITCODE -eq 0 -and $value -match '^[\dA-F]+/[\dA-F]+$') 'Cannot read PostgreSQL WAL position'
@@ -82,6 +94,7 @@ try {
         $env:SYNDRA_ENTERPRISE_LOAD_DATABASE = $database
         docker @compose up -d --no-build --wait --scale "api=$ApiReplicas" --scale "worker=$WorkerReplicas" db migrate api studio worker telemetry *> "$case-up.log"
         Assert-Previous ($LASTEXITCODE -eq 0) "Cannot start services for $($trial.name)"
+        Wait-ForIngress
         docker @compose exec -T db psql -U syndra_preview_admin -d $database -X -v ON_ERROR_STOP=1 -c 'SELECT pg_stat_statements_reset();' *> "$case-stats-reset.log"
         Assert-Previous ($LASTEXITCODE -eq 0) 'Cannot reset statement diagnostics'
         $before = Read-WalPosition $database
