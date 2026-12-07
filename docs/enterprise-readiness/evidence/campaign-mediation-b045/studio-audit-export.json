@@ -1,0 +1,362 @@
+{
+  "version": 1,
+  "tenant_id": "mediation-lab",
+  "after": 0,
+  "requested_after": 0,
+  "retired_through": 0,
+  "retention_anchor": null,
+  "previous_digest": "",
+  "head_sequence": 25,
+  "head_digest": "969795caa4fdaaa8ed4d2f5cc34030016328b05b1ef731924eaa72666fb1e013",
+  "events": [
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 1,
+      "actor_id": "owner",
+      "kind": "organization.bootstrapped",
+      "target_id": "mediation-lab",
+      "details": {},
+      "created_at": "2026-12-07T18:32:04.617094+00:00",
+      "digest": "eeef2b3c3c365d9f3ee1dbc1c1ad1a1f227a9f36e01f013a2b7b5c7eaa535bc4",
+      "previous_digest": ""
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 2,
+      "actor_id": "owner",
+      "kind": "credential.preview_issued",
+      "target_id": "9e632d73f11046beba7b44f725f9afee",
+      "details": {},
+      "created_at": "2026-12-07T18:32:04.622428+00:00",
+      "digest": "b8a675fc6d62dd494cf192c3f7faecfa320b2492dedc7069d5a08f165089034d",
+      "previous_digest": "eeef2b3c3c365d9f3ee1dbc1c1ad1a1f227a9f36e01f013a2b7b5c7eaa535bc4"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 3,
+      "actor_id": "owner",
+      "kind": "agent.registered",
+      "target_id": "22f98627f1544e1e8f2f75ce79ccbf0a",
+      "details": {
+        "enabled": true,
+        "revision": 1
+      },
+      "created_at": "2026-12-07T18:32:05.821251+00:00",
+      "digest": "ac53471fa02751df9cc050d146e10a4b1a5e4fbdf6bb06c6e28f1ee61178848d",
+      "previous_digest": "b8a675fc6d62dd494cf192c3f7faecfa320b2492dedc7069d5a08f165089034d"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 4,
+      "actor_id": "owner",
+      "kind": "credential.issued",
+      "target_id": "1d86590612004830a84655f20f447623",
+      "details": {
+        "agent_id": "22f98627f1544e1e8f2f75ce79ccbf0a"
+      },
+      "created_at": "2026-12-07T18:32:06.142058+00:00",
+      "digest": "0f5b8b39c4c24a2589b36ce9496479c0a46bf41c0cdacec7d30a40e6dee4e290",
+      "previous_digest": "ac53471fa02751df9cc050d146e10a4b1a5e4fbdf6bb06c6e28f1ee61178848d"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 5,
+      "actor_id": "owner",
+      "kind": "identity.member_created",
+      "target_id": "invoice-reviewer",
+      "details": {
+        "role": "approver"
+      },
+      "created_at": "2026-12-07T18:32:06.158669+00:00",
+      "digest": "84eac59a413cf204993bed66385232831d85252755e161f5310bb8f95dc64924",
+      "previous_digest": "0f5b8b39c4c24a2589b36ce9496479c0a46bf41c0cdacec7d30a40e6dee4e290"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 6,
+      "actor_id": "owner",
+      "kind": "credential.preview_issued",
+      "target_id": "3544e4349d7d4ea885e3555e8dcc9082",
+      "details": {
+        "member_id": "invoice-reviewer"
+      },
+      "created_at": "2026-12-07T18:32:06.170362+00:00",
+      "digest": "958cb8eb457f13969155b4adeee50279cd68d2c625b52644243bd09b46c96d7d",
+      "previous_digest": "84eac59a413cf204993bed66385232831d85252755e161f5310bb8f95dc64924"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 7,
+      "actor_id": "owner",
+      "kind": "identity.member_created",
+      "target_id": "security-reviewer",
+      "details": {
+        "role": "security_admin"
+      },
+      "created_at": "2026-12-07T18:32:06.182651+00:00",
+      "digest": "b09982a76dcd5ebec2fc9f0a5363c08122c8ea66523882a8cb5bd1840f7e76cc",
+      "previous_digest": "958cb8eb457f13969155b4adeee50279cd68d2c625b52644243bd09b46c96d7d"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 8,
+      "actor_id": "owner",
+      "kind": "credential.preview_issued",
+      "target_id": "85f8d8cf80f54c6facaa31f83765d286",
+      "details": {
+        "member_id": "security-reviewer"
+      },
+      "created_at": "2026-12-07T18:32:06.197563+00:00",
+      "digest": "599c29f0a7e43a1f4feb1157fb3f49535714f89844e16b1e537279b4c1d374e4",
+      "previous_digest": "b09982a76dcd5ebec2fc9f0a5363c08122c8ea66523882a8cb5bd1840f7e76cc"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 9,
+      "actor_id": "owner",
+      "kind": "policy.published",
+      "target_id": "1",
+      "details": {
+        "rules_digest": "5e8b83f6743d1aa8d69b6b50388687a6624eee96bc9a42a885f49966b28fc8a7",
+        "previous_version": 0,
+        "restored_version": null
+      },
+      "created_at": "2026-12-07T18:32:06.211530+00:00",
+      "digest": "36b90203323c57950be383733c5ea35ab4391cb370780513489622fc3e02e721",
+      "previous_digest": "599c29f0a7e43a1f4feb1157fb3f49535714f89844e16b1e537279b4c1d374e4"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 10,
+      "actor_id": "owner",
+      "kind": "runtime.definition.published",
+      "target_id": "reviewed-invoice",
+      "details": {
+        "revision": 1,
+        "fingerprint": "d994117b9f92628c17dd7620bb8421f038b70634e8e6a630183ac52833bdfdc9"
+      },
+      "created_at": "2026-12-07T18:32:06.273615+00:00",
+      "digest": "c6b0514bb0ac7df67857fb5e3fe13afee410133464353fe5dabc313d20d9694c",
+      "previous_digest": "36b90203323c57950be383733c5ea35ab4391cb370780513489622fc3e02e721"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 11,
+      "actor_id": "agent.22f98627f1544e1e8f2f75ce79ccbf0a",
+      "kind": "action.submitted",
+      "target_id": "755013e7bf8e4819854c3c307d5a88d7",
+      "details": {
+        "agent_id": "22f98627f1544e1e8f2f75ce79ccbf0a",
+        "decision": "REQUIRE_APPROVAL",
+        "fingerprint": "3073607f31b8e5564d3a99bb7dd8655ab33959167c90a648d3e42fff754c2709",
+        "policy_version": 1
+      },
+      "created_at": "2026-12-07T18:32:09.595163+00:00",
+      "digest": "1e0eca9882c95a7b2d83514f8e03332ef0a23bea9266859cb370dfe1cd889221",
+      "previous_digest": "c6b0514bb0ac7df67857fb5e3fe13afee410133464353fe5dabc313d20d9694c"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 12,
+      "actor_id": "agent.22f98627f1544e1e8f2f75ce79ccbf0a",
+      "kind": "action.submitted",
+      "target_id": "99831c54a5be418187bf190b28793243",
+      "details": {
+        "agent_id": "22f98627f1544e1e8f2f75ce79ccbf0a",
+        "decision": "REQUIRE_APPROVAL",
+        "fingerprint": "a1a0402bf215abc21963bb6194cb4cb97e5e57fb21dd4de078c9d323d737c349",
+        "policy_version": 1
+      },
+      "created_at": "2026-12-07T18:32:09.625822+00:00",
+      "digest": "b8cf9f76139775ab95f220a4a63d17ded5e679b61b3049fae601854899343228",
+      "previous_digest": "1e0eca9882c95a7b2d83514f8e03332ef0a23bea9266859cb370dfe1cd889221"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 13,
+      "actor_id": "invoice-reviewer",
+      "kind": "action.approval",
+      "target_id": "755013e7bf8e4819854c3c307d5a88d7",
+      "details": {
+        "stage": 0,
+        "decision": "approve",
+        "fingerprint": "3073607f31b8e5564d3a99bb7dd8655ab33959167c90a648d3e42fff754c2709"
+      },
+      "created_at": "2026-12-07T18:32:12.513272+00:00",
+      "digest": "053589305b33d16a8c991b054614f3edbfee3ef4d4eb4e7006c208c23a36a1e2",
+      "previous_digest": "b8cf9f76139775ab95f220a4a63d17ded5e679b61b3049fae601854899343228"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 14,
+      "actor_id": "invoice-reviewer",
+      "kind": "action.approval",
+      "target_id": "99831c54a5be418187bf190b28793243",
+      "details": {
+        "stage": 0,
+        "decision": "approve",
+        "fingerprint": "a1a0402bf215abc21963bb6194cb4cb97e5e57fb21dd4de078c9d323d737c349"
+      },
+      "created_at": "2026-12-07T18:32:12.686629+00:00",
+      "digest": "87ae5987ac69125f65e6bb9bc8aa7c4d802c64cdee707cda41d27fc15e269576",
+      "previous_digest": "053589305b33d16a8c991b054614f3edbfee3ef4d4eb4e7006c208c23a36a1e2"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 15,
+      "actor_id": "security-reviewer",
+      "kind": "action.approval",
+      "target_id": "755013e7bf8e4819854c3c307d5a88d7",
+      "details": {
+        "stage": 1,
+        "decision": "approve",
+        "fingerprint": "3073607f31b8e5564d3a99bb7dd8655ab33959167c90a648d3e42fff754c2709"
+      },
+      "created_at": "2026-12-07T18:32:12.917142+00:00",
+      "digest": "416dc902bb75ed2a2148ddf2045a5257192730c04a31149190dcf51897e9ffc8",
+      "previous_digest": "87ae5987ac69125f65e6bb9bc8aa7c4d802c64cdee707cda41d27fc15e269576"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 16,
+      "actor_id": "security-reviewer",
+      "kind": "action.approval",
+      "target_id": "99831c54a5be418187bf190b28793243",
+      "details": {
+        "stage": 1,
+        "decision": "approve",
+        "fingerprint": "a1a0402bf215abc21963bb6194cb4cb97e5e57fb21dd4de078c9d323d737c349"
+      },
+      "created_at": "2026-12-07T18:32:13.084417+00:00",
+      "digest": "c3a07feaa4662ef96ccc13df183ad15edee612eae96861de5b545f34c471c4ad",
+      "previous_digest": "416dc902bb75ed2a2148ddf2045a5257192730c04a31149190dcf51897e9ffc8"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 17,
+      "actor_id": "agent.22f98627f1544e1e8f2f75ce79ccbf0a",
+      "kind": "runtime.workflow.queued",
+      "target_id": "249a1cbefa1a46f587c3cd262fa8ad0c",
+      "details": {
+        "steps": 1,
+        "revision": 1,
+        "definition_id": "reviewed-invoice",
+        "attempt_budget": 1,
+        "deadline_seconds": 3600
+      },
+      "created_at": "2026-12-07T18:32:15.202004+00:00",
+      "digest": "be1db01de5279bbd2276eadb14590136f9a0d2d36829c80717d92f54ae321c3f",
+      "previous_digest": "c3a07feaa4662ef96ccc13df183ad15edee612eae96861de5b545f34c471c4ad"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 18,
+      "actor_id": "worker-b040181cd97a4941b3120508738f1dda",
+      "kind": "runtime.job.claimed",
+      "target_id": "9e58d26ed515422e885f527d36f558ce",
+      "details": {
+        "fence": 1,
+        "attempt": 1
+      },
+      "created_at": "2026-12-07T18:32:18.752519+00:00",
+      "digest": "f19ec8902e4aa4f6559e1cbc2cee9d8a0efb8556a0003b060dca9bab60a6350b",
+      "previous_digest": "be1db01de5279bbd2276eadb14590136f9a0d2d36829c80717d92f54ae321c3f"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 19,
+      "actor_id": "worker-b040181cd97a4941b3120508738f1dda",
+      "kind": "runtime.job.effect_started",
+      "target_id": "9e58d26ed515422e885f527d36f558ce",
+      "details": {
+        "fence": 1,
+        "attempt": 1
+      },
+      "created_at": "2026-12-07T18:32:18.765305+00:00",
+      "digest": "48a54fb29552c08dba8cf8a87ec446d29beeaddd9bdf607db23e36d616f39d98",
+      "previous_digest": "f19ec8902e4aa4f6559e1cbc2cee9d8a0efb8556a0003b060dca9bab60a6350b"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 20,
+      "actor_id": "agent.22f98627f1544e1e8f2f75ce79ccbf0a",
+      "kind": "action.dispatch_permitted",
+      "target_id": "755013e7bf8e4819854c3c307d5a88d7",
+      "details": {
+        "channel": "verified_effect",
+        "authority_epoch": 0
+      },
+      "created_at": "2026-12-07T18:32:18.781193+00:00",
+      "digest": "4c149b7ea8ffcde79e6151008808d5355e1918e232db51dd56c1b0df11e1e8e0",
+      "previous_digest": "48a54fb29552c08dba8cf8a87ec446d29beeaddd9bdf607db23e36d616f39d98"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 21,
+      "actor_id": "verified-effect-observer",
+      "kind": "action.completed",
+      "target_id": "755013e7bf8e4819854c3c307d5a88d7",
+      "details": {
+        "outcome": "VERIFIED_SUCCESS",
+        "report_digest": "99e64096face3e64412654c4d73499988fbd7b6f656255a609a4bab28dd29af6"
+      },
+      "created_at": "2026-12-07T18:32:34.216929+00:00",
+      "digest": "1bd1ca3f968d487b4a206b7dce73bb33a6ece151639e24fc6d82861d1ee245be",
+      "previous_digest": "4c149b7ea8ffcde79e6151008808d5355e1918e232db51dd56c1b0df11e1e8e0"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 22,
+      "actor_id": "worker-b040181cd97a4941b3120508738f1dda",
+      "kind": "runtime.job.succeeded",
+      "target_id": "9e58d26ed515422e885f527d36f558ce",
+      "details": {
+        "fence": 1,
+        "attempt": 1,
+        "error_code": null
+      },
+      "created_at": "2026-12-07T18:32:48.985938+00:00",
+      "digest": "f4ded9e960fbee74b82bdf563498bc3e291258b7c203cd5e46108d6aaff2ba5d",
+      "previous_digest": "1bd1ca3f968d487b4a206b7dce73bb33a6ece151639e24fc6d82861d1ee245be"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 23,
+      "actor_id": "worker-b040181cd97a4941b3120508738f1dda",
+      "kind": "runtime.workflow.succeeded",
+      "target_id": "249a1cbefa1a46f587c3cd262fa8ad0c",
+      "details": {},
+      "created_at": "2026-12-07T18:32:48.990266+00:00",
+      "digest": "2bddac6ee7b7baa3a5747f61fd2003191a2c60ddb3a6d43aa7038b20536647fa",
+      "previous_digest": "f4ded9e960fbee74b82bdf563498bc3e291258b7c203cd5e46108d6aaff2ba5d"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 24,
+      "actor_id": "security-reviewer",
+      "kind": "security.lockdown.updated",
+      "target_id": "mediation-lab",
+      "details": {
+        "enabled": true,
+        "reason_digest": "980e03078633531568e7775f458f3cfbaa0014730b9149b53214697799d68e39"
+      },
+      "created_at": "2026-12-07T18:32:51.403835+00:00",
+      "digest": "df5ece9e01bb8483a5619d4c46e5a6b98b592bdbe8a182da6ad3a1e4378cf944",
+      "previous_digest": "2bddac6ee7b7baa3a5747f61fd2003191a2c60ddb3a6d43aa7038b20536647fa"
+    },
+    {
+      "tenant_id": "mediation-lab",
+      "sequence": 25,
+      "actor_id": "owner",
+      "kind": "credential.revoked",
+      "target_id": "1d86590612004830a84655f20f447623",
+      "details": {
+        "agent_id": "22f98627f1544e1e8f2f75ce79ccbf0a"
+      },
+      "created_at": "2026-12-07T18:32:53.680127+00:00",
+      "digest": "969795caa4fdaaa8ed4d2f5cc34030016328b05b1ef731924eaa72666fb1e013",
+      "previous_digest": "df5ece9e01bb8483a5619d4c46e5a6b98b592bdbe8a182da6ad3a1e4378cf944"
+    }
+  ],
+  "integrity_valid": true
+}

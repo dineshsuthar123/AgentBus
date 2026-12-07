@@ -1,0 +1,19 @@
+{
+  "api_replicas_after_rollout": 2,
+  "database_migrations": 32,
+  "kubernetes": "v1.37.0",
+  "old_database_secret_rejected": true,
+  "restore": {
+    "matching_audit_heads": 1,
+    "sha256": "df827b5d50936149f35fc2496f6808f77b2638ebbbdd26a042e55887c837f813"
+  },
+  "runtime_classes": 0,
+  "second_worker_pool": "check",
+  "service_role": "restricted",
+  "service_tokens_automounted": false,
+  "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+  "unlabelled_api_egress": "blocked",
+  "unlabelled_api_ingress": "blocked",
+  "verified_workload_survived_restarts": true,
+  "worker_replicas_after_recovery": 2
+}

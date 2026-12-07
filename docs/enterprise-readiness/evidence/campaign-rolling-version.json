@@ -1,0 +1,50 @@
+{
+    "append_only_migrations_applied":  [
+                                           "036_recovery_incarnation.sql"
+                                       ],
+    "candidate_application_commit":  "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+    "old_migrations_applied":  [
+                                   "001_control.sql",
+                                   "002_runtime.sql",
+                                   "003_operations.sql",
+                                   "004_browser_identity.sql",
+                                   "005_scim_directory.sql",
+                                   "006_audit_retention.sql",
+                                   "007_action_recovery.sql",
+                                   "008_dispatch_budgets.sql",
+                                   "009_project_access.sql",
+                                   "010_dispatch_entitlements.sql",
+                                   "011_runtime_trace.sql",
+                                   "012_workflows.sql",
+                                   "013_gateway_request_windows.sql",
+                                   "014_siem_delivery.sql",
+                                   "015_workload_credential_lifecycle.sql",
+                                   "016_commercial_invoices.sql",
+                                   "017_a2a_tasks.sql",
+                                   "018_alert_escalations.sql",
+                                   "019_workflow_authority.sql",
+                                   "020_multiple_resource_scopes.sql",
+                                   "021_a2a_stream_index.sql",
+                                   "023_workflow_counter_actions.sql",
+                                   "024_schema_readiness.sql",
+                                   "025_observability_summary.sql",
+                                   "026_verified_effects.sql",
+                                   "027_model_broker.sql",
+                                   "029_stripe_sandbox.sql",
+                                   "031_workflow_wakeup.sql",
+                                   "032_dispatch_authority.sql",
+                                   "033_audit_merkle.sql",
+                                   "035_workflow_model_requests.sql"
+                               ],
+    "prior_application_commit":  "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+    "restricted_new_read":  {
+                                "restricted_read":  true,
+                                "tenant_isolation":  true
+                            },
+    "restricted_old_read":  {
+                                "restricted_read":  true,
+                                "tenant_isolation":  true
+                            },
+    "scope":  "Owned database with recovery gate unenrolled. Old binaries require independent fencing before an active recovery cutover.",
+    "separate_import_origins":  true
+}
