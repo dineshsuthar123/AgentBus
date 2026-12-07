@@ -45,7 +45,13 @@ class Fixture(BaseHTTPRequestHandler):
             return
         if DELAY_MS:
             time.sleep(DELAY_MS / 1000)
-        first = b": ready\n\n" if STREAM_MS else b""
+        token = params.get("_meta", {}).get("progressToken")
+        if STREAM_MS and token is not None:
+            progress = {"jsonrpc": "2.0", "method": "notifications/progress",
+                        "params": {"progressToken": token, "progress": 1, "total": 2}}
+            first = b"data: " + json.dumps(progress).encode() + b"\n\n"
+        else:
+            first = b": ready\n\n" if STREAM_MS else b""
         payload = (b"data: " + body + b"\n\n") if STREAM_MS else body
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream" if STREAM_MS else "application/json")

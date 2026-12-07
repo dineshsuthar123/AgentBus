@@ -89,10 +89,20 @@ async def monitor_event_loop():
         return
 
     async def sample():
+        observations = []
         while True:
             expected = monotonic() + 0.1
             await anyio.sleep(0.1)
-            _event_loop_delay.record(max(0, monotonic() - expected))
+            delay = max(0, monotonic() - expected)
+            _event_loop_delay.record(delay)
+            if _request_timings:
+                observations.append(round(delay * 1000, 3))
+                if len(observations) >= 100:
+                    _load_log.info("syndra-load-loop %s", json.dumps({
+                        "samples": len(observations), "max_ms": max(observations),
+                        "p95_ms": sorted(observations)[94],
+                    }, separators=(",", ":")))
+                    observations.clear()
 
     async with anyio.create_task_group() as group:
         group.start_soon(sample)

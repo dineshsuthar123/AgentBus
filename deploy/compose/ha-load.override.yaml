@@ -29,7 +29,18 @@ services:
   load-east:
     environment:
       SYNDRA_MCP_FIXTURE_STREAM_MS: ${SYNDRA_LOAD_HA_EAST_STREAM_MS:-0}
+    networks:
+      load-peer:
+        ipv4_address: 172.30.237.11
+  load-west:
+    networks:
+      load-peer:
+        ipv4_address: 172.30.237.12
 networks:
+  load-peer:
+    ipam:
+      config: !override
+        - subnet: 172.30.237.0/24
   qualification-ha:
     external: true
     name: ${SYNDRA_LOAD_HA_NETWORK:?Set the owned Patroni application network}

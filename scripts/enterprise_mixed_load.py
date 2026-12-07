@@ -28,6 +28,7 @@ PROJECT = os.getenv("SYNDRA_ENTERPRISE_LOAD_PROJECT", "syndra-enterprise-load")
 if not re.fullmatch(r"syndra-enterprise-load(?:-[0-9a-f]{8})?", PROJECT):
     raise ValueError("Unexpected disposable load project")
 METRICS_DSN = os.getenv("SYNDRA_ENTERPRISE_LOAD_METRICS_DSN")
+SLOW_STREAM = os.getenv("SYNDRA_ENTERPRISE_LOAD_SLOW_STREAM") == "1"
 TENANTS = ("benchmark-alpha", "benchmark-beta")
 CONNECTORS = ("load-east", "load-west")
 DATABASE = os.getenv("SYNDRA_ENTERPRISE_LOAD_DATABASE", "syndra")
@@ -175,7 +176,9 @@ class Attempt:
     write_unresolved: bool = False
 
     def accept(self, response: httpx.Response) -> dict:
-        payload = evidence(response)
+        return self.accept_payload(evidence(response))
+
+    def accept_payload(self, payload: dict) -> dict:
         if not isinstance(payload, dict):
             raise Classification("invalid_response")
         if payload.get("error") is not None:
@@ -189,14 +192,29 @@ async def journey(http: httpx.AsyncClient, tenant: Tenant, kind: str, index: int
     owner = auth(tenant.owner)
     agent = auth(tenant.agent_token)
     if kind.startswith("mcp:"):
-        result = attempt.accept(await http.post("/v1/mcp/" + kind.removeprefix("mcp:"), headers={
+        stream = SLOW_STREAM and kind == "mcp:load-east"
+        meta = {META_VERSION: VERSION, META_CAPABILITIES: {}}
+        if stream:
+            meta["progressToken"] = key
+        response = await http.post("/v1/mcp/" + kind.removeprefix("mcp:"), headers={
             **agent, "Accept": "application/json, text/event-stream", "Mcp-Protocol-Version": VERSION,
             "Mcp-Method": "tools/call", "Mcp-Name": "read_status",
         }, json={
             "jsonrpc": "2.0", "method": "tools/call", "id": index,
             "params": {"name": "read_status", "arguments": {},
-                       "_meta": {META_VERSION: VERSION, META_CAPABILITIES: {}}},
-        }))
+                       "_meta": meta},
+        })
+        if stream and response.is_success and response.headers.get("content-type", "").startswith("text/event-stream"):
+            stream_events = [json.loads(line.removeprefix("data: ")) for line in response.text.splitlines()
+                             if line.startswith("data: ")]
+            progress = [event for event in stream_events if event.get("method") == "notifications/progress"]
+            if not progress or progress[0].get("params", {}).get("progressToken") != key:
+                raise Classification("expected_stream_progress_missing")
+            result = attempt.accept_payload(stream_events[-1])
+        else:
+            result = attempt.accept(response)
+        if stream and not response.headers.get("content-type", "").startswith("text/event-stream"):
+            raise Classification("expected_stream_missing")
         if result.get("result", {}).get("structuredContent") != {"status": "ready"}:
             raise Classification("unexpected_mcp_result")
     elif kind == "security_read":
@@ -297,6 +315,7 @@ def connection_resources() -> dict:
         data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", DATABASE,
                                   "-A", "-t", "-c", query))
     names = compose("ps", "--status", "running", "--format", "{{.Name}}").splitlines()
+    names.extend(os.getenv("SYNDRA_ENTERPRISE_LOAD_HA_STATS", "").split())
     stats = command("docker", "stats", "--no-stream", "--format", "{{json .}}", *names) if names else ""
     data["containers"] = [
         {key: item[key] for key in ("Name", "CPUPerc", "MemUsage", "BlockIO", "NetIO", "PIDs")}
@@ -480,7 +499,7 @@ async def run(
             request.headers["X-Syndra-Bench-Id"] = uuid4().hex
 
     async def response_started(response: httpx.Response):
-        if time.monotonic() >= start:
+        if start <= response.request.extensions["fixture_start"] < end:
             elapsed_ms = round((time.monotonic() - response.request.extensions["fixture_start"]) * 1000)
             lane = "control" if response.request.headers["X-Syndra-Bench-Id"] in {
                 item["request_id"] for item in control_timings.values()
@@ -556,7 +575,7 @@ async def run(
                 accounting[tenant.id, kind].update(("offered", "scheduled"))
             await exercise(http, tenant, index, kind, tick, measured)
             operation += 1
-            await asyncio.sleep(think_seconds)
+            await asyncio.sleep(max(0, min(think_seconds, end - time.monotonic())))
 
     async def offer(http: httpx.AsyncClient, rate: int):
         in_flight: set[asyncio.Task] = set()
@@ -610,10 +629,11 @@ async def run(
             else:
                 await offer(http, arrival_rate)
         finally:
+            completed_at = time.monotonic()
             deadline.set()
             await asyncio.gather(*tasks)
-    elapsed = time.monotonic() - start
-    samples.append({"elapsed_seconds": round(elapsed, 3), **await asyncio.to_thread(connection_resources)})
+    elapsed = completed_at - start
+    samples.append({"elapsed_seconds": round(time.monotonic() - start, 3), **await asyncio.to_thread(connection_resources)})
     counters = sum(outcomes.values(), Counter())
     pipeline = sum(accounting.values(), Counter())
     if pipeline["offered"] != sum(counters.values()):

@@ -15,7 +15,7 @@ import time
 from uuid import uuid4
 
 from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.conninfo import make_conninfo
 
 from agentbus.enterprise.db import migrate
 from scripts.enterprise_mixed_load import latency_summary
@@ -29,7 +29,7 @@ OVERRIDES = tuple(COMPOSE / name for name in (
 INGRESS = r'''
     map $http_x_syndra_bench_id $load_log {
         default 0;
-        ~^[0-9a-f]{32}$ 1;
+        "~^[0-9a-f]{32}$" 1;
     }
     log_format isolated_load escape=json '{"id":"$http_x_syndra_bench_id","status":$status,'
         '"lane":"$syndra_control_request","total_seconds":"$request_time",'
@@ -45,6 +45,8 @@ def write_json(path: Path, payload) -> None:
 def prepare_inputs(output: Path) -> tuple[Path, Path]:
     source = json.loads((COMPOSE / "mixed-load-connectors.json").read_text(encoding="utf-8"))
     source.extend([{**row, "tenant": "benchmark-gamma"} for row in source if row["tenant"] == "benchmark-beta"])
+    for row in source:
+        row["endpoint"] = row["endpoint"].replace("172.30.236.", "172.30.237.")
     connector_file = output / "connectors.json"
     write_json(connector_file, source)
     nginx = (COMPOSE / "nginx.conf").read_text(encoding="utf-8")
@@ -60,6 +62,7 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
     groups: dict = defaultdict(Counter)
     by_id = {phase["request_id"]: phase for phase in controls.values()}
     malformed = 0
+    loop_samples = []
     for line in ingress.splitlines():
         if not line.startswith('{"id":'):
             continue
@@ -73,6 +76,9 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
             if times:
                 groups[lane, outcome, key][min(60_000, round(sum(map(float, times)) * 1000))] += 1
     for line in api.splitlines():
+        if "syndra-load-loop {" in line:
+            loop_samples.append(json.loads(line.partition("syndra-load-loop ")[2]))
+            continue
         if "syndra-load {" not in line:
             continue
         try:
@@ -86,12 +92,16 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
         for key in ("admission_ms", "headers_ms", "occupied_ms"):
             if key in item:
                 groups[item["lane"], outcome, key][min(60_000, round(item[key]))] += 1
+        for boundary in ("occupancy_on_admission", "occupancy_on_release"):
+            for resource, count in item.get(boundary, {}).items():
+                groups[item["lane"], outcome, f"{boundary}.{resource}"][count] += 1
         for phase, values in item["phases"].items():
             groups[item["lane"], outcome, phase][min(60_000, round(values["ms"]))] += 1
     return {
         "window": "Proxy and API observations cover warmup, measurement and drain. Driver header histograms cover post-warmup responses.",
         "sampling": "Proxy includes every request with a synthetic ID. API includes control routes and approximately 1/16 of execution traffic.",
         "malformed_application_lines": malformed,
+        "event_loop_windows": loop_samples,
         "segments": [
             {"lane": lane, "outcome": outcome, "phase": phase, "count": sum(hist.values()),
              "percentiles_ms": latency_summary(hist)}
@@ -149,6 +159,7 @@ def run(args) -> None:
             "SYNDRA_ARCHITECTURE_SERVICE": images["api"], "SYNDRA_ARCHITECTURE_STUDIO": images["studio"],
             "SYNDRA_ARCHITECTURE_PEER": images["peer"], "SYNDRA_LOAD_HA_NETWORK": f"{lab.project}_application",
             "SYNDRA_LOAD_HA_CONNECTORS": connector.as_posix(), "SYNDRA_LOAD_HA_NGINX": nginx.as_posix(),
+            "SYNDRA_ENTERPRISE_LOAD_HA_STATS": " ".join(lab.command("ps", "--format", "{{.Name}}").splitlines()),
         }
         compose = ("docker", "compose", "-p", project, "--env-file", str(credential_file),
                    "-f", str(COMPOSE / "compose.yaml"), "-f", str(COMPOSE / "mixed-load.override.yaml"),
@@ -173,6 +184,7 @@ def run(args) -> None:
             "recovery_gate": "unenrolled disposable database",
             "identity": "Synthetic per-tenant credentials. Controlled read-only MCP peers and owned counter writes.",
             "ingress": "Loopback Nginx with bounded timing logs",
+            "owned_connector_subnet": "172.30.237.0/24",
             "worker_placement": "Two independent worker processes on the same Docker host",
             "evidence": "Local operator-controlled files",
             "resources": {"api_and_worker_each_cpu": 1, "api_and_worker_each_mib": 512,
@@ -205,6 +217,7 @@ def run(args) -> None:
                     SYNDRA_ENTERPRISE_ADMISSION=trial["mode"],
                     SYNDRA_ARCHITECTURE_EAST_DELAY_MS=str(trial["delay_ms"]),
                     SYNDRA_LOAD_HA_EAST_STREAM_MS=str(trial["stream_ms"]),
+                    SYNDRA_ENTERPRISE_LOAD_SLOW_STREAM="1" if trial["stream_ms"] else "0",
                 )
                 shell(*compose, "up", "-d", "--no-build", "--wait", "--scale", "api=2", "--scale", "worker=2",
                       "migrate", "api", "studio", "worker", "telemetry", timeout=150)
