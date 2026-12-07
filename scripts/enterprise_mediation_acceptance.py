@@ -214,10 +214,11 @@ def qualify(service_image: str, studio_image: str, port: int, output: Path,
             ]
             ready = json.loads(owned("run", "--rm", "--no-deps", "-T", "migrate", "agentbus.enterprise", "bootstrap",
                                      "--tenant", TENANT, "--name", "Mediation lab", "--principal", "owner", "--ttl-seconds", "600"))
-            bind = owned("port", "db", "5432").split(":")
-            require(len(bind) == 2 and bind[0] == "127.0.0.1" and bind[1].isdigit(),
-                    "The archive worker requires the owned database's numeric loopback port")
-            dsn = make_conninfo(host=bind[0], port=int(bind[1]), dbname="syndra",
+            bindings = db["NetworkSettings"]["Ports"].get("5432/tcp") or []
+            require(len(bindings) == 1 and bindings[0]["HostIp"] == "127.0.0.1"
+                    and bindings[0]["HostPort"].isdigit() and int(bindings[0]["HostPort"]) > 0,
+                    "The archive worker requires the owned database's published numeric loopback port")
+            dsn = make_conninfo(host="127.0.0.1", port=int(bindings[0]["HostPort"]), dbname="syndra",
                                 user="syndra_enterprise_service", password=environment["SYNDRA_DB_SERVICE_PASSWORD"])
             witness = Witness(custody_state, dsn, tenant=TENANT, witness_id="invoice-fixture",
                               environment=custody_environment)

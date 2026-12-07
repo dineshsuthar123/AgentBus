@@ -25,6 +25,10 @@ x-effect-worker: &effect-worker
 services:
   db:
     ports: ["127.0.0.1::5432"]
+    networks:
+      data: {}
+      custody:
+        gw_priority: 1
   migrate:
     image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
   api:
@@ -78,3 +82,6 @@ services:
     tmpfs: ["/tmp:size=8m,mode=1777,nosuid,nodev,noexec"]
     depends_on:
       studio: {condition: service_started}
+
+networks:
+  custody: {}
