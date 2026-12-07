@@ -1,0 +1,140 @@
+{
+  "agent_target_network_probes": 4,
+  "artifact": {
+    "filename": "signed-invoice-evidence.zip",
+    "final_checkpoint_sha256": "77ca21d2935bdc6df3209f12a123109d1f39043fdfa1d0c6078101e2d43b9af2",
+    "inventory_sha256": "e3761b35f3f87437ff5426a2463c8d47ef8cae79bce76bc47fa70ecacbb6d39d",
+    "sha256": "aab4c0f9bd897993e1defc35b3a5ba09b277e4be10c661d4c7f3f222cfa3779e",
+    "size_bytes": 14851
+  },
+  "assurance_scope": "One owned workstation. Synthetic Studio identities, persistent target history, pinned local TLS witness and file archive readback. Live provider custody and independently administered operator infrastructure remain unqualified.",
+  "boundary_refusals": {
+    "alternate_completion_status": 403,
+    "alternate_dispatch_status": 403,
+    "approved_dispatch_during_lockdown_status": 423,
+    "changed_arguments_status": 409,
+    "reserved_action_direct_execute_status": 409,
+    "revoked_agent_status": 401
+  },
+  "deployment_profile": {
+    "admission_mode": "off",
+    "api_replicas": 1,
+    "connector": {
+      "name": "owned-billing",
+      "observer_credential_env": "SYNDRA_MEDIATION_OBSERVER",
+      "origin": "http://127.0.0.1:19865",
+      "revision": "1",
+      "tenant": "mediation-lab",
+      "writer_credential_env": "SYNDRA_MEDIATION_WRITER"
+    },
+    "custody": "local TLS witness and content-addressed file archive",
+    "database_durability": "local",
+    "identity": "short-lived preview credentials",
+    "ingress": "numeric-loopback Studio proxy",
+    "recovery_binding": "unenrolled",
+    "worker_placement": "writer and replacement observer in API network namespace"
+  },
+  "direct_agent_connector_credentials_absent": true,
+  "distinct_studio_reviewers": [
+    "invoice-reviewer",
+    "security-reviewer"
+  ],
+  "earlier_attempt": {
+    "application_revision": "e31c5a12319274a5809816f7a6965666c63111e1",
+    "cleanup_completed": true,
+    "correction": "Attach the database to a project-only ingress network and verify the published loopback binding from Docker metadata.",
+    "error": "The archive worker requires the owned database's numeric loopback port",
+    "harness_revision": "e31c5a12319274a5809816f7a6965666c63111e1",
+    "phase": "database port validation before witness enrollment or an invoice write",
+    "status": "failed_fixture_startup"
+  },
+  "elapsed_seconds": 86.844,
+  "harness_commit": "1af72f1c721d74124fbd687fa624b0bafd88e671",
+  "images": {
+    "postgres": {
+      "id": "sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641",
+      "reference": "postgres:17.9-bookworm"
+    },
+    "service": {
+      "id": "sha256:4cf10ade67f1f8281ed465416f802eb561e03949329cbf288078e791ade44942",
+      "revision": "e31c5a12319274a5809816f7a6965666c63111e1"
+    },
+    "studio": {
+      "id": "sha256:c407f3971752fded42c972ff283a21d7437c4d0ca3bcfc5a81f933eeb3f0d091",
+      "revision": "e31c5a12319274a5809816f7a6965666c63111e1"
+    }
+  },
+  "independently_verified": {
+    "action_id": "ce26f41b222c4588ae525185e56573df",
+    "archive_readback_checked": true,
+    "audit_events": 25,
+    "audit_head": "9b229f73d77a5a3518676b9550a79947adaf90ef769311363e3a1eefbd6ce578",
+    "content_and_target_consistency": true,
+    "custody": {
+      "archive": "configured-readback",
+      "immutable_retention_qualified": false,
+      "scope": "fixture-local-file"
+    },
+    "final_unresolved_actions": [],
+    "initial_open_dispatches": [
+      {
+        "action_id": "ce26f41b222c4588ae525185e56573df",
+        "outcome": "OPEN_DISPATCH",
+        "sequence": 20
+      }
+    ],
+    "inventory_sha256": "e3761b35f3f87437ff5426a2463c8d47ef8cae79bce76bc47fa70ecacbb6d39d",
+    "logical_observation_reads": 2,
+    "negative_custody_checks": {
+      "altered_inventory_range_rejected": true,
+      "archive_unavailable_rejected": true,
+      "missing_inventory_range_rejected": true,
+      "witness_unavailable_rejected": true,
+      "wrong_trust_anchor_rejected": true
+    },
+    "operation_id": "085a59a32e1b491a811b48cb0d37a119",
+    "receipt_sha256": "f59a7d74efd42fa24160ef600c69a81684df30d7c695175ebf32020f75d8e31f",
+    "segments_verified": 2,
+    "signature_checked": true,
+    "signed_dispatch_head": {
+      "last_digest": "72ae97dd48529a6695f19d5bd59140a8776ddd045876dc2be04b3f6a014974c1",
+      "root": "cd443f0928f48bf7bdc5eb453b24f635fc05fa9475bfcafe91390f9347311b68",
+      "signature": "4Qiy4s7dtfwy1YVhwG7xYZScF6rfAhQNjAYWn4L5F9S5RBC2xbgnEUUA7DNyDoFNN2WNgdRsGKQ3UGGn8S/hDg==",
+      "signed_at": "2026-12-07T20:07:53.596094Z",
+      "tenant_id": "mediation-lab",
+      "tree_size": 20,
+      "version": 2,
+      "witness_id": "invoice-fixture",
+      "witness_stream": "invoice-fixture"
+    },
+    "signed_head": {
+      "last_digest": "f3254e37546f0721723e33d273e758b1135094136ee24ea44299f31a6b741e96",
+      "root": "db62c39d6aaa637e6dc6d9d9665508c651bdd9ae51793bc3d4e2569c0e073251",
+      "signature": "rMUIMWAMXo63XAG+m/qIr6ak9Y4Bwes/yFXo9WffXg9vHmjnVJ8zKOfA5QgN9r3L7d/Zw4lBTPZ4JarOdbdjAg==",
+      "signed_at": "2026-12-07T20:08:27.003004Z",
+      "tenant_id": "mediation-lab",
+      "tree_size": 26,
+      "version": 2,
+      "witness_id": "invoice-fixture",
+      "witness_stream": "invoice-fixture"
+    },
+    "target_recreation_verified": true,
+    "target_revision": 1,
+    "target_writes": 1,
+    "tenant_id": "mediation-lab",
+    "witness_checked": true
+  },
+  "replacement_has_observer_only": true,
+  "retained_target_recreated": true,
+  "scope": "owned-preview-signed-protected-invoice",
+  "setup_seconds": 24.203,
+  "studio_export_file_sha256": "c45ecca9d97ddb000c38c3aa40ff56c929961b36ca78dc68b2af2158d0995e14",
+  "studio_lockdown_and_audit_export": true,
+  "target_reachable_inside_control_plane_requires_credentials": true,
+  "workflow_attempts": 1,
+  "workflow_id": "9ab31b6b669d4627aaaf8c65bfa745c4",
+  "writer_loss_to_observation_seconds": 15.125,
+  "writer_loss_to_workflow_success_seconds": 29.36,
+  "writer_signal_exit": 137,
+  "writer_start_to_interrupted_observation_seconds": 2.406
+}
