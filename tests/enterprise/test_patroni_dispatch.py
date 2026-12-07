@@ -36,32 +36,22 @@ def ha(monkeypatch):
 
 @contextmanager
 def withhold_acknowledgement(lab, primary):
-    followers = [node for node in NODES if node != primary]
-
-    def paused(node):
-        with lab.connect(node=node) as db:
-            return db.execute("SELECT pg_get_wal_replay_pause_state() AS state").fetchone()["state"] == "paused"
-
-    for node in followers:
-        wait_for(lambda: lab.role(node) == "replica", f"{node} to start receiving WAL")
+    paused = []
     try:
-        for node in followers:
-            with lab.connect(node=node) as db:
-                db.execute("SELECT pg_wal_replay_pause()")
-        for node in followers:
-            wait_for(lambda: paused(node), f"{node} to pause WAL apply", seconds=12)
+        for node in (node for node in NODES if node != primary):
+            lab.fault("pause", node)
+            paused.append(node)
         yield
     finally:
-        for node in followers:
-            with lab.connect(node=node) as db:
-                db.execute("SELECT pg_wal_replay_resume()")
+        for node in paused:
+            lab.fault("unpause", node)
 
 
 def sync_wait(lab, primary, attempt):
     def check():
         if attempt.done():
             result = attempt.result()
-            pytest.fail(f"The dispatch returned {result['state']} / {result['verification_state']} before observing SyncRep")
+            pytest.fail(f"The dispatch returned {result['state']} / {result['verification_state']} with replication paused")
         with lab.connect(node=primary) as db:
             row = db.execute(
                 "SELECT pid FROM pg_stat_activity WHERE application_name='syndra-ha-service' "

@@ -156,8 +156,8 @@ class Laboratory:
             raise RuntimeError("Refusing to fault a container outside the generated fixture")
         if action == "isolate-dcs":
             self.command("network", "disconnect", f"{self.project}_dcs", identity, docker=True)
-        elif action == "kill":
-            self.command("kill", identity, docker=True)
+        elif action in {"kill", "pause", "unpause"}:
+            self.command(action, identity, docker=True)
         else:
             raise ValueError("Unknown owned fixture fault")
 
