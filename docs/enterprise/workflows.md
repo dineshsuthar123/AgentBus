@@ -33,4 +33,10 @@ Run a worker in the `verified-effects` pool with the same `SYNDRA_ENTERPRISE_EFF
 
 The worker commits the workflow boundary and connector intent together. After a worker exit, the outbox checks the independent target history. Confirmed success advances the graph. An unused permit can be cancelled, and ambiguous or partial outcomes require observation and remain explicitly unresolved. [Verified connector contract](verified-connectors.md)
 
+## Model-backed workflow steps
+
+Use `model.reservation.execute.v1` with a model alias and reviewed prompt reference. Launch with the workload's already reserved model request ID in `model_request_bindings`, keyed by step ID. The dedicated worker checks the original identity, policy, approval and lease before consuming the broker's single-use permit. The step records provider-reported usage and the output digest. [Model workflow configuration and recovery](model-governance.md#run-a-reserved-model-request-in-a-workflow)
+
+## Worker notifications
+
 Set `SYNDRA_ENTERPRISE_WORKER_WAKE=1` to use a dedicated PostgreSQL listener alongside periodic claim scans. The shared notification carries no tenant or job data, and only commits can signal it. PostgreSQL job rows remain the authority after reconnects and worker exits. Direct PostgreSQL connections or session pooling support the listener. [PostgreSQL notification delivery](https://www.postgresql.org/docs/17/sql-notify.html)

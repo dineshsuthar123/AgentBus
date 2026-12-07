@@ -362,47 +362,58 @@ class ModelBroker:
         return row
 
     def begin(self, actor: Principal, request_id: str, prompt: str) -> tuple[dict, Provider | None]:
-        agent_id = _require_workload(actor)
         with self.db.transaction(actor.tenant_id) as conn:
-            organization = _locked_organization(conn, actor)
-            _expire_reservations(conn, actor.tenant_id, actor.id)
-            row = _request(conn, actor, request_id, workload_only=True)
-            if _request_digest(row["model_id"], prompt, row["output_token_ceiling"]) != row["request_digest"]:
-                raise HTTPException(409, "Prompt differs from the reserved model request")
-            if row["state"] != "reserved":
-                return public_request(row, _clock(conn)), None
-            provider = self.provider(actor.tenant_id, row["model_id"])
-            active_price = self._eligible_price(conn, row["model_id"], provider)
-            if active_price["revision"] != row["price_revision"]:
-                raise HTTPException(409, "Model policy changed after reservation")
-            version, agent = _authorization(conn, organization, agent_id, row["model_id"], row["idempotency_key"])
-            if (agent["project"], agent["environment"]) != (row["project"], row["environment"]):
-                raise HTTPException(409, "Workload scope changed after reservation")
-            within_budget = conn.execute(
-                """
-                SELECT 1 FROM model_budgets b JOIN model_budget_usage u ON u.tenant_id = b.tenant_id
-                WHERE u.month = %s AND u.used_tokens + u.held_tokens <= b.monthly_tokens
-                  AND u.used_nano_usd + u.held_nano_usd <= b.monthly_nano_usd
-                """, (row["month"],),
-            ).fetchone()
-            if within_budget is None:
-                raise HTTPException(429, "Organization model budget is exhausted")
-            granted = conn.execute(
-                f"""
-                UPDATE model_requests SET state = 'dispatched', dispatch_policy_version = %s,
-                    dispatch_deadline = clock_timestamp() + make_interval(secs => %s),
-                    updated_at = clock_timestamp()
-                WHERE id = %s AND expires_at > clock_timestamp() AND month = {UTC_MONTH}
-                RETURNING *
-                """, (version, DISPATCH_LEASE_SECONDS, request_id),
-            ).fetchone()
-            if granted is None:
-                return public_request(row, _clock(conn)), None
-            reserve_dispatch_budget(conn, agent, MODEL_OPERATION)
-            meter_dispatch(conn, actor.tenant_id)
-            append_event(conn, actor.tenant_id, actor.id, "model.request.dispatched", request_id,
-                         {"policy_version": version, "price_revision": row["price_revision"]})
-            return public_request(granted, _clock(conn)), provider
+            organization = lock_organization(conn, actor.tenant_id)
+            return self.begin_locked(conn, organization, actor, request_id, prompt)
+
+    def begin_locked(
+        self, conn, organization: dict, actor: Principal, request_id: str, prompt: str, *,
+        workflow_job_id: str | None = None,
+    ) -> tuple[dict, Provider | None]:
+        agent_id = _require_workload(actor)
+        validate_current(conn, actor)
+        _expire_reservations(conn, actor.tenant_id, actor.id)
+        row = _request(conn, actor, request_id, workload_only=True)
+        if _request_digest(row["model_id"], prompt, row["output_token_ceiling"]) != row["request_digest"]:
+            raise HTTPException(409, "Prompt differs from the reserved model request")
+        if row["state"] != "reserved":
+            return public_request(row, _clock(conn)), None
+
+        binding = conn.execute("SELECT job_id FROM runtime_model_requests WHERE request_id = %s", (request_id,)).fetchone()
+        if (binding["job_id"] if binding else None) != workflow_job_id:
+            raise HTTPException(409, "Model reservation belongs to a workflow step")
+        provider = self.provider(actor.tenant_id, row["model_id"])
+        active_price = self._eligible_price(conn, row["model_id"], provider)
+        if active_price["revision"] != row["price_revision"]:
+            raise HTTPException(409, "Model policy changed after reservation")
+        version, agent = _authorization(conn, organization, agent_id, row["model_id"], row["idempotency_key"])
+        if (agent["project"], agent["environment"]) != (row["project"], row["environment"]):
+            raise HTTPException(409, "Workload scope changed after reservation")
+        within_budget = conn.execute(
+            """
+            SELECT 1 FROM model_budgets b JOIN model_budget_usage u ON u.tenant_id = b.tenant_id
+            WHERE u.month = %s AND u.used_tokens + u.held_tokens <= b.monthly_tokens
+              AND u.used_nano_usd + u.held_nano_usd <= b.monthly_nano_usd
+            """, (row["month"],),
+        ).fetchone()
+        if within_budget is None:
+            raise HTTPException(429, "Organization model budget is exhausted")
+        granted = conn.execute(
+            f"""
+            UPDATE model_requests SET state = 'dispatched', dispatch_policy_version = %s,
+                dispatch_deadline = clock_timestamp() + make_interval(secs => %s),
+                updated_at = clock_timestamp()
+            WHERE id = %s AND state = 'reserved' AND expires_at > clock_timestamp() AND month = {UTC_MONTH}
+            RETURNING *
+            """, (version, DISPATCH_LEASE_SECONDS, request_id),
+        ).fetchone()
+        if granted is None:
+            return public_request(row, _clock(conn)), None
+        reserve_dispatch_budget(conn, agent, MODEL_OPERATION)
+        meter_dispatch(conn, actor.tenant_id)
+        append_event(conn, actor.tenant_id, actor.id, "model.request.dispatched", request_id,
+                     {"policy_version": version, "price_revision": row["price_revision"]})
+        return public_request(granted, _clock(conn)), provider
 
     def cancellation_requested(self, tenant_id: str, request_id: str) -> bool:
         with self.db.transaction(tenant_id) as conn:
@@ -411,33 +422,35 @@ class ModelBroker:
             ).fetchone()["cancel_requested"]
 
     def finish(self, actor: Principal, request_id: str, result: ProviderResult) -> tuple[dict, bool]:
-        # A live caller can lose authority during the provider call. The already authorized
-        # result still has to be accounted for and can only settle the original dispatch.
         with self.db.transaction(actor.tenant_id) as conn:
             lock_organization(conn, actor.tenant_id)
-            row = _request(conn, actor, request_id, workload_only=True)
-            if row["state"] not in ("dispatched", "uncertain"):
-                return public_request(row, _clock(conn)), False
-            if result.input_tokens is None or result.output_tokens is None:
-                final = conn.execute(
-                    """
-                    UPDATE model_requests SET state = 'uncertain', outcome_code = %s,
-                        provider_status = %s, updated_at = clock_timestamp()
-                    WHERE id = %s RETURNING *
-                    """,
-                    (result.outcome_code, result.status, request_id),
-                ).fetchone()
-                append_event(conn, actor.tenant_id, actor.id, "model.request.uncertain", request_id,
-                             {"outcome_code": result.outcome_code, "provider_status": result.status})
-                return public_request(final, _clock(conn)), False
-            final = self._settle(conn, actor, row, result.input_tokens, result.output_tokens,
-                                 result.outcome_code, provider_status=result.status, output=result.text)
-            try:
-                validate_current(conn, actor)
-            except HTTPException:
-                return public_request(final, _clock(conn)), False
-            disclose = not final["cancel_requested"] and final["outcome_code"] == "provider_reported"
-            return public_request(final, _clock(conn)), disclose
+            return self.finish_locked(conn, actor, request_id, result)
+
+    def finish_locked(self, conn, actor: Principal, request_id: str, result: ProviderResult) -> tuple[dict, bool]:
+        # An already authorized result retains its accounting obligation after live authority changes.
+        row = _request(conn, actor, request_id, workload_only=True)
+        if row["state"] not in ("dispatched", "uncertain"):
+            return public_request(row, _clock(conn)), False
+        if result.input_tokens is None or result.output_tokens is None:
+            final = conn.execute(
+                """
+                UPDATE model_requests SET state = 'uncertain', outcome_code = %s,
+                    provider_status = %s, updated_at = clock_timestamp()
+                WHERE id = %s RETURNING *
+                """,
+                (result.outcome_code, result.status, request_id),
+            ).fetchone()
+            append_event(conn, actor.tenant_id, actor.id, "model.request.uncertain", request_id,
+                         {"outcome_code": result.outcome_code, "provider_status": result.status})
+            return public_request(final, _clock(conn)), False
+        final = self._settle(conn, actor, row, result.input_tokens, result.output_tokens,
+                             result.outcome_code, provider_status=result.status, output=result.text)
+        try:
+            validate_current(conn, actor)
+        except HTTPException:
+            return public_request(final, _clock(conn)), False
+        disclose = not final["cancel_requested"] and final["outcome_code"] == "provider_reported"
+        return public_request(final, _clock(conn)), disclose
 
     @staticmethod
     def _settle(conn, actor: Principal, row: dict, input_tokens: int, output_tokens: int, outcome: str, *,

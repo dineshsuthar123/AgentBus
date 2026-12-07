@@ -789,7 +789,8 @@
                   "action.connector.execute.v1": "#/components/schemas/VerifiedEffectStep",
                   "action.counter.execute.v1": "#/components/schemas/CounterStep",
                   "digest.verify.v1": "#/components/schemas/DigestStep",
-                  "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep"
+                  "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep",
+                  "model.reservation.execute.v1": "#/components/schemas/ModelStep"
                 },
                 "propertyName": "kind"
               },
@@ -805,6 +806,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/VerifiedEffectStep"
+                },
+                {
+                  "$ref": "#/components/schemas/ModelStep"
                 }
               ]
             },
@@ -929,7 +933,8 @@
                   "action.connector.execute.v1": "#/components/schemas/VerifiedEffectStep",
                   "action.counter.execute.v1": "#/components/schemas/CounterStep",
                   "digest.verify.v1": "#/components/schemas/DigestStep",
-                  "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep"
+                  "digest.verify_dependencies.v1": "#/components/schemas/DependencyDigestStep",
+                  "model.reservation.execute.v1": "#/components/schemas/ModelStep"
                 },
                 "propertyName": "kind"
               },
@@ -945,6 +950,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/VerifiedEffectStep"
+                },
+                {
+                  "$ref": "#/components/schemas/ModelStep"
                 }
               ]
             },
@@ -1972,6 +1980,17 @@
             "title": "Idempotency Key",
             "type": "string"
           },
+          "model_request_bindings": {
+            "maxProperties": 32,
+            "patternProperties": {
+              "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$": {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              }
+            },
+            "title": "Model Request Bindings",
+            "type": "object"
+          },
           "revision": {
             "maximum": 2147483647.0,
             "minimum": 1.0,
@@ -2789,6 +2808,100 @@
           "items"
         ],
         "title": "ModelRequestsView",
+        "type": "object"
+      },
+      "ModelStep": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "admin",
+                  "security_admin",
+                  "policy_admin",
+                  "operator",
+                  "approver"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Role"
+          },
+          "depends_on": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 31,
+            "title": "Depends On",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "model.reservation.execute.v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_attempts": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ModelStepPayload"
+          },
+          "pool": {
+            "const": "model-reservations",
+            "default": "model-reservations",
+            "title": "Pool",
+            "type": "string"
+          },
+          "priority": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "title": "Priority",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "payload"
+        ],
+        "title": "ModelStep",
+        "type": "object"
+      },
+      "ModelStepPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "prompt_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "title": "Prompt Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "prompt_ref"
+        ],
+        "title": "ModelStepPayload",
         "type": "object"
       },
       "MonthlyUsage": {
@@ -3964,6 +4077,18 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "model_request_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Request Id"
           },
           "result": {
             "anyOf": [

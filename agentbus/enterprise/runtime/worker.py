@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -19,11 +20,14 @@ from ..actions import ActionService
 from ..auth import IDENTIFIER_PATTERN
 from ..db import Database, TENANT_PATTERN
 from ..effects import load_effect_connectors
+from ..model_broker import load_model_providers
+from ..model_broker.store import ModelBroker
 from ..telemetry import configure_telemetry, measure_phase, record_queue_age, trace_context
+from .model_steps import load_model_prompts, model_workflows_enabled
 from .models import digest
 from .notifications import workflow_notifications
 from .store import RuntimeStore
-from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS, VERIFIED_EFFECT_HANDLER
+from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS, MODEL_HANDLER, MODEL_POOL, VERIFIED_EFFECT_HANDLER
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("syndra.enterprise.runtime")
@@ -31,11 +35,14 @@ tracer = trace.get_tracer("syndra.enterprise.runtime")
 
 def work_once(
     runtime: RuntimeStore, tenant_id: str, worker_id: str, lease_seconds: int, *, pool: str = DEFAULT_POOL,
-    actions: ActionService | None = None,
+    actions: ActionService | None = None, model_broker: ModelBroker | None = None,
+    model_prompts: dict[tuple[str, str], str] | None = None,
 ) -> bool:
     supported_kinds = (*DIGEST_HANDLERS, COUNTER_HANDLER)
     if pool == "verified-effects" and actions is not None and actions.effect_connectors:
         supported_kinds = (*supported_kinds, VERIFIED_EFFECT_HANDLER)
+    if pool == MODEL_POOL and model_broker is not None and model_prompts:
+        supported_kinds = (*supported_kinds, MODEL_HANDLER)
     with measure_phase("workflow.claim"):
         claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool, supported_kinds=supported_kinds)
     if claim is None:
@@ -71,6 +78,12 @@ def work_once(
                     # The outbox independently decides whether a dispatch marker was consumed.
                     pass
                 runtime.finish_verified_job(claim)
+            return True
+        if claim.kind == MODEL_HANDLER and model_broker is not None and model_prompts:
+            prepared = runtime.prepare_model_job(claim, model_broker, model_prompts)
+            if prepared is not None:
+                result = asyncio.run(prepared.call(model_broker))
+                runtime.finish_model_job(claim, model_broker, prepared, result)
             return True
         if claim.kind not in DIGEST_HANDLERS:
             runtime.finish(claim, error_code="UNSUPPORTED_WORKFLOW")
@@ -112,6 +125,21 @@ def main() -> int:
         os.getenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS"),
         preview=os.getenv("SYNDRA_ENTERPRISE_PREVIEW") == "1",
     ))
+    model_broker = None
+    model_prompts = None
+    if pool == MODEL_POOL and model_workflows_enabled():
+        try:
+            providers = load_model_providers(
+                os.getenv("SYNDRA_ENTERPRISE_MODEL_PROVIDERS"),
+                preview=os.getenv("SYNDRA_ENTERPRISE_PREVIEW") == "1",
+            )
+            model_prompts = load_model_prompts(os.environ["SYNDRA_ENTERPRISE_WORKER_MODEL_PROMPTS_FILE"])
+            if not providers:
+                raise ValueError("No model bindings")
+        except (ValueError, OSError, KeyError):
+            logger.error("Model reservation workers require readable provider and private prompt catalogs.")
+            return 2
+        model_broker = ModelBroker(db, providers)
     configure_telemetry(service_name="syndra-enterprise-worker")
     worker_id = f"worker-{uuid.uuid4().hex}"
     next_registration = dict.fromkeys(tenants, 0.0)
@@ -142,6 +170,7 @@ def main() -> int:
                         processed = actions.reconcile_due(tenant_id) or processed
                         processed = work_once(
                             runtime, tenant_id, worker_id, lease_seconds=30, pool=pool, actions=actions,
+                            model_broker=model_broker, model_prompts=model_prompts,
                         ) or processed
                     except psycopg.Error as exc:
                         # DSNs, connection details, and payload fragments are kept out of worker logs.

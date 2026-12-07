@@ -17,10 +17,14 @@ from ..audit import append_event, lock_organization
 from ..auth import Principal, validate_current
 from ..db import Database
 from ..effects import EffectProbe
+from ..model_broker.models import PROVIDER_TIMEOUT
+from ..model_broker.providers import ProviderResult
+from ..model_broker.store import ModelBroker
 from ..models import CounterInput
 from ..telemetry import trace_context
+from .model_steps import PreparedModel
 from .models import JobSubmission, RuntimeSettings, canonical_bytes, digest
-from .workflow_models import ACTION_RESERVATIONS, COUNTER_HANDLER, VERIFIED_EFFECT_HANDLER, WORKFLOW_START_ROLES
+from .workflow_models import ACTION_RESERVATIONS, COUNTER_HANDLER, MODEL_HANDLER, VERIFIED_EFFECT_HANDLER, WORKFLOW_START_ROLES
 from .workflow_state import cancel_pending, prerequisite_results, settle_workflow, stop_ineligible_workflows
 
 JOB_COLUMNS = """
@@ -264,6 +268,8 @@ class RuntimeStore:
                     self._recover_counter_job(conn, row)
                 elif row["kind"] == VERIFIED_EFFECT_HANDLER and row["effect_started"]:
                     self._settle_verified_effect(conn, row)
+                elif row["kind"] == MODEL_HANDLER and row["effect_started"]:
+                    self._settle_model_effect(conn, row)
                 else:
                     self._settle(conn, row, "failed", "WORKER_LEASE_EXPIRED", retryable=True)
             if not organization["enabled"]:
@@ -585,6 +591,106 @@ class RuntimeStore:
             ).fetchone()["valid"]:
                 return False
             return self._settle_verified_effect(conn, row)
+
+    @staticmethod
+    def _bound_model(conn, row) -> dict | None:
+        return conn.execute(
+            """
+            SELECT m.id, m.model_id, m.principal_id, m.agent_id, m.request_digest, m.state,
+                m.outcome_code, m.input_tokens, m.output_tokens, m.actual_nano_usd, m.usage_source,
+                m.output_digest, m.dispatch_deadline > clock_timestamp() AS waiting,
+                b.request_digest AS bound_digest, b.credential_id, b.issuer, b.subject, b.identity_expires_at,
+                r.deadline_at, LEAST(r.deadline_at, j.lease_expires_at)
+                         > clock_timestamp() + make_interval(secs => %s) AS dispatch_window
+            FROM runtime_model_requests b
+            JOIN model_requests m ON (m.tenant_id, m.id) = (b.tenant_id, b.request_id)
+            JOIN runtime_jobs j ON (j.tenant_id, j.id) = (b.tenant_id, b.job_id)
+            JOIN runtime_workflow_runs r ON (r.tenant_id, r.id) = (j.tenant_id, j.workflow_run_id)
+            WHERE (b.tenant_id, b.job_id) = (%s, %s)
+            """, (PROVIDER_TIMEOUT + 2, row["tenant_id"], row["id"]),
+        ).fetchone()
+
+    def prepare_model_job(
+        self, claim: Claim, broker: ModelBroker, prompts: dict[tuple[str, str], str],
+    ) -> PreparedModel | None:
+        """Commit the fenced job marker with the existing one-use model dispatch permit."""
+        with self.db.transaction(claim.tenant_id) as conn:
+            organization = lock_organization(conn, claim.tenant_id)
+            if organization is None:
+                return None
+            stop_ineligible_workflows(conn, claim.tenant_id, claim.worker_id)
+            row = self._owned_job(conn, claim)
+            if row is None or row["kind"] != MODEL_HANDLER or row["effect_started"]:
+                return None
+            if not organization["enabled"] or not self._external_effect_allowed(conn, claim):
+                return None
+            request = self._bound_model(conn, row)
+            payload = json.loads(row["payload"])
+            if (request is None or request["request_digest"] != request["bound_digest"]
+                    or request["principal_id"] != row["requester_id"] or request["model_id"] != payload["model_id"]):
+                self._settle(conn, row, "failed", "WORKFLOW_MODEL_BINDING_INVALID")
+                return None
+            prompt = prompts.get((claim.tenant_id, payload["prompt_ref"]))
+            if prompt is None or not request["dispatch_window"]:
+                error = "WORKFLOW_MODEL_PROMPT_MISSING" if prompt is None else "WORKFLOW_MODEL_DEADLINE"
+                self._settle(conn, row, "failed", error)
+                return None
+            actor = Principal(
+                claim.tenant_id, row["requester_id"], "service_agent", agent_id=request["agent_id"],
+                credential_id=request["credential_id"], issuer=request["issuer"], subject=request["subject"],
+                expires_at=request["identity_expires_at"],
+            )
+            try:
+                with conn.transaction():
+                    if not self._record_effect_started(conn, claim, row):
+                        return None
+                    granted, provider = broker.begin_locked(
+                        conn, organization, actor, request["id"], prompt, workflow_job_id=claim.job_id,
+                    )
+                    if provider is None:
+                        raise HTTPException(409, "The reserved model request is unavailable")
+                    if not self._external_effect_allowed(conn, claim):
+                        raise RuntimeErrorResponse(409, "WORKFLOW_MODEL_AUTHORITY_CHANGED")
+            except RuntimeErrorResponse:
+                return None
+            except HTTPException:
+                self._settle(conn, row, "failed", "WORKFLOW_MODEL_PERMIT_DENIED")
+                return None
+            granted["dispatch_deadline"] = min(granted["dispatch_deadline"], request["deadline_at"], row["lease_expires_at"])
+            return PreparedModel(actor, granted, provider, prompt)
+
+    def finish_model_job(self, claim: Claim, broker: ModelBroker, prepared: PreparedModel, result: ProviderResult) -> bool:
+        with self.db.transaction(claim.tenant_id) as conn:
+            if lock_organization(conn, claim.tenant_id) is None:
+                return False
+            # The original provider observation can settle accounting even if the workflow lease has expired.
+            broker.finish_locked(conn, prepared.principal, prepared.row["id"], result)
+            row = self._owned_job(conn, claim)
+            if row is None or row["kind"] != MODEL_HANDLER or not row["effect_started"]:
+                return False
+            if not conn.execute("SELECT %s > clock_timestamp() AS valid", (row["lease_expires_at"],)).fetchone()["valid"]:
+                return False
+            return self._settle_model_effect(conn, row)
+
+    def _settle_model_effect(self, conn, row) -> bool:
+        request = self._bound_model(conn, row)
+        if request is None or request["request_digest"] != request["bound_digest"]:
+            self._settle(conn, row, "uncertain", "WORKFLOW_MODEL_OUTCOME_UNCONFIRMED")
+            return True
+        if request["state"] == "dispatched" and request["waiting"]:
+            # Neither a retry nor releasing the held usage is safe before an observation.
+            return False
+        result = {"model_request_id": request["id"], "model_state": request["state"]}
+        if request["state"] != "settled" or request["usage_source"] != "provider_reported":
+            self._settle(conn, row, "uncertain", "WORKFLOW_MODEL_OUTCOME_UNCONFIRMED", result=result)
+            return True
+        result.update({key: request[key] for key in (
+            "outcome_code", "input_tokens", "output_tokens", "actual_nano_usd", "usage_source", "output_digest",
+        )})
+        success = request["outcome_code"] == "provider_reported"
+        self._settle(conn, row, "succeeded" if success else "failed", None if success else "WORKFLOW_MODEL_REPORTED_FAILURE",
+                     result=result, observed=True)
+        return True
 
     def finish(
         self, claim: Claim, result: dict[str, Any] | None = None, *,

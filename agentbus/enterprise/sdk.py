@@ -262,11 +262,13 @@ class ControlPlaneClient:
     def start_workflow(
         self, definition_id: str, revision: int, idempotency_key: str, attempt_budget: int,
         *, deadline_seconds: int = 3600, action_bindings: dict[str, WorkflowActionBinding] | None = None,
+        model_request_bindings: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         return self._request("POST", "/v1/runtime/workflow-runs", {
             "definition_id": definition_id, "revision": revision, "idempotency_key": idempotency_key,
             "attempt_budget": attempt_budget, "deadline_seconds": deadline_seconds,
             "action_bindings": action_bindings or {},
+            **({"model_request_bindings": model_request_bindings} if model_request_bindings else {}),
         })
 
     def inspect_workflow(self, run_id: str) -> dict[str, Any]:

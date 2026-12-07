@@ -47,7 +47,35 @@ Set `SYNDRA_ENTERPRISE_MODEL_PROVIDERS` to the path of an operator-controlled JS
 | Cancellation is requested after the provider call is authorized | Close the local transport when possible. The provider may continue working after disconnect. Keep the hold while usage remains unknown. |
 | An owner or security admin reconciles confirmed independent provider evidence | Record `POST /v1/models/requests/{request_id}/reconcile` using the provider evidence reference and actual counts, or attest confirmed non-acceptance with zero counts. The audit record stores the reference digest and distinguishes operator-attested from provider-reported usage. |
 
-The provider contracts use one pinned destination, one dispatch per reservation and explicit client retry decisions. A new attempt requires a new reservation. Reconciliation never calls the provider. Review provider records before attesting an unknown outcome. The current ledger models local budget attribution at published prices. Billing contracts, reasoning or caching discounts, live vendor environments, automatic provider-usage ingestion, provider-side cancellation guarantees, streaming and provider-backed workflow steps require separate qualification.
+The provider contracts use one pinned destination, one dispatch per reservation and explicit client retry decisions. A new attempt requires a new reservation. Reconciliation never calls the provider. Review provider records before attesting an unknown outcome. The current ledger models local budget attribution at published prices. Billing contracts, reasoning or caching discounts, live vendor environments, automatic provider-usage ingestion, provider-side cancellation guarantees and streaming require separate qualification.
+
+## Run a reserved model request in a workflow
+
+A `model.reservation.execute.v1` workflow step runs one previously reserved model request. Its payload contains a model alias and a reference to a private prompt available to the worker.
+
+```json
+{
+  "id": "generate-review",
+  "kind": "model.reservation.execute.v1",
+  "payload": {"model_id": "reviewer", "prompt_ref": "review-summary"}
+}
+```
+
+The workload first reserves a model request through the normal model API. Launch the workflow with `model_request_bindings`, an object mapping each model step ID to its reservation ID. The reservation belongs to the same tenant and workload. A bound reservation can be used once by its designated step. Complete any workflow approval and prerequisites before the model reservation expires after five minutes.
+
+Apply migration 035 and upgrade the API replicas and runtime workers before setting `SYNDRA_ENTERPRISE_MODEL_WORKFLOWS=1` on the API and dedicated worker. Set `SYNDRA_ENTERPRISE_WORKER_POOL=model-reservations` on that worker and give it the same reviewed model provider catalog as the API. Set `SYNDRA_ENTERPRISE_WORKER_MODEL_PROMPTS_FILE` to a worker-only mounted JSON file. Its outer keys are tenant IDs, and each tenant maps prompt references to exact prompt text.
+
+```json
+{
+  "example": {
+    "review-summary": "Summarize the reviewed example in three sentences."
+  }
+}
+```
+
+The worker checks that the catalog prompt matches the reservation's request digest. It commits the workflow lease marker and consumes the reservation in one transaction before contacting the provider. The step result contains provider-reported usage and an output digest. Workflow state and audit contain only the references, digests and accounting metadata. Dependent steps can use the metadata and digest.
+
+The permit authorizes one dispatch. Process loss or an unobserved provider outcome leaves accounting uncertain and preserves the held budget for broker reconciliation. A late response from the original worker can settle the model ledger without changing a workflow that has already reached a terminal state. A reservation whose permit was never consumed can still be cancelled or expire through the model broker. [Durable workflow execution](workflows.md) · [Workflow model integration tests](../../tests/enterprise/test_workflow_models.py)
 
 ## Verification
 

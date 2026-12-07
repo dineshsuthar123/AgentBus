@@ -13,6 +13,8 @@ DEFAULT_POOL = "default"
 DIGEST_HANDLERS = ("digest.verify.v1", "digest.verify_dependencies.v1")
 COUNTER_HANDLER = "action.counter.execute.v1"
 VERIFIED_EFFECT_HANDLER = "action.connector.execute.v1"
+MODEL_HANDLER = "model.reservation.execute.v1"
+MODEL_POOL = "model-reservations"
 ACTION_HANDLERS = (COUNTER_HANDLER, VERIFIED_EFFECT_HANDLER)
 ACTION_RESERVATIONS = {
     COUNTER_HANDLER: "runtime_counter_actions",
@@ -56,10 +58,21 @@ class VerifiedEffectStep(Step):
     payload: Input = Field(default_factory=Input)
 
 
+class ModelStepPayload(Input):
+    model_id: Identifier
+    prompt_ref: Identifier
+
+
+class ModelStep(Step):
+    kind: Literal["model.reservation.execute.v1"]
+    pool: Literal["model-reservations"] = MODEL_POOL
+    payload: ModelStepPayload
+
+
 class Definition(Input):
     name: str = Field(min_length=1, max_length=120)
     steps: list[Annotated[
-        DigestStep | DependencyDigestStep | CounterStep | VerifiedEffectStep, Field(discriminator="kind"),
+        DigestStep | DependencyDigestStep | CounterStep | VerifiedEffectStep | ModelStep, Field(discriminator="kind"),
     ]] = Field(
         min_length=1, max_length=32
     )
@@ -115,6 +128,9 @@ class CounterBinding(Input):
     fingerprint: Fingerprint
 
 
+ModelRequestId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+
+
 class Launch(Input):
     definition_id: Identifier
     revision: int = Field(ge=1, le=2_147_483_647, strict=True)
@@ -122,6 +138,7 @@ class Launch(Input):
     attempt_budget: int = Field(ge=1, le=160, strict=True)
     deadline_seconds: int = Field(default=3600, ge=1, le=86400, strict=True)
     action_bindings: dict[Identifier, CounterBinding] = Field(default_factory=dict, max_length=32)
+    model_request_bindings: dict[Identifier, ModelRequestId] = Field(default_factory=dict, max_length=32)
 
 
 class Run(Input):
@@ -151,6 +168,7 @@ class StepStatus(Input):
     approval_role: ApprovalRole | None
     approval_fingerprint: str | None
     action_binding: CounterBinding | None = None
+    model_request_id: ModelRequestId | None = None
     result: dict[str, JsonValue] | None
     error_code: str | None
 
