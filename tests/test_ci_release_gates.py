@@ -73,6 +73,7 @@ def test_windows_full_suite_has_bounded_budget_without_skipping_checks() -> None
     assert 'python: ["3.11", "3.12", "3.13", "3.14"]' in windows_job
     assert "fail-fast: false" in windows_job
     assert "run: python -m pytest\n" in windows_job
+    assert 'python -m pip install -e ".[dev,ide,enterprise]"' in windows_job
     assert "python -m compileall -q syndra agentbus" in windows_job
     assert "--suite core-offline --variant durable-parallel-fake" in windows_job
     assert "git diff --check" in windows_job
