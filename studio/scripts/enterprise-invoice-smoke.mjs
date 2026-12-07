@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import process from "node:process";
 import { readFile, writeFile } from "node:fs/promises";
 
 const studio = process.env.SYNDRA_MEDIATION_STUDIO_DEPENDENCIES

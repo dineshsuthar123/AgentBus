@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
+import venv
 from pathlib import Path
 
 REPOSITORY = "dineshsuthar123/AgentBus"
@@ -52,6 +54,8 @@ def verify(run_id: str, revision: str, root: Path) -> None:
         run_id, revision, BRANCH, "push", "CI", "completed"
     ):
         raise ValueError("The selected run does not match the completed exact-commit CI workflow")
+    if run["conclusion"] != "success":
+        raise ValueError("The exact CI push run did not pass")
     if not any(job["name"] == "Enterprise Artifact Provenance" and job["conclusion"] == "success" for job in run["jobs"]):
         raise ValueError("The exact run did not complete artifact provenance")
     root.mkdir(parents=True, exist_ok=False)
@@ -84,9 +88,23 @@ def verify(run_id: str, revision: str, root: Path) -> None:
     installed = json.loads(smoke.read_text(encoding="utf-8"))
     if installed["status"] != "PASS":
         raise ValueError("The fresh wheel acceptance did not pass")
+    with TemporaryDirectory(prefix="syndra-enterprise-installed-") as work:
+        directory = Path(work)
+        virtualenv = directory / "venv"
+        venv.EnvBuilder(with_pip=True).create(virtualenv)
+        runtime = virtualenv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        subprocess.run((str(runtime), "-I", "-m", "pip", "install", "--quiet", f"{wheel}[enterprise]"),
+                       cwd=directory, env=environment, check=True, timeout=240)
+        acceptance = subprocess.run(
+            (str(runtime), "-I", str(ROOT / "scripts/enterprise_installed_smoke.py")),
+            cwd=directory, env=environment, capture_output=True, text=True, check=True, timeout=180,
+        )
+        enterprise = json.loads(acceptance.stdout)
+        if enterprise["status"] != "PASS":
+            raise ValueError("The fresh enterprise deployment did not pass")
     report = {"repository": REPOSITORY, "commit": revision, "run_id": run_id, "workflow": WORKFLOW,
               "run_url": run["url"], "workflow_conclusion": run["conclusion"], "source_ref": REF,
-              "verified_sha256": digests, "fresh_installed_wheel": installed}
+              "verified_sha256": digests, "fresh_installed_wheel": installed, "enterprise_installed": enterprise}
     (root / "verified-delivery.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))
 
