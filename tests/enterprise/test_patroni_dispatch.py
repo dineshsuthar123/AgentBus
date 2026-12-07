@@ -57,12 +57,15 @@ def withhold_acknowledgement(lab, primary):
                 db.execute("SELECT pg_wal_replay_resume()")
 
 
-def sync_wait(lab, primary):
+def sync_wait(lab, primary, attempt):
     def check():
+        if attempt.done():
+            attempt.result()
+            pytest.fail("The dispatch completed while synchronous WAL apply was paused")
         with lab.connect(node=primary) as db:
             row = db.execute(
                 "SELECT pid FROM pg_stat_activity WHERE application_name='syndra-ha-service' "
-                "AND wait_event='SyncRep' AND state='active'"
+                "AND wait_event='SyncRep'"
             ).fetchone()
             return row["pid"] if row else None
 
@@ -133,7 +136,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
     with ThreadPoolExecutor(max_workers=1) as tasks:
         with withhold_acknowledgement(ha, primary):
             attempt = tasks.submit(account.service.execute_prepared_effect, blocked, principal)
-            assert sync_wait(ha, primary)
+            assert sync_wait(ha, primary, attempt)
             assert business["calls"]["ordinary"] == 0
             assert target_operation(business, blocked) is None
         assert attempt.result(timeout=15)["verification_state"] == "VERIFIED_SUCCESS"
@@ -146,7 +149,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
     with ThreadPoolExecutor(max_workers=1) as tasks:
         with withhold_acknowledgement(ha, primary):
             attempt = tasks.submit(account.service.execute_prepared_effect, cancelled, principal)
-            pid = sync_wait(ha, primary)
+            pid = sync_wait(ha, primary, attempt)
             with ha.connect(node=primary) as db:
                 assert db.execute("SELECT pg_cancel_backend(%s) AS ok", (pid,)).fetchone()["ok"]
             with pytest.raises(CommitUnconfirmed):
