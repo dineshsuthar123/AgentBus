@@ -4,9 +4,11 @@ from dataclasses import replace
 from threading import Barrier, Event
 
 import anyio
+import pytest
 from fastapi.testclient import TestClient
 
-from agentbus.enterprise.admission import AdmissionController, AdmissionSettings
+from agentbus.enterprise import admission
+from agentbus.enterprise.admission import AdmissionBoundary, AdmissionController, AdmissionSettings
 from agentbus.enterprise.app import Actor, create_app
 from test_control_plane import tenants  # noqa: F401
 
@@ -30,6 +32,40 @@ def test_gradient_decreases_on_latency_pressure_under_hard_bounds():
     for _ in range(3):
         sample(0.50)
         assert settings.minimum <= controller.limit <= settings.maximum
+
+
+@pytest.mark.parametrize(("mode", "ended", "duration"), [
+    ("adaptive", True, 1.2),
+    ("adaptive", False, None),
+    ("fixed", True, 0.01),
+])
+def test_progress_response_samples_occupied_time_only_after_body_completion(monkeypatch, mode, ended, duration):
+    controller = AdmissionController(AdmissionSettings(mode=mode))
+    observed = []
+    clock = [0.0]
+    monkeypatch.setattr(admission, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(controller, "_observe", observed.append)
+
+    async def app(scope, receive, send):
+        assert admission.identify_tenant(scope, "owned-tenant") is None
+        clock[0] = 0.01
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-type", b"text/event-stream; charset=utf-8")]})
+        await send({"type": "http.response.body", "body": b"data: progress\n\n", "more_body": True})
+        clock[0] = 1.2
+        if ended:
+            await send({"type": "http.response.body", "body": b"data: complete\n\n"})
+
+    async def sink(_message):
+        pass
+
+    async def run():
+        await AdmissionBoundary(app, controller)({"type": "http", "path": "/v1/mcp/example",
+                                                  "method": "POST", "headers": []}, None, sink)
+
+    anyio.run(run)
+    assert observed == ([] if duration is None else [duration])
+    assert controller.occupancy(None)["execution"] == 0
 
 
 def test_admission_budget_expires_during_authentication():

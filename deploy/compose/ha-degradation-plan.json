@@ -123,13 +123,13 @@
       "interrupt_at": null
     },
     {
-      "name": "sustained-fixed",
+      "name": "sustained-fixed-degraded",
       "mode": "fixed",
       "seconds": 360,
-      "rate": 25,
-      "delay_ms": 0,
+      "rate": 15,
+      "delay_ms": 300,
       "stream_ms": 0,
-      "interrupt_at": null
+      "interrupt_at": 60
     }
   ]
 }

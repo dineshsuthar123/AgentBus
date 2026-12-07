@@ -223,16 +223,24 @@ class AdmissionBoundary:
         scope.setdefault("state", {})[_STATE] = lease
         marker = control_traffic.set(control)
         elapsed = None
+        stream_sample = False
 
         async def measured_send(message):
-            nonlocal elapsed
+            nonlocal elapsed, stream_sample
             if message["type"] == "http.response.start":
                 headers_time = monotonic() - lease.start
                 if 200 <= message["status"] < 300:
-                    elapsed = headers_time
+                    stream_sample = self.controller.settings.mode == "adaptive" and any(
+                        name == b"content-type" and value.partition(b";")[0].lower() == b"text/event-stream"
+                        for name, value in message.get("headers", ())
+                    )
+                    if not stream_sample:
+                        elapsed = headers_time
                 if observation is not None:
                     observation.update(headers_ms=round(headers_time * 1000, 3), status=message["status"])
             await send(message)
+            if stream_sample and message["type"] == "http.response.body" and not message.get("more_body", False):
+                elapsed = monotonic() - lease.start
 
         try:
             await self.app(scope, receive, measured_send)
