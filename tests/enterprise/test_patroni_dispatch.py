@@ -213,6 +213,7 @@ def test_patroni_dispatch_acknowledgement_and_failover(ha, request, monkeypatch)
     write_report(ha, cases, versions)
 
     ha.command("start", primary)
+    ha.refresh_ports(primary)
     wait_for(lambda: ha.role(primary) == "replica", "the old member to rejoin as a replica", seconds=100)
     former, _ = ha.wait_synced()
     stranded = prepare(account, "partial", "reachable-former-primary")

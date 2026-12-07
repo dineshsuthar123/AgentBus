@@ -1,3 +1,6 @@
+{{- if not (has .Values.databaseDurability (list "local" "remote_apply")) -}}
+{{- fail "databaseDurability must be local or remote_apply" -}}
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -13,6 +16,7 @@ metadata:
   name: {{ include "syndra.name" . }}-config
   namespace: {{ .Release.Namespace }}
 data:
+  SYNDRA_ENTERPRISE_DB_DURABILITY: {{ .Values.databaseDurability | quote }}
   SYNDRA_ENTERPRISE_ADMISSION: {{ .Values.api.admission | quote }}
   SYNDRA_ENTERPRISE_OIDC_ISSUER: {{ required "oidc.issuer is required outside developer preview" .Values.oidc.issuer | quote }}
   SYNDRA_ENTERPRISE_OIDC_AUDIENCE: {{ required "oidc.audience is required outside developer preview" .Values.oidc.audience | quote }}

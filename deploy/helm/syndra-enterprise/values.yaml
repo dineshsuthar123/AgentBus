@@ -1,3 +1,4 @@
+databaseDurability: "local"
 api:
   image: ""
   replicas: 1

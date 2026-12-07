@@ -67,10 +67,7 @@ class Laboratory:
     def start(self) -> None:
         self.command("up", "-d", "--build", timeout=240)
         for node in NODES:
-            self.ports[node] = {
-                port: self.loopback_port(node, port)
-                for port in (5432, 8008)
-            }
+            self.refresh_ports(node)
         primary, _ = self.wait_synced()
         with self.connect(node=primary) as db:
             db.execute(sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD {}").format(
@@ -80,6 +77,9 @@ class Laboratory:
 
     def shutdown(self) -> None:
         self.command("down", "--volumes", "--remove-orphans", timeout=50)
+
+    def refresh_ports(self, node: str) -> None:
+        self.ports[node] = {port: self.loopback_port(node, port) for port in (5432, 8008)}
 
     def loopback_port(self, node: str, port: int) -> int:
         mapping = self.command("port", node, str(port))
@@ -177,6 +177,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--junit", type=Path, required=True)
     args = parser.parse_args()
+    for path in (args.output, args.junit):
+        path.resolve().parent.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ, "SYNDRA_TEST_PATRONI": "1",
         "SYNDRA_TEST_PATRONI_REPORT": str(args.output.resolve()),

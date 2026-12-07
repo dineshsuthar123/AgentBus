@@ -68,6 +68,8 @@ spec:
           env:
             - name: SYNDRA_ENTERPRISE_DSN
               {{- include "syndra.secret" (dict "name" .root.Values.api.existingSecret "key" .root.Values.api.dsnKey) | nindent 14 }}
+            - name: SYNDRA_ENTERPRISE_DB_DURABILITY
+              value: {{ .root.Values.databaseDurability | quote }}
             - name: SYNDRA_ENTERPRISE_WORKER_TENANTS
               value: {{ required "Each worker pool must explicitly list permitted organizations" .config.tenants | quote }}
             - name: SYNDRA_ENTERPRISE_WORKER_POOL

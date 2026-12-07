@@ -107,7 +107,7 @@ class Database:
         try:
             with scoped_transaction(connection, tenant_id, durability=self.durability):
                 yield connection
-        except DurabilityUnavailable:
+        except (DurabilityUnavailable, psycopg.errors.ReadOnlySqlTransaction):
             # Exclude an old primary or uncertain connection from the pool. A new
             # connection lets libpq select the current writable member.
             connection.close()
