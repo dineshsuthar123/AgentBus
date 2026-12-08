@@ -732,7 +732,7 @@
     "@types/node": "^22.15.0",
     "@types/vscode": "^1.96.0",
     "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.6.0",
+    "@vscode/vsce": "^4.1.1",
     "eslint": "^9.30.0",
     "jszip": "^3.10.1",
     "typescript": "^5.8.3",
