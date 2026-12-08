@@ -72,3 +72,11 @@ def test_unacknowledged_control_never_starts_the_probe(monkeypatch):
     report = exercise(monkeypatch, "lockdown", iter(()), status=None)
     assert report["acknowledgement"]["state"] == "transport_uncertain"
     assert report["authorization"]["state"] == "not_attempted"
+
+
+def test_degradation_dispatch_probes_require_independent_database_observation(monkeypatch, tmp_path):
+    from scripts import enterprise_mixed_load
+
+    monkeypatch.setattr(enterprise_mixed_load, "METRICS_DSN", None)
+    with pytest.raises(ValueError, match="independent database read"):
+        asyncio.run(enterprise_mixed_load.run(100, 35, .25, 12, tmp_path / "progress.json", profile="degradation"))

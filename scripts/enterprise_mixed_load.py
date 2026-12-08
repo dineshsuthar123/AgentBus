@@ -342,6 +342,8 @@ async def run(
     *, profile: str = "mixed", arrival_rate: int | None = None, warmup_seconds: int = 0,
     target_deadline_ms: int = 4_630, fault_target: str = "load-west",
 ) -> dict:
+    if profile == "degradation" and not METRICS_DSN:
+        raise ValueError("The degradation fixture needs an independent database read for the owned dispatch probes")
     names = (*TENANTS, "benchmark-gamma") if profile == "degradation" else TENANTS
     tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in names))
     controller = await asyncio.to_thread(setup, "benchmark-control") if profile == "degradation" else None

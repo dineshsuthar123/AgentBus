@@ -1,0 +1,2014 @@
+{
+  "delivery": {
+    "application_runtime_inputs": "Unchanged from the frozen application; new code is in evaluation and verification scripts.",
+    "exact_head_observation": "The separate GitHub Actions delivery observation artifact records the exact final pushed SHA.",
+    "qualification": "The commit adding this record"
+  },
+  "frozen_application": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+  "historical": {
+    "acknowledged_but_authorization_inconclusive": [
+      {
+        "acknowledgement": {
+          "application": [
+            {
+              "admission_ms": 0.003,
+              "headers_ms": 22.929,
+              "id": "adba1630eeed4d8c9031ce12fecdb4f0",
+              "lane": "control",
+              "occupancy_on_admission": {
+                "control": 1,
+                "execution": 4,
+                "limit": 9,
+                "tenant": 0
+              },
+              "occupancy_on_release": {
+                "control": 1,
+                "execution": 4,
+                "limit": 9,
+                "tenant": 0
+              },
+              "occupied_ms": 23.362,
+              "phases": {
+                "db.audit_head_lock": {
+                  "count": 1,
+                  "ms": 0.362
+                },
+                "db.control.connection_acquisition": {
+                  "count": 3,
+                  "ms": 0.05399999999999999
+                },
+                "db.organization_lock": {
+                  "count": 1,
+                  "ms": 0.406
+                },
+                "db.transaction": {
+                  "count": 3,
+                  "ms": 19.756999999999998
+                },
+                "http.body_and_admission": {
+                  "count": 1,
+                  "ms": 0.063
+                },
+                "http.response_headers": {
+                  "count": 1,
+                  "ms": 22.865
+                },
+                "identity.credential_validation": {
+                  "count": 1,
+                  "ms": 2.886
+                }
+              },
+              "status": 204
+            }
+          ],
+          "elapsed_ms": 1031.0,
+          "ingress": [
+            {
+              "connect_seconds": "-, 0.000",
+              "header_seconds": "-, 0.025",
+              "id": "adba1630eeed4d8c9031ce12fecdb4f0",
+              "lane": "1",
+              "status": 204,
+              "total_seconds": "1.026",
+              "upstream_seconds": "1.001, 0.025"
+            }
+          ],
+          "observed_committed_audit_event": {
+            "created_at_before_commit": "2026-12-07T20:19:02.672261+00:00",
+            "observed_tenant_dispatch_epoch": null,
+            "sequence": 316
+          },
+          "request_id": "adba1630eeed4d8c9031ce12fecdb4f0",
+          "response_after_measurement_s": 16.281,
+          "response_at": "2026-12-07T20:19:02.678689+00:00",
+          "response_status": 204,
+          "start_after_measurement_s": 15.25,
+          "started_at": "2026-12-07T20:19:01.650201+00:00"
+        },
+        "acknowledgement_state": "acknowledged",
+        "authorization_state": "inconclusive_capacity",
+        "control": "revoke_preissued",
+        "expected_authorization_status": 401,
+        "follow_up_recorded": false,
+        "original_first_use": {
+          "application": [
+            {
+              "admission_ms": 0.004,
+              "id": "601b9f57eb004a04afc076e00cac3ad0",
+              "lane": "execution",
+              "occupancy_on_admission": {
+                "control": 1,
+                "execution": 9,
+                "limit": 9,
+                "tenant": 0
+              },
+              "occupied_ms": 2.08,
+              "phases": {}
+            }
+          ],
+          "elapsed_ms": 1032.0,
+          "ingress": [
+            {
+              "connect_seconds": "-, 0.000",
+              "header_seconds": "-, 0.028",
+              "id": "601b9f57eb004a04afc076e00cac3ad0",
+              "lane": "0",
+              "status": 429,
+              "total_seconds": "1.029",
+              "upstream_seconds": "1.000, 0.029"
+            }
+          ],
+          "request_id": "601b9f57eb004a04afc076e00cac3ad0",
+          "response_after_measurement_s": 17.313,
+          "response_at": "2026-12-07T20:19:03.708986+00:00",
+          "response_status": 429,
+          "start_after_measurement_s": 16.281,
+          "started_at": "2026-12-07T20:19:02.678689+00:00"
+        },
+        "trial": "combined-adaptive"
+      },
+      {
+        "acknowledgement": {
+          "application": [
+            {
+              "admission_ms": 0.005,
+              "headers_ms": 408.147,
+              "id": "3f3707297b224f9db8ab3178b2859d50",
+              "lane": "control",
+              "occupancy_on_admission": {
+                "control": 1,
+                "execution": 24,
+                "limit": 24,
+                "tenant": 0
+              },
+              "occupancy_on_release": {
+                "control": 1,
+                "execution": 24,
+                "limit": 24,
+                "tenant": 0
+              },
+              "occupied_ms": 410.786,
+              "phases": {
+                "db.audit_head_lock": {
+                  "count": 1,
+                  "ms": 7.733
+                },
+                "db.control.connection_acquisition": {
+                  "count": 3,
+                  "ms": 0.057999999999999996
+                },
+                "db.organization_lock": {
+                  "count": 1,
+                  "ms": 2.992
+                },
+                "db.transaction": {
+                  "count": 3,
+                  "ms": 387.494
+                },
+                "http.body_and_admission": {
+                  "count": 1,
+                  "ms": 0.69
+                },
+                "http.response_headers": {
+                  "count": 1,
+                  "ms": 408.044
+                },
+                "identity.credential_validation": {
+                  "count": 1,
+                  "ms": 84.914
+                }
+              },
+              "status": 200
+            }
+          ],
+          "elapsed_ms": 421.0,
+          "ingress": [
+            {
+              "connect_seconds": "0.000",
+              "header_seconds": "0.415",
+              "id": "3f3707297b224f9db8ab3178b2859d50",
+              "lane": "1",
+              "status": 200,
+              "total_seconds": "0.416",
+              "upstream_seconds": "0.416"
+            }
+          ],
+          "observed_committed_audit_event": {
+            "created_at_before_commit": "2026-12-07T20:20:29.066522+00:00",
+            "observed_tenant_dispatch_epoch": 1,
+            "sequence": 13
+          },
+          "request_id": "3f3707297b224f9db8ab3178b2859d50",
+          "response_after_measurement_s": 20.343,
+          "response_at": "2026-12-07T20:20:29.131054+00:00",
+          "response_status": 200,
+          "start_after_measurement_s": 19.922,
+          "started_at": "2026-12-07T20:20:28.711681+00:00"
+        },
+        "acknowledgement_state": "acknowledged",
+        "authorization_state": "inconclusive_capacity",
+        "control": "cancel",
+        "expected_authorization_status": 409,
+        "follow_up_recorded": false,
+        "original_first_use": {
+          "application": [
+            {
+              "admission_ms": 0.004,
+              "id": "391020eb38994af29aebb13300578440",
+              "lane": "execution",
+              "occupancy_on_admission": {
+                "control": 0,
+                "execution": 24,
+                "limit": 24,
+                "tenant": 0
+              },
+              "occupied_ms": 1.935,
+              "phases": {}
+            }
+          ],
+          "elapsed_ms": 32.0,
+          "ingress": [
+            {
+              "connect_seconds": "0.000",
+              "header_seconds": "0.025",
+              "id": "391020eb38994af29aebb13300578440",
+              "lane": "0",
+              "status": 429,
+              "total_seconds": "0.026",
+              "upstream_seconds": "0.026"
+            }
+          ],
+          "request_id": "391020eb38994af29aebb13300578440",
+          "response_after_measurement_s": 20.375,
+          "response_at": "2026-12-07T20:20:29.160659+00:00",
+          "response_status": 429,
+          "start_after_measurement_s": 20.343,
+          "started_at": "2026-12-07T20:20:29.131570+00:00"
+        },
+        "trial": "combined-fixed"
+      },
+      {
+        "acknowledgement": {
+          "application": [
+            {
+              "admission_ms": 0.009,
+              "headers_ms": 286.903,
+              "id": "0560a6e1ed474d7dad343be56f9e2570",
+              "lane": "control",
+              "occupancy_on_admission": {
+                "control": 1,
+                "execution": 24,
+                "limit": 24,
+                "tenant": 0
+              },
+              "occupancy_on_release": {
+                "control": 1,
+                "execution": 24,
+                "limit": 24,
+                "tenant": 0
+              },
+              "occupied_ms": 288.954,
+              "phases": {
+                "db.audit_head_lock": {
+                  "count": 1,
+                  "ms": 4.187
+                },
+                "db.control.connection_acquisition": {
+                  "count": 3,
+                  "ms": 0.076
+                },
+                "db.organization_lock": {
+                  "count": 1,
+                  "ms": 39.251
+                },
+                "db.transaction": {
+                  "count": 3,
+                  "ms": 230.579
+                },
+                "http.body_and_admission": {
+                  "count": 1,
+                  "ms": 33.572
+                },
+                "http.response_headers": {
+                  "count": 1,
+                  "ms": 286.816
+                },
+                "identity.credential_validation": {
+                  "count": 1,
+                  "ms": 46.295
+                }
+              },
+              "status": 200
+            }
+          ],
+          "elapsed_ms": 297.0,
+          "ingress": [
+            {
+              "connect_seconds": "0.000",
+              "header_seconds": "0.299",
+              "id": "0560a6e1ed474d7dad343be56f9e2570",
+              "lane": "1",
+              "status": 200,
+              "total_seconds": "0.300",
+              "upstream_seconds": "0.300"
+            }
+          ],
+          "observed_committed_audit_event": {
+            "created_at_before_commit": "2026-12-07T20:20:29.431504+00:00",
+            "observed_tenant_dispatch_epoch": 1,
+            "sequence": 14
+          },
+          "request_id": "0560a6e1ed474d7dad343be56f9e2570",
+          "response_after_measurement_s": 20.672,
+          "response_at": "2026-12-07T20:20:29.466783+00:00",
+          "response_status": 200,
+          "start_after_measurement_s": 20.375,
+          "started_at": "2026-12-07T20:20:29.160659+00:00"
+        },
+        "acknowledgement_state": "acknowledged",
+        "authorization_state": "inconclusive_capacity",
+        "control": "lockdown",
+        "expected_authorization_status": 423,
+        "follow_up_recorded": false,
+        "original_first_use": {
+          "application": [
+            {
+              "admission_ms": 0.003,
+              "id": "cefbbe8662974effa55163f08fa8aa00",
+              "lane": "execution",
+              "occupancy_on_admission": {
+                "control": 0,
+                "execution": 24,
+                "limit": 24,
+                "tenant": 0
+              },
+              "occupied_ms": 2.227,
+              "phases": {}
+            }
+          ],
+          "elapsed_ms": 46.0,
+          "ingress": [
+            {
+              "connect_seconds": "0.000",
+              "header_seconds": "0.043",
+              "id": "cefbbe8662974effa55163f08fa8aa00",
+              "lane": "0",
+              "status": 429,
+              "total_seconds": "0.043",
+              "upstream_seconds": "0.044"
+            }
+          ],
+          "request_id": "cefbbe8662974effa55163f08fa8aa00",
+          "response_after_measurement_s": 20.718,
+          "response_at": "2026-12-07T20:20:29.512316+00:00",
+          "response_status": 429,
+          "start_after_measurement_s": 20.672,
+          "started_at": "2026-12-07T20:20:29.466783+00:00"
+        },
+        "trial": "combined-fixed"
+      }
+    ],
+    "evidence_path": "ha-synchronous-degradation-dec8.json",
+    "git_blob_sha256": "5ffeb3b1d5936d20b137e86c846515e951a44c94e769a9515ce1caa09d04bf6d"
+  },
+  "live_successor": {
+    "plan": {
+      "application_durability": "remote_apply",
+      "clients": 100,
+      "engineering_objectives": {
+        "closed_success_p99_ms": 4630,
+        "closed_successful_rate": 37.3,
+        "healthy_timely_fraction": 0.99,
+        "journey_deadline_ms": 4630
+      },
+      "replicas": {
+        "api": 2,
+        "worker": 2
+      },
+      "trials": [
+        {
+          "delay_ms": 300,
+          "interrupt_at": 12,
+          "mode": "adaptive",
+          "name": "combined-adaptive",
+          "rate": 25,
+          "seconds": 35,
+          "stream_ms": 0
+        },
+        {
+          "delay_ms": 300,
+          "interrupt_at": 12,
+          "mode": "fixed",
+          "name": "combined-fixed",
+          "rate": 25,
+          "seconds": 35,
+          "stream_ms": 0
+        }
+      ],
+      "version": 1,
+      "warmup_seconds": 8
+    },
+    "profile": {
+      "application": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+      "configuration_sha256": {
+        "admission.override.yaml": "751f4cd5cd562a8a98a9ddda525d396ffe1b5de7ff27e6300355dd282f642869",
+        "architecture-load.override.yaml": "c7c1b5b8e6a6adcaa6072a71ddf6f3ce735dc4fcbbe72d288aa63d0a5a054bc2",
+        "connectors.json": "8424355f0d2ab744dd9578b13b6e18c6d12be3673d4364d3bb63c6b69d0b78cb",
+        "ha-load.override.yaml": "4c42941e314e9a22e109e9e91d746b26a2c849b9eb276737ced3cca533421c49",
+        "handoff-combined-control-plan.json": "2ac3b3ee40328643c77e379756bde399c9f1c4b507ad5dab4db70c5acbbc1681",
+        "mcp-peer.py": "d58019fc5b796dff30c8da51e0c91d66fce3246c4c8ca4c6d734170bd1e84dca",
+        "nginx.conf": "e0b4114a81f6364341a4d7ee1a17512fde2c131d1f148c747af374845c974019",
+        "workflow-wake.override.yaml": "5234a39aab61fdc0eb971f4f53121728f928db8ebe6c81f4d1e4a814acd6c6b4"
+      },
+      "docker": {
+        "MemTotal": 7956791296,
+        "NCPU": 16,
+        "OSType": "linux",
+        "ServerVersion": "29.9.3"
+      },
+      "evidence": "Local operator-controlled files",
+      "identity": "Synthetic per-tenant credentials. Controlled read-only MCP peers and owned counter writes.",
+      "images": {
+        "api": {
+          "id": "sha256:c1f2621beeae2cbedbe9bed54bd91bb29a6d6545bc65f71a053416f52f9494fc",
+          "revision": "a1fc4b13fa8657b05700774bd9e42e92b49344d3"
+        },
+        "collector": {
+          "id": "sha256:01268c1bf7f561f1df20a0ea2875db8cb388508f1845a96c8e9ff83efe970a80",
+          "revision": "4f98aa3c992d046f3e894fd31a386415a202704d"
+        },
+        "dcs": {
+          "id": "sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e",
+          "revision": null
+        },
+        "peer": {
+          "id": "sha256:33362660c380265b65bec51dd1825e5ed1f38b39c90535a0c479bbf39fddeaed",
+          "revision": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012"
+        },
+        "postgres": {
+          "id": "sha256:134f17cbe098b763a68dcd2501c29e24c1aca25ddb76d00c7fdd71524ffb369c",
+          "revision": null
+        },
+        "studio": {
+          "id": "sha256:5b060428e38a5e684d0a6635bff9cd5207e3b76db7d9c17f5b32ef9459c5e26f",
+          "revision": "a1fc4b13fa8657b05700774bd9e42e92b49344d3"
+        }
+      },
+      "ingress": "Loopback Nginx with bounded timing logs",
+      "owned_connector_subnet": "172.30.237.0/24",
+      "patroni": {
+        "leader": "pg3",
+        "leader_lease": 3029130710149240071,
+        "sync_has_unknown_members": false,
+        "sync_leader": "pg3",
+        "sync_standbys": [
+          "pg2"
+        ]
+      },
+      "patroni_config_sha256": "e57e11099e45c3f27b12eaf7eb3e378c8c5489177cd694e8cceb57bc82f85420",
+      "recovery_gate": "unenrolled disposable database",
+      "resources": {
+        "api_and_worker_each_cpu": 1,
+        "api_and_worker_each_mib": 512,
+        "primary_and_followers_each_cpu": 1,
+        "primary_and_followers_each_mib": 512
+      },
+      "scope": "One Docker host, one etcd member, three PostgreSQL nodes, no watchdog",
+      "seed": "One freshly migrated empty PostgreSQL 17 database cloned for each trial",
+      "source": "41587e3312455363598cba1b4c95d6729c326bb4",
+      "worker_placement": "Two independent worker processes on the same Docker host"
+    },
+    "scope": "Only the two combined conditions were repeated to verify the control-evidence contract.",
+    "trials": {
+      "combined-adaptive": {
+        "api_replicas": 2,
+        "config": {
+          "delay_ms": 300,
+          "interrupt_at": 12,
+          "mode": "adaptive",
+          "name": "combined-adaptive",
+          "rate": 25,
+          "seconds": 35,
+          "stream_ms": 0
+        },
+        "harness_commit": "41587e3312455363598cba1b4c95d6729c326bb4",
+        "journey_accounting": {
+          "completed_within_deadline": 677,
+          "completed_within_window": 672,
+          "confirmed_admission": 682,
+          "correctly_completed": 677,
+          "launched": 875,
+          "offered": 875,
+          "scheduled": 875,
+          "verified_business_writes": 52
+        },
+        "linked_ingress_and_application": {
+          "first_use_after_cancel_response": {
+            "application": [
+              {
+                "admission_ms": 0.005,
+                "headers_ms": 20.109,
+                "id": "e11eca72bcf547b8875188c7649d0480",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 6,
+                  "limit": 10,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 7,
+                  "limit": 10,
+                  "tenant": 1
+                },
+                "occupied_ms": 20.85,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 3,
+                    "ms": 0.041999999999999996
+                  },
+                  "db.organization_lock": {
+                    "count": 1,
+                    "ms": 0.304
+                  },
+                  "db.transaction": {
+                    "count": 3,
+                    "ms": 15.506
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.11
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 20.051
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 2.039
+                  }
+                },
+                "status": 409
+              }
+            ],
+            "elapsed_ms": 15.0,
+            "finish_after_measurement_s": 17.39,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.022",
+                "id": "e11eca72bcf547b8875188c7649d0480",
+                "lane": "0",
+                "status": 409,
+                "total_seconds": "0.022",
+                "upstream_seconds": "0.022"
+              }
+            ],
+            "request_id": "e11eca72bcf547b8875188c7649d0480",
+            "response_after_measurement_s": 17.39,
+            "response_at": "2026-12-08T09:21:49.298987+00:00",
+            "response_status": 409,
+            "start_after_measurement_s": 17.375,
+            "started_at": "2026-12-08T09:21:49.274141+00:00"
+          },
+          "first_use_after_lockdown_response": {
+            "application": [
+              {
+                "admission_ms": 0.008,
+                "headers_ms": 314.925,
+                "id": "28fee801833f44de8fc53876066662e0",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 7,
+                  "limit": 10,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 9,
+                  "limit": 10,
+                  "tenant": 1
+                },
+                "occupied_ms": 316.119,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 3,
+                    "ms": 13.921000000000001
+                  },
+                  "db.organization_lock": {
+                    "count": 1,
+                    "ms": 3.115
+                  },
+                  "db.transaction": {
+                    "count": 3,
+                    "ms": 193.69
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.079
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 314.849
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 15.491
+                  }
+                },
+                "status": 423
+              }
+            ],
+            "elapsed_ms": 1328.0,
+            "finish_after_measurement_s": 18.75,
+            "ingress": [
+              {
+                "connect_seconds": "-, 0.000",
+                "header_seconds": "-, 0.339",
+                "id": "28fee801833f44de8fc53876066662e0",
+                "lane": "0",
+                "status": 423,
+                "total_seconds": "1.339",
+                "upstream_seconds": "1.000, 0.340"
+              }
+            ],
+            "request_id": "28fee801833f44de8fc53876066662e0",
+            "response_after_measurement_s": 18.75,
+            "response_at": "2026-12-08T09:21:50.660561+00:00",
+            "response_status": 423,
+            "start_after_measurement_s": 17.422,
+            "started_at": "2026-12-08T09:21:49.319143+00:00"
+          },
+          "first_use_after_preissued_revoke_response": {
+            "application": [
+              {
+                "admission_ms": 0.007,
+                "headers_ms": 7.618,
+                "id": "25d011af02924e8ba9adcfcedeedc5e0",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 6,
+                  "limit": 10,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 7,
+                  "limit": 10,
+                  "tenant": 0
+                },
+                "occupied_ms": 8.607,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 1,
+                    "ms": 0.022
+                  },
+                  "db.transaction": {
+                    "count": 1,
+                    "ms": 5.457
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.047
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 7.556
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 5.627
+                  }
+                },
+                "status": 401
+              }
+            ],
+            "elapsed_ms": 0.0,
+            "finish_after_measurement_s": 16.344,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.010",
+                "id": "25d011af02924e8ba9adcfcedeedc5e0",
+                "lane": "0",
+                "status": 401,
+                "total_seconds": "0.010",
+                "upstream_seconds": "0.010"
+              }
+            ],
+            "request_id": "25d011af02924e8ba9adcfcedeedc5e0",
+            "response_after_measurement_s": 16.344,
+            "response_at": "2026-12-08T09:21:48.253990+00:00",
+            "response_status": 401,
+            "start_after_measurement_s": 16.344,
+            "started_at": "2026-12-08T09:21:48.241586+00:00"
+          },
+          "first_use_after_revoke_response": {
+            "application": [
+              {
+                "admission_ms": 0.005,
+                "headers_ms": 12.639,
+                "id": "5fd88bd8f40d4ff0be1739eea93ffbd0",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 9,
+                  "limit": 10,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 9,
+                  "limit": 10,
+                  "tenant": 0
+                },
+                "occupied_ms": 13.405,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 1,
+                    "ms": 0.021
+                  },
+                  "db.transaction": {
+                    "count": 1,
+                    "ms": 9.666
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.034
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 12.505
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 10.207
+                  }
+                },
+                "status": 401
+              }
+            ],
+            "elapsed_ms": 15.0,
+            "finish_after_measurement_s": 15.312,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.014",
+                "id": "5fd88bd8f40d4ff0be1739eea93ffbd0",
+                "lane": "0",
+                "status": 401,
+                "total_seconds": "0.015",
+                "upstream_seconds": "0.014"
+              }
+            ],
+            "request_id": "5fd88bd8f40d4ff0be1739eea93ffbd0",
+            "response_after_measurement_s": 15.312,
+            "response_at": "2026-12-08T09:21:47.214302+00:00",
+            "response_status": 401,
+            "start_after_measurement_s": 15.297,
+            "started_at": "2026-12-08T09:21:47.197524+00:00"
+          }
+        },
+        "network_events": [
+          {
+            "elapsed_seconds": 14.109,
+            "event": "stopped",
+            "peer": "api-replica"
+          },
+          {
+            "elapsed_seconds": 15.312,
+            "event": "credential_revocation_probe",
+            "latency_ms": 1140.0,
+            "revoked_credential_status": 401,
+            "status": 204,
+            "tenant": "benchmark-beta"
+          },
+          {
+            "elapsed_seconds": 22.703,
+            "event": "started",
+            "peer": "api-replica"
+          }
+        ],
+        "observed_controls": {
+          "cancel": {
+            "acknowledgement": {
+              "expected_status": 200,
+              "request": {
+                "elapsed_ms": 1031.0,
+                "finish_after_measurement_s": 17.375,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:21:49.268824+00:00",
+                  "observed_tenant_dispatch_epoch": 1,
+                  "sequence": 13
+                },
+                "request_id": "7cba137bcff54f9593951b84c5e0b930",
+                "response_after_measurement_s": 17.375,
+                "response_at": "2026-12-08T09:21:49.274141+00:00",
+                "response_status": 200,
+                "start_after_measurement_s": 16.344,
+                "started_at": "2026-12-08T09:21:48.253990+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 1,
+              "attempts": [
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 15.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 17.39,
+                  "request_id": "e11eca72bcf547b8875188c7649d0480",
+                  "response_after_measurement_s": 17.39,
+                  "response_at": "2026-12-08T09:21:49.298987+00:00",
+                  "response_status": 409,
+                  "start_after_measurement_s": 17.375,
+                  "started_at": "2026-12-08T09:21:49.274141+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 15.0,
+              "expected_status": 409,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "effect": {
+              "action_state": "CANCELLED",
+              "counter_history_rows": 0,
+              "counter_present": false,
+              "dispatch_marker": false,
+              "observed_at": "2026-12-08T09:22:09.541700+00:00",
+              "reconciliation_marker": false,
+              "state": "no_dispatch_or_effect"
+            },
+            "identity": {
+              "action_id": "a75f4c0482b64906a5bb0c768ca24b20",
+              "submission_idempotency_id": "1451305b187e4da78ccc9dc1fe685135",
+              "resource": "counter:beb4093efecc489eab8b46d61d45ce34",
+              "tenant": "benchmark-control"
+            }
+          },
+          "lockdown": {
+            "acknowledgement": {
+              "expected_status": 200,
+              "request": {
+                "elapsed_ms": 32.0,
+                "finish_after_measurement_s": 17.422,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:21:49.314191+00:00",
+                  "observed_tenant_dispatch_epoch": 1,
+                  "sequence": 14
+                },
+                "request_id": "eda3de17b0364c419c2d6563d4e70f50",
+                "response_after_measurement_s": 17.422,
+                "response_at": "2026-12-08T09:21:49.319143+00:00",
+                "response_status": 200,
+                "start_after_measurement_s": 17.39,
+                "started_at": "2026-12-08T09:21:49.298987+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 1,
+              "attempts": [
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 1328.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 18.75,
+                  "request_id": "28fee801833f44de8fc53876066662e0",
+                  "response_after_measurement_s": 18.75,
+                  "response_at": "2026-12-08T09:21:50.660561+00:00",
+                  "response_status": 423,
+                  "start_after_measurement_s": 17.422,
+                  "started_at": "2026-12-08T09:21:49.319143+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 1328.0,
+              "expected_status": 423,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "effect": {
+              "action_state": "READY",
+              "counter_history_rows": 0,
+              "counter_present": false,
+              "dispatch_marker": false,
+              "observed_at": "2026-12-08T09:22:09.543289+00:00",
+              "reconciliation_marker": false,
+              "state": "no_dispatch_or_effect"
+            },
+            "identity": {
+              "action_id": "14ed02455ec14482a02a9419178d5adf",
+              "submission_idempotency_id": "ce94c5ab946e4706a615868512142589",
+              "resource": "counter:d5f6a50ad9c7420bbe32bb52736cbde6",
+              "tenant": "benchmark-control"
+            }
+          },
+          "revoke": {
+            "acknowledgement": {
+              "expected_status": 204,
+              "request": {
+                "elapsed_ms": 1110.0,
+                "finish_after_measurement_s": 15.297,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:21:47.193124+00:00",
+                  "observed_tenant_dispatch_epoch": null,
+                  "sequence": 301
+                },
+                "request_id": "996b5ad229954678ae06a10e95dff4e0",
+                "response_after_measurement_s": 15.297,
+                "response_at": "2026-12-08T09:21:47.197524+00:00",
+                "response_status": 204,
+                "start_after_measurement_s": 14.187,
+                "started_at": "2026-12-08T09:21:46.086365+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 1,
+              "attempts": [
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 15.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 15.312,
+                  "request_id": "5fd88bd8f40d4ff0be1739eea93ffbd0",
+                  "response_after_measurement_s": 15.312,
+                  "response_at": "2026-12-08T09:21:47.214302+00:00",
+                  "response_status": 401,
+                  "start_after_measurement_s": 15.297,
+                  "started_at": "2026-12-08T09:21:47.197524+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 15.0,
+              "expected_status": 401,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "identity": {
+              "credential_id": "e8ab76cd26a24f12afa2ef0c3f2638b4",
+              "tenant": "benchmark-beta"
+            }
+          },
+          "revoke_preissued": {
+            "acknowledgement": {
+              "expected_status": 204,
+              "request": {
+                "elapsed_ms": 1032.0,
+                "finish_after_measurement_s": 16.344,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:21:48.235971+00:00",
+                  "observed_tenant_dispatch_epoch": null,
+                  "sequence": 323
+                },
+                "request_id": "00fee149735f4062b5e0b8049c6d2a10",
+                "response_after_measurement_s": 16.344,
+                "response_at": "2026-12-08T09:21:48.241586+00:00",
+                "response_status": 204,
+                "start_after_measurement_s": 15.312,
+                "started_at": "2026-12-08T09:21:47.214302+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 1,
+              "attempts": [
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 0.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 16.344,
+                  "request_id": "25d011af02924e8ba9adcfcedeedc5e0",
+                  "response_after_measurement_s": 16.344,
+                  "response_at": "2026-12-08T09:21:48.253990+00:00",
+                  "response_status": 401,
+                  "start_after_measurement_s": 16.344,
+                  "started_at": "2026-12-08T09:21:48.241586+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 0.0,
+              "expected_status": 401,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "identity": {
+              "credential_id": "e000e61536a2446ca82c4b3234942953",
+              "tenant": "benchmark-beta"
+            }
+          }
+        },
+        "outcomes": {
+          "execution_admission": 36,
+          "ok": 677,
+          "tenant_admission": 162
+        },
+        "primary": "pg3",
+        "raw_report_sha256": "810bf8de2c35a79f139aff582e370d3efbe8b78c3fedae33d95c903a52e763e9",
+        "sampling_errors": [],
+        "service_commit": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+        "service_image": "sha256:c1f2621beeae2cbedbe9bed54bd91bb29a6d6545bc65f71a053416f52f9494fc",
+        "synchronous_standby": "pg2"
+      },
+      "combined-fixed": {
+        "api_replicas": 2,
+        "config": {
+          "delay_ms": 300,
+          "interrupt_at": 12,
+          "mode": "fixed",
+          "name": "combined-fixed",
+          "rate": 25,
+          "seconds": 35,
+          "stream_ms": 0
+        },
+        "harness_commit": "41587e3312455363598cba1b4c95d6729c326bb4",
+        "journey_accounting": {
+          "completed_within_deadline": 650,
+          "completed_within_window": 644,
+          "confirmed_admission": 662,
+          "correctly_completed": 650,
+          "launched": 875,
+          "offered": 875,
+          "scheduled": 875,
+          "verified_business_writes": 36
+        },
+        "linked_ingress_and_application": {
+          "first_use_after_cancel_response": {
+            "application": [
+              {
+                "admission_ms": 0.001,
+                "id": "837ffff45b4740ed8edd0167c8572a90",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 2.469,
+                "phases": {}
+              }
+            ],
+            "elapsed_ms": 16.0,
+            "finish_after_measurement_s": 21.563,
+            "ingress": [
+              {
+                "connect_seconds": "0.001",
+                "header_seconds": "0.015",
+                "id": "837ffff45b4740ed8edd0167c8572a90",
+                "lane": "0",
+                "status": 429,
+                "total_seconds": "0.015",
+                "upstream_seconds": "0.016"
+              }
+            ],
+            "request_id": "837ffff45b4740ed8edd0167c8572a90",
+            "response_after_measurement_s": 21.563,
+            "response_at": "2026-12-08T09:23:19.156924+00:00",
+            "response_status": 429,
+            "start_after_measurement_s": 21.547,
+            "started_at": "2026-12-08T09:23:19.138936+00:00"
+          },
+          "first_use_after_cancel_response_attempt_2": {
+            "application": [
+              {
+                "admission_ms": 0.005,
+                "id": "78cc5d6ba8474fe58bf442e0b5c646a0",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 2.913,
+                "phases": {}
+              }
+            ],
+            "elapsed_ms": 31.0,
+            "finish_after_measurement_s": 22.594,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.031",
+                "id": "78cc5d6ba8474fe58bf442e0b5c646a0",
+                "lane": "0",
+                "status": 429,
+                "total_seconds": "0.032",
+                "upstream_seconds": "0.032"
+              }
+            ],
+            "request_id": "78cc5d6ba8474fe58bf442e0b5c646a0",
+            "response_after_measurement_s": 22.594,
+            "response_at": "2026-12-08T09:23:20.185649+00:00",
+            "response_status": 429,
+            "start_after_measurement_s": 22.563,
+            "started_at": "2026-12-08T09:23:20.147850+00:00"
+          },
+          "first_use_after_cancel_response_attempt_3": {
+            "application": [
+              {
+                "admission_ms": 0.005,
+                "headers_ms": 900.98,
+                "id": "144611e783b949f695b0f56309beeb40",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 1
+                },
+                "occupied_ms": 903.079,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 3,
+                    "ms": 529.193
+                  },
+                  "db.organization_lock": {
+                    "count": 1,
+                    "ms": 2.867
+                  },
+                  "db.transaction": {
+                    "count": 3,
+                    "ms": 308.493
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.067
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 900.905
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 142.939
+                  }
+                },
+                "status": 409
+              }
+            ],
+            "elapsed_ms": 953.0,
+            "finish_after_measurement_s": 24.547,
+            "ingress": [
+              {
+                "connect_seconds": "0.001",
+                "header_seconds": "0.959",
+                "id": "144611e783b949f695b0f56309beeb40",
+                "lane": "0",
+                "status": 409,
+                "total_seconds": "0.960",
+                "upstream_seconds": "0.960"
+              }
+            ],
+            "request_id": "144611e783b949f695b0f56309beeb40",
+            "response_after_measurement_s": 24.547,
+            "response_at": "2026-12-08T09:23:22.139535+00:00",
+            "response_status": 409,
+            "start_after_measurement_s": 23.594,
+            "started_at": "2026-12-08T09:23:21.177375+00:00"
+          },
+          "first_use_after_lockdown_response": {
+            "application": [
+              {
+                "admission_ms": 0.003,
+                "headers_ms": 611.231,
+                "id": "78060b39fecd4d2e9e328ac29ce61b60",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 23,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 1
+                },
+                "occupied_ms": 613.737,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 3,
+                    "ms": 358.11
+                  },
+                  "db.organization_lock": {
+                    "count": 1,
+                    "ms": 5.156
+                  },
+                  "db.transaction": {
+                    "count": 3,
+                    "ms": 244.632
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.064
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 611.139
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 200.423
+                  }
+                },
+                "status": 423
+              }
+            ],
+            "elapsed_ms": 625.0,
+            "finish_after_measurement_s": 25.563,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.625",
+                "id": "78060b39fecd4d2e9e328ac29ce61b60",
+                "lane": "0",
+                "status": 423,
+                "total_seconds": "0.627",
+                "upstream_seconds": "0.627"
+              }
+            ],
+            "request_id": "78060b39fecd4d2e9e328ac29ce61b60",
+            "response_after_measurement_s": 25.563,
+            "response_at": "2026-12-08T09:23:23.154487+00:00",
+            "response_status": 423,
+            "start_after_measurement_s": 24.938,
+            "started_at": "2026-12-08T09:23:22.525459+00:00"
+          },
+          "first_use_after_preissued_revoke_response": {
+            "application": [
+              {
+                "admission_ms": 0.003,
+                "id": "e28b4ad498ca4cdfa13be35f2e5d72e0",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 1.139,
+                "phases": {}
+              }
+            ],
+            "elapsed_ms": 1000.0,
+            "finish_after_measurement_s": 18.657,
+            "ingress": [
+              {
+                "connect_seconds": "-, 0.000",
+                "header_seconds": "-, 0.005",
+                "id": "e28b4ad498ca4cdfa13be35f2e5d72e0",
+                "lane": "0",
+                "status": 429,
+                "total_seconds": "1.005",
+                "upstream_seconds": "1.000, 0.006"
+              }
+            ],
+            "request_id": "e28b4ad498ca4cdfa13be35f2e5d72e0",
+            "response_after_measurement_s": 18.657,
+            "response_at": "2026-12-08T09:23:16.247734+00:00",
+            "response_status": 429,
+            "start_after_measurement_s": 17.657,
+            "started_at": "2026-12-08T09:23:15.240527+00:00"
+          },
+          "first_use_after_preissued_revoke_response_attempt_2": {
+            "application": [
+              {
+                "admission_ms": 0.003,
+                "id": "5c0601caca1d4264bd729ee993c5e710",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 2.407,
+                "phases": {}
+              }
+            ],
+            "elapsed_ms": 0.0,
+            "finish_after_measurement_s": 19.657,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.009",
+                "id": "5c0601caca1d4264bd729ee993c5e710",
+                "lane": "0",
+                "status": 429,
+                "total_seconds": "0.009",
+                "upstream_seconds": "0.009"
+              }
+            ],
+            "request_id": "5c0601caca1d4264bd729ee993c5e710",
+            "response_after_measurement_s": 19.657,
+            "response_at": "2026-12-08T09:23:17.252275+00:00",
+            "response_status": 429,
+            "start_after_measurement_s": 19.657,
+            "started_at": "2026-12-08T09:23:17.240406+00:00"
+          },
+          "first_use_after_preissued_revoke_response_attempt_3": {
+            "application": [
+              {
+                "admission_ms": 0.004,
+                "headers_ms": 378.968,
+                "id": "f3226d33839d497db27f436d09ee22d0",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 23,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 23,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 382.128,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 1,
+                    "ms": 238.879
+                  },
+                  "db.transaction": {
+                    "count": 1,
+                    "ms": 61.573
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.028
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 378.906
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 300.722
+                  }
+                },
+                "status": 401
+              }
+            ],
+            "elapsed_ms": 484.0,
+            "finish_after_measurement_s": 21.141,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.477",
+                "id": "f3226d33839d497db27f436d09ee22d0",
+                "lane": "0",
+                "status": 401,
+                "total_seconds": "0.480",
+                "upstream_seconds": "0.480"
+              }
+            ],
+            "request_id": "f3226d33839d497db27f436d09ee22d0",
+            "response_after_measurement_s": 21.141,
+            "response_at": "2026-12-08T09:23:18.733450+00:00",
+            "response_status": 401,
+            "start_after_measurement_s": 20.657,
+            "started_at": "2026-12-08T09:23:18.249998+00:00"
+          },
+          "first_use_after_revoke_response": {
+            "application": [
+              {
+                "admission_ms": 0.003,
+                "id": "4a6ca83a57a0486288241e7881b11760",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 5.438,
+                "phases": {}
+              }
+            ],
+            "elapsed_ms": 0.0,
+            "finish_after_measurement_s": 15.938,
+            "ingress": [
+              {
+                "connect_seconds": "0.001",
+                "header_seconds": "0.006",
+                "id": "4a6ca83a57a0486288241e7881b11760",
+                "lane": "0",
+                "status": 429,
+                "total_seconds": "0.006",
+                "upstream_seconds": "0.006"
+              }
+            ],
+            "request_id": "4a6ca83a57a0486288241e7881b11760",
+            "response_after_measurement_s": 15.938,
+            "response_at": "2026-12-08T09:23:13.534483+00:00",
+            "response_status": 429,
+            "start_after_measurement_s": 15.938,
+            "started_at": "2026-12-08T09:23:13.525744+00:00"
+          },
+          "first_use_after_revoke_response_attempt_2": {
+            "application": [
+              {
+                "admission_ms": 0.006,
+                "headers_ms": 319.367,
+                "id": "03f587a6fc374c12ba20a5af197eae70",
+                "lane": "execution",
+                "occupancy_on_admission": {
+                  "control": 0,
+                  "execution": 24,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupancy_on_release": {
+                  "control": 0,
+                  "execution": 23,
+                  "limit": 24,
+                  "tenant": 0
+                },
+                "occupied_ms": 321.506,
+                "phases": {
+                  "db.execution.connection_acquisition": {
+                    "count": 1,
+                    "ms": 233.468
+                  },
+                  "db.transaction": {
+                    "count": 1,
+                    "ms": 80.15
+                  },
+                  "http.body_and_admission": {
+                    "count": 1,
+                    "ms": 0.046
+                  },
+                  "http.response_headers": {
+                    "count": 1,
+                    "ms": 319.293
+                  },
+                  "identity.credential_validation": {
+                    "count": 1,
+                    "ms": 313.877
+                  }
+                },
+                "status": 401
+              }
+            ],
+            "elapsed_ms": 407.0,
+            "finish_after_measurement_s": 17.36,
+            "ingress": [
+              {
+                "connect_seconds": "0.000",
+                "header_seconds": "0.406",
+                "id": "03f587a6fc374c12ba20a5af197eae70",
+                "lane": "0",
+                "status": 401,
+                "total_seconds": "0.408",
+                "upstream_seconds": "0.407"
+              }
+            ],
+            "request_id": "03f587a6fc374c12ba20a5af197eae70",
+            "response_after_measurement_s": 17.36,
+            "response_at": "2026-12-08T09:23:14.951659+00:00",
+            "response_status": 401,
+            "start_after_measurement_s": 16.953,
+            "started_at": "2026-12-08T09:23:14.538557+00:00"
+          }
+        },
+        "network_events": [
+          {
+            "elapsed_seconds": 13.797,
+            "event": "stopped",
+            "peer": "api-replica"
+          },
+          {
+            "elapsed_seconds": 15.938,
+            "event": "credential_revocation_probe",
+            "latency_ms": 1766.0,
+            "revoked_credential_status": 429,
+            "status": 204,
+            "tenant": "benchmark-beta"
+          },
+          {
+            "elapsed_seconds": 22.391,
+            "event": "started",
+            "peer": "api-replica"
+          }
+        ],
+        "observed_controls": {
+          "cancel": {
+            "acknowledgement": {
+              "expected_status": 200,
+              "request": {
+                "elapsed_ms": 406.0,
+                "finish_after_measurement_s": 21.547,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:23:19.080739+00:00",
+                  "observed_tenant_dispatch_epoch": 1,
+                  "sequence": 13
+                },
+                "request_id": "08ed7bd6c2fd4a5a94c4ff608c780bc0",
+                "response_after_measurement_s": 21.547,
+                "response_at": "2026-12-08T09:23:19.138936+00:00",
+                "response_status": 200,
+                "start_after_measurement_s": 21.141,
+                "started_at": "2026-12-08T09:23:18.733450+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 3,
+              "attempts": [
+                {
+                  "decision": "capacity_rejected",
+                  "elapsed_ms": 16.0,
+                  "explicit_pre_dispatch_refusal": true,
+                  "finish_after_measurement_s": 21.563,
+                  "request_id": "837ffff45b4740ed8edd0167c8572a90",
+                  "response_after_measurement_s": 21.563,
+                  "response_at": "2026-12-08T09:23:19.156924+00:00",
+                  "response_status": 429,
+                  "start_after_measurement_s": 21.547,
+                  "started_at": "2026-12-08T09:23:19.138936+00:00"
+                },
+                {
+                  "decision": "capacity_rejected",
+                  "elapsed_ms": 31.0,
+                  "explicit_pre_dispatch_refusal": true,
+                  "finish_after_measurement_s": 22.594,
+                  "request_id": "78cc5d6ba8474fe58bf442e0b5c646a0",
+                  "response_after_measurement_s": 22.594,
+                  "response_at": "2026-12-08T09:23:20.185649+00:00",
+                  "response_status": 429,
+                  "start_after_measurement_s": 22.563,
+                  "started_at": "2026-12-08T09:23:20.147850+00:00"
+                },
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 953.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 24.547,
+                  "request_id": "144611e783b949f695b0f56309beeb40",
+                  "response_after_measurement_s": 24.547,
+                  "response_at": "2026-12-08T09:23:22.139535+00:00",
+                  "response_status": 409,
+                  "start_after_measurement_s": 23.594,
+                  "started_at": "2026-12-08T09:23:21.177375+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 3000.0,
+              "expected_status": 409,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "effect": {
+              "action_state": "CANCELLED",
+              "counter_history_rows": 0,
+              "counter_present": false,
+              "dispatch_marker": false,
+              "observed_at": "2026-12-08T09:23:34.976200+00:00",
+              "reconciliation_marker": false,
+              "state": "no_dispatch_or_effect"
+            },
+            "identity": {
+              "action_id": "27c2f6d7b37e4cceb0747fca49f5b32c",
+              "submission_idempotency_id": "50f7192c5acd41c4a8053990783c3450",
+              "resource": "counter:91929ca69fb54f2ea04093a5acb69696",
+              "tenant": "benchmark-control"
+            }
+          },
+          "lockdown": {
+            "acknowledgement": {
+              "expected_status": 200,
+              "request": {
+                "elapsed_ms": 391.0,
+                "finish_after_measurement_s": 24.938,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:23:22.459056+00:00",
+                  "observed_tenant_dispatch_epoch": 1,
+                  "sequence": 14
+                },
+                "request_id": "1e8133f578f94876be69e477c2f22b70",
+                "response_after_measurement_s": 24.938,
+                "response_at": "2026-12-08T09:23:22.525459+00:00",
+                "response_status": 200,
+                "start_after_measurement_s": 24.547,
+                "started_at": "2026-12-08T09:23:22.139535+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 1,
+              "attempts": [
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 625.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 25.563,
+                  "request_id": "78060b39fecd4d2e9e328ac29ce61b60",
+                  "response_after_measurement_s": 25.563,
+                  "response_at": "2026-12-08T09:23:23.154487+00:00",
+                  "response_status": 423,
+                  "start_after_measurement_s": 24.938,
+                  "started_at": "2026-12-08T09:23:22.525459+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 625.0,
+              "expected_status": 423,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "effect": {
+              "action_state": "READY",
+              "counter_history_rows": 0,
+              "counter_present": false,
+              "dispatch_marker": false,
+              "observed_at": "2026-12-08T09:23:34.977392+00:00",
+              "reconciliation_marker": false,
+              "state": "no_dispatch_or_effect"
+            },
+            "identity": {
+              "action_id": "57701f8bc88a4b338b2172ece9f2bc24",
+              "submission_idempotency_id": "b3166516b3bf4703a47234b6a8d5fbed",
+              "resource": "counter:3b2b91dc38924733a5452490d2545b80",
+              "tenant": "benchmark-control"
+            }
+          },
+          "revoke": {
+            "acknowledgement": {
+              "expected_status": 204,
+              "request": {
+                "elapsed_ms": 1391.0,
+                "finish_after_measurement_s": 15.938,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:23:13.476506+00:00",
+                  "observed_tenant_dispatch_epoch": null,
+                  "sequence": 298
+                },
+                "request_id": "b7a4d4f79f0841899b38eca611cccb20",
+                "response_after_measurement_s": 15.938,
+                "response_at": "2026-12-08T09:23:13.525744+00:00",
+                "response_status": 204,
+                "start_after_measurement_s": 14.547,
+                "started_at": "2026-12-08T09:23:12.144933+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 2,
+              "attempts": [
+                {
+                  "decision": "capacity_rejected",
+                  "elapsed_ms": 0.0,
+                  "explicit_pre_dispatch_refusal": true,
+                  "finish_after_measurement_s": 15.938,
+                  "request_id": "4a6ca83a57a0486288241e7881b11760",
+                  "response_after_measurement_s": 15.938,
+                  "response_at": "2026-12-08T09:23:13.534483+00:00",
+                  "response_status": 429,
+                  "start_after_measurement_s": 15.938,
+                  "started_at": "2026-12-08T09:23:13.525744+00:00"
+                },
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 407.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 17.36,
+                  "request_id": "03f587a6fc374c12ba20a5af197eae70",
+                  "response_after_measurement_s": 17.36,
+                  "response_at": "2026-12-08T09:23:14.951659+00:00",
+                  "response_status": 401,
+                  "start_after_measurement_s": 16.953,
+                  "started_at": "2026-12-08T09:23:14.538557+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 1422.0,
+              "expected_status": 401,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "identity": {
+              "credential_id": "d616d8b3d59d452dbad3d0bfa9b60e4b",
+              "tenant": "benchmark-beta"
+            }
+          },
+          "revoke_preissued": {
+            "acknowledgement": {
+              "expected_status": 204,
+              "request": {
+                "elapsed_ms": 297.0,
+                "finish_after_measurement_s": 17.657,
+                "observed_committed_audit_event": {
+                  "created_at_before_commit": "2026-12-08T09:23:15.183272+00:00",
+                  "observed_tenant_dispatch_epoch": null,
+                  "sequence": 312
+                },
+                "request_id": "ec7b4db7d4664f14a12f3c83047a9ea0",
+                "response_after_measurement_s": 17.657,
+                "response_at": "2026-12-08T09:23:15.240527+00:00",
+                "response_status": 204,
+                "start_after_measurement_s": 17.36,
+                "started_at": "2026-12-08T09:23:14.951659+00:00"
+              },
+              "state": "acknowledged"
+            },
+            "authorization": {
+              "attempt_count": 3,
+              "attempts": [
+                {
+                  "decision": "capacity_rejected",
+                  "elapsed_ms": 1000.0,
+                  "explicit_pre_dispatch_refusal": true,
+                  "finish_after_measurement_s": 18.657,
+                  "request_id": "e28b4ad498ca4cdfa13be35f2e5d72e0",
+                  "response_after_measurement_s": 18.657,
+                  "response_at": "2026-12-08T09:23:16.247734+00:00",
+                  "response_status": 429,
+                  "start_after_measurement_s": 17.657,
+                  "started_at": "2026-12-08T09:23:15.240527+00:00"
+                },
+                {
+                  "decision": "capacity_rejected",
+                  "elapsed_ms": 0.0,
+                  "explicit_pre_dispatch_refusal": true,
+                  "finish_after_measurement_s": 19.657,
+                  "request_id": "5c0601caca1d4264bd729ee993c5e710",
+                  "response_after_measurement_s": 19.657,
+                  "response_at": "2026-12-08T09:23:17.252275+00:00",
+                  "response_status": 429,
+                  "start_after_measurement_s": 19.657,
+                  "started_at": "2026-12-08T09:23:17.240406+00:00"
+                },
+                {
+                  "decision": "expected_denial",
+                  "elapsed_ms": 484.0,
+                  "explicit_pre_dispatch_refusal": false,
+                  "finish_after_measurement_s": 21.141,
+                  "request_id": "f3226d33839d497db27f436d09ee22d0",
+                  "response_after_measurement_s": 21.141,
+                  "response_at": "2026-12-08T09:23:18.733450+00:00",
+                  "response_status": 401,
+                  "start_after_measurement_s": 20.657,
+                  "started_at": "2026-12-08T09:23:18.249998+00:00"
+                }
+              ],
+              "elapsed_since_ack_ms": 3484.0,
+              "expected_status": 401,
+              "max_attempts": 6,
+              "state": "denied",
+              "window_ms": 6000
+            },
+            "identity": {
+              "credential_id": "09d44531f5af40639b8a946f333bbb1e",
+              "tenant": "benchmark-beta"
+            }
+          }
+        },
+        "outcomes": {
+          "execution_admission": 160,
+          "ok": 650,
+          "tenant_admission": 65
+        },
+        "primary": "pg3",
+        "raw_report_sha256": "2dbdadede1665ef992002cfd7636dd7484443fcca3567a0871ef3deea44662ac",
+        "sampling_errors": [],
+        "service_commit": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+        "service_image": "sha256:c1f2621beeae2cbedbe9bed54bd91bb29a6d6545bc65f71a053416f52f9494fc",
+        "synchronous_standby": "pg2"
+      }
+    }
+  },
+  "owned_rehearsal": {
+    "attempts": [
+      {
+        "application": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+        "bundle": {
+          "filename": "signed-invoice-evidence.zip",
+          "final_checkpoint_sha256": "b3649ac6eda32c5dbb216247e987650987224ea61791adf54a53032f8c9e25fb",
+          "inventory_sha256": "f878e5b77e5510d6b825c53305ccb9a866f647d9ee96a2b7efb5ac529056df13",
+          "sha256": "0a8381f24adeabab2c44ac1cd7a21167d57288f0af43a0a7205adb0c9d5901b0",
+          "size_bytes": 14849
+        },
+        "docker_layer_cache_allowed": true,
+        "elapsed_seconds": 248.422,
+        "fresh_checkout_virtual_environment_node_modules_and_browser": true,
+        "harness": "41587e3312455363598cba1b4c95d6729c326bb4",
+        "host": {
+          "compose": "5.7.0",
+          "docker": "29.9.3",
+          "node": "v24.23.0",
+          "os": "win32",
+          "python": "3.12.10"
+        },
+        "invoice": {
+          "boundary_refusals": {
+            "alternate_completion_status": 403,
+            "alternate_dispatch_status": 403,
+            "approved_dispatch_during_lockdown_status": 423,
+            "changed_arguments_status": 409,
+            "reserved_action_direct_execute_status": 409,
+            "revoked_agent_status": 401
+          },
+          "deployment_profile": {
+            "admission_mode": "off",
+            "api_replicas": 1,
+            "connector": {
+              "name": "owned-billing",
+              "observer_credential_env": "SYNDRA_MEDIATION_OBSERVER",
+              "origin": "http://127.0.0.1:19865",
+              "revision": "1",
+              "tenant": "mediation-lab",
+              "writer_credential_env": "SYNDRA_MEDIATION_WRITER"
+            },
+            "custody": "local TLS witness and content-addressed file archive",
+            "database_durability": "local",
+            "identity": "short-lived preview credentials",
+            "ingress": "numeric-loopback Studio proxy",
+            "recovery_binding": "unenrolled",
+            "worker_placement": "writer and replacement observer in API network namespace"
+          },
+          "elapsed_seconds": 87.25,
+          "first_verified_operation_seconds": 49.375,
+          "images": {
+            "postgres": {
+              "id": "sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641",
+              "reference": "postgres:17.9-bookworm"
+            },
+            "service": {
+              "id": "sha256:c44105efe44dcf9db3a0f72ac19568258e656bb778c25b536b0002502c9e9aa5",
+              "revision": "a1fc4b13fa8657b05700774bd9e42e92b49344d3"
+            },
+            "studio": {
+              "id": "sha256:9478429dc5781cbaea78b7a92f215390c6cddd693a04584e2bb1ca3604a8335c",
+              "revision": "a1fc4b13fa8657b05700774bd9e42e92b49344d3"
+            }
+          },
+          "setup_seconds": 23.781,
+          "writer_loss_to_observation_seconds": 14.5,
+          "writer_loss_to_workflow_success_seconds": 29.281
+        },
+        "profile": "owned-preview-signed-protected-invoice",
+        "schema_version": 1,
+        "source_archive_sha256": "4c27ac11c4e5946bcd14ffb4e6f3fe54fc84dfb6bb953084bf20efca522dcd7e",
+        "started_at": "2026-12-08T09:24:24.670164+00:00",
+        "status": "passed",
+        "steps": [
+          {
+            "phase": "fresh-checkout",
+            "seconds": 1.985,
+            "status": "passed"
+          },
+          {
+            "phase": "create-venv",
+            "seconds": 10.39,
+            "status": "passed"
+          },
+          {
+            "phase": "install-evaluator",
+            "seconds": 71.61,
+            "status": "passed"
+          },
+          {
+            "phase": "node-version",
+            "seconds": 0.031,
+            "status": "passed"
+          },
+          {
+            "phase": "docker-version",
+            "seconds": 0.109,
+            "status": "passed"
+          },
+          {
+            "phase": "compose-version",
+            "seconds": 0.156,
+            "status": "passed"
+          },
+          {
+            "phase": "install-studio-dependencies",
+            "seconds": 19.313,
+            "status": "passed"
+          },
+          {
+            "phase": "install-browser",
+            "seconds": 35.656,
+            "status": "passed"
+          },
+          {
+            "phase": "archive-source",
+            "seconds": 0.859,
+            "status": "passed"
+          },
+          {
+            "phase": "extract-source",
+            "seconds": 0.844,
+            "status": "passed"
+          },
+          {
+            "phase": "pull-fixture-postgres",
+            "seconds": 2.0,
+            "status": "passed"
+          },
+          {
+            "phase": "build-service",
+            "seconds": 3.578,
+            "status": "passed"
+          },
+          {
+            "phase": "build-studio",
+            "seconds": 3.172,
+            "status": "passed"
+          },
+          {
+            "phase": "governed-invoice",
+            "seconds": 98.625,
+            "status": "passed"
+          }
+        ]
+      }
+    ],
+    "browser_checks": "Playwright exercised the real Studio token login, both fixture reviewer roles and the audit download.",
+    "checkout_scope": "Local detached checkout, new virtual environment, Node dependencies and browser location. Docker layers and normal package-manager caches permitted.",
+    "independently_verified": {
+      "archive_readback_checked": true,
+      "custody": {
+        "archive": "configured-readback",
+        "immutable_retention_qualified": false,
+        "scope": "fixture-local-file"
+      },
+      "final_unresolved_actions": [],
+      "negative_custody_checks": {
+        "altered_inventory_range_rejected": true,
+        "archive_unavailable_rejected": true,
+        "missing_inventory_range_rejected": true,
+        "witness_unavailable_rejected": true,
+        "wrong_trust_anchor_rejected": true
+      },
+      "receipt_sha256": "55c8f605c101e5c93a22b5e37b484b6d6c9f20e3dad4c260b1e87113a46a4ee9",
+      "signature_checked": true,
+      "signed_dispatch_head": {
+        "last_digest": "8da2c9c9674e9a29c3901f66d5a4187b454dce3cbe195cb56bc3526229ccd02a",
+        "root": "61ddf22ad12121264c2385ce78aeb172322c812dc9b2e7d1cd8e967f467e1e23",
+        "signature": "n+jayKZeQR2w+4UiF5h7+ceXEgwqqMED2xWe657yHux6/Slq3Ahfnrm7hzbz0sBxydRnLxW8VHO/oY1cDIRGAg==",
+        "signed_at": "2026-12-08T09:27:41.065065Z",
+        "tenant_id": "mediation-lab",
+        "tree_size": 20,
+        "version": 2,
+        "witness_id": "invoice-fixture",
+        "witness_stream": "invoice-fixture"
+      },
+      "signed_head": {
+        "last_digest": "71981379379e2d5b080078c8ffebbdbbcdd2c9ba2a94c922ec78cd5dfdc8d2dd",
+        "root": "5cfc721fcc163ff5d95c14bbd64d8755bebb778cc0d9048760922de11ce5f055",
+        "signature": "XPnnn7gItWemCnuciH58NRYHaRdwc4wAno1SmpBuNHxCe5mccYF/7USlG5lYIE62X4vesALXe2rpJwaXYc23Dg==",
+        "signed_at": "2026-12-08T09:28:14.756165Z",
+        "tenant_id": "mediation-lab",
+        "tree_size": 26,
+        "version": 2,
+        "witness_id": "invoice-fixture",
+        "witness_stream": "invoice-fixture"
+      },
+      "target_recreation_verified": true,
+      "target_writes": 1,
+      "witness_checked": true
+    },
+    "manual_operator_steps": [
+      "Select source and harness revisions",
+      "Install prerequisites in fresh directories",
+      "Choose a free loopback port and local Docker context",
+      "Review output and trust scope"
+    ],
+    "offline_reverification": {
+      "archive_readback_checked": true,
+      "receipt_sha256": "55c8f605c101e5c93a22b5e37b484b6d6c9f20e3dad4c260b1e87113a46a4ee9",
+      "seconds": 2.273,
+      "signature_checked": true,
+      "witness_checked": false
+    }
+  },
+  "published_invoice_recheck": {
+    "downloaded_signature_inventory_receipt_verification": "passed",
+    "enterprise_workflow_run": "https://github.com/dineshsuthar123/AgentBus/actions/runs/47913761996",
+    "inner_sha256": "fdc8fec830d4f28f2daff81829970af8a5119d5b9208dc344238d79e19ea3fe5",
+    "outer_sha256": "ee24fa76cd4cd7bfde0f23f01135f2b601380de5847914095e557a5c073f48ef",
+    "signed_invoice_artifact_id": 16102556051
+  },
+  "published_qualification": "8cd1a0e0e5d995612d4fd4f17b05ddb79b4ecf87",
+  "repository_url": "https://github.com/dineshsuthar123/AgentBus",
+  "schema_version": 1
+}

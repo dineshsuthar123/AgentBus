@@ -4,6 +4,8 @@ The enterprise service is a separate deployment from the loopback daemon. Guard,
 
 ## Run the preview
 
+For a supervised evaluation with exact-build verification, two Studio reviewers, one governed invoice update, and a signed evidence download, use the [evaluator walkthrough](supervised-evaluation.md).
+
 Install Docker with Compose, Python 3.11 or later, and Git. The source build downloads dependencies and container base images. Run from the enterprise worktree.
 
 ```powershell
