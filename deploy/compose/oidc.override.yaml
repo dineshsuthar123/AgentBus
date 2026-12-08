@@ -1,0 +1,15 @@
+services:
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_OIDC_ISSUER: http://127.0.0.1:${SYNDRA_IDENTITY_PORT:-17890}/realms/syndra-preview
+      SYNDRA_ENTERPRISE_OIDC_AUDIENCE: syndra-api
+      SYNDRA_ENTERPRISE_OIDC_JWKS_URL: http://identity:8080/realms/syndra-preview/protocol/openid-connect/certs
+      SYNDRA_ENTERPRISE_BROWSER_ORIGIN: http://127.0.0.1:${SYNDRA_STUDIO_PORT:-17880}
+      SYNDRA_ENTERPRISE_BROWSER_CLIENT_ID: syndra-preview
+      SYNDRA_ENTERPRISE_BROWSER_AUTHORIZATION_URL: http://127.0.0.1:${SYNDRA_IDENTITY_PORT:-17890}/realms/syndra-preview/protocol/openid-connect/auth
+      SYNDRA_ENTERPRISE_BROWSER_TOKEN_URL: http://identity:8080/realms/syndra-preview/protocol/openid-connect/token
+    depends_on:
+      identity:
+        condition: service_started
+  identity:
+    command: ["start-dev", "--hostname=http://127.0.0.1:${SYNDRA_IDENTITY_PORT:-17890}", "--import-realm"]

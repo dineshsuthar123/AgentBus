@@ -1,0 +1,15 @@
+# Enterprise preview security review
+
+| Boundary | Control and checked behavior | Remaining risk |
+| --- | --- | --- |
+| Browser and public site | Separate Studio entry, same-origin requests, no browser token persistence, restrictive CSP and no local daemon access | Browser OAuth PKCE, managed sessions, CSP deployment tests across supported browsers |
+| Identity provider | Explicit issuer, JWKS endpoint, RS256, access-token type, audience, expiry and scopes. Application rechecks membership and agent binding | Federation, SAML, MFA context, organization SSO policy, IdP-wide revocation and full SCIM interoperability |
+| Tenant database | Forced RLS under a restricted database role, composite foreign keys, transaction-local scope, and bounded pool | The application service role can set a tenant scope. A service credential or process compromise is outside the tested tenant boundary. Protect operator credentials and separate high-risk environments |
+| Decision and dispatch | Default deny, deterministic policy, exact operation fingerprint and current chain verification. Dispatch is single-use. Agent and policy revisions invalidate approval | Generic external SDK clients can bypass a voluntary middleware integration. Controlled applications must place write credentials behind the enforced route |
+| MCP transport | Reviewed static inventory, pinned endpoint, bounded HTTP/SSE, negotiated protocol, no agent token forwarding, and per-connector concurrency | End-to-end external OAuth IdP qualification, deployment-level egress, upstream inventory drift, and distributed connector quotas |
+| Action completion | Independent data source for supported counter, Git and HTTP observations; generic reported outcomes stay uncertain or unverifiable | Additional connector authority, reconciliation for dispatched external actions, and external audit signatures |
+| Audit and compliance | Append-only grants to runtime role, chained content digests, bounded exports, audit export event, manual and external-assurance status | Privileged administrator rewrite, configurable retention, legal holds, sensitive input retention policy and external anchoring |
+| Runtime | Lease fences, scoped jobs, bounded queues, cancellation, no replay after an uncertain consequential effect | A hostile-code sandbox and isolation qualification are required before enabling arbitrary execution |
+| Supply chain and deployment | Separate images and credentials, restrictive deployment settings, CI definition for integration checks | End-to-end signed provenance, dependency risk review, operational monitoring, restore drills outside preview and independent security review |
+
+The threat model follows the documented agentic security categories. Detection currently covers repeated policy denials and supports linked incidents; it cannot determine all prompt-injection or operator-intent failures. [OWASP agentic guidance](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/) · [NIST AI RMF](https://www.nist.gov/itl/ai-risk-management-framework)

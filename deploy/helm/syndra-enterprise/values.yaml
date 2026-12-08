@@ -1,0 +1,78 @@
+databaseDurability: "local"
+api:
+  image: ""
+  replicas: 1
+  admission: "off"
+  existingSecret: syndra-service-db
+  dsnKey: dsn
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    utilization: 70
+worker:
+  enabled: false
+  replicas: 1
+  tenants: ""
+  pool: default
+  spreadAcrossNodes: false
+  additionalPools: {}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: "1", memory: 384Mi}
+siem:
+  enabled: false
+  replicas: 1
+  tenants: ""
+  existingConfigSecret: ""
+  configKey: collectors.json
+  existingTokenSecret: ""
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: "1", memory: 384Mi}
+studio:
+  enabled: true
+  image: ""
+  resources:
+    requests: {cpu: 25m, memory: 32Mi}
+    limits: {cpu: 250m, memory: 128Mi}
+migration:
+  enabled: true
+  existingSecret: syndra-migration-db
+  dsnKey: dsn
+oidc:
+  issuer: ""
+  audience: ""
+  jwksUrl: ""
+  browser:
+    enabled: false
+    origin: ""
+    clientId: ""
+    authorizationUrl: ""
+    tokenUrl: ""
+    keycloakIdpHint: ""
+    existingSecret: ""
+    clientSecretKey: client-secret
+mcp:
+  publicBaseUrl: ""
+a2a:
+  publicEndpoint: ""
+telemetry:
+  otlpEndpoint: ""
+network:
+  databaseCIDR: ""
+  databasePort: 5432
+  identityCIDR: ""
+  identityPort: 443
+  siemCIDRs: []
+  siemPort: 443
+  telemetryCIDR: ""
+  telemetryPort: 4318
+  dnsNamespace: kube-system
+  dnsPodLabels:
+    k8s-app: kube-dns
+  ingressNamespace: ""
+  ingressPodLabels: {}

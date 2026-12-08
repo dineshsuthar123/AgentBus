@@ -1,0 +1,7 @@
+apiVersion: v2
+name: syndra-enterprise
+description: Syndra Enterprise evaluation control plane, Studio and trusted workers
+type: application
+version: 0.1.0
+appVersion: "0.7"
+kubeVersion: ">=1.30.0-0"

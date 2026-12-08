@@ -19,6 +19,7 @@ def main() -> int:
             "normal",
             "oversized",
             "malformed",
+            "malformed-initialize",
             "hang",
             "unsupported",
             "boolean-id",
@@ -47,6 +48,7 @@ def main() -> int:
         sys.stdout.flush()
         time.sleep(30)
         return 0
+
     if args.mode == "malformed":
         sys.stdout.write("not-json\n")
         sys.stdout.flush()
@@ -66,6 +68,11 @@ def main() -> int:
             sys.stderr.flush()
             return 19
         if method == "initialize":
+            if args.mode == "malformed-initialize":
+                sys.stdout.write("not-json\n")
+                sys.stdout.flush()
+                time.sleep(30)
+                return 0
             requested = message.get("params", {}).get("protocolVersion")
             result = {
                 "protocolVersion": (

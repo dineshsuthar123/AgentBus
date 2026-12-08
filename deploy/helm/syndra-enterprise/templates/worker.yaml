@@ -1,0 +1,98 @@
+{{- if or .Values.worker.enabled .Values.worker.additionalPools }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "syndra.name" . }}-worker
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if .Values.worker.enabled }}
+---
+{{- include "syndra.workerDeployment" (dict "root" . "config" .Values.worker "pool" .Values.worker.pool "suffix" "") }}
+{{- end }}
+{{- range $name, $config := .Values.worker.additionalPools }}
+{{- if not (regexMatch "^[a-z]([a-z0-9-]{0,8}[a-z0-9])?$" $name) }}
+{{- fail "Named worker pools must be 1 to 10 lowercase DNS label characters" }}
+{{- end }}
+{{- if and $.Values.worker.enabled (eq $name $.Values.worker.pool) }}
+{{- fail "Named worker pools must be distinct from worker.pool" }}
+{{- end }}
+---
+{{- include "syndra.workerDeployment" (dict "root" $ "config" $config "pool" $name "suffix" (printf "-%s" $name)) }}
+{{- end }}
+
+{{- define "syndra.workerLabels" -}}
+{{ include "syndra.commonLabels" .root }}
+app.kubernetes.io/component: {{ if .suffix }}workflow-pool{{ else }}worker{{ end }}
+{{- if .suffix }}
+syndra.dev/worker-group: {{ .pool | quote }}
+{{- end }}
+{{- end -}}
+
+{{- define "syndra.workerDeployment" }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" .pool) }}
+{{- fail "worker.pool must be a valid runtime identifier" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "syndra.name" .root }}-worker{{ .suffix }}
+  namespace: {{ .root.Release.Namespace }}
+spec:
+  replicas: {{ if hasKey .config "replicas" }}{{ .config.replicas }}{{ else }}1{{ end }}
+  selector:
+    matchLabels:
+      {{- include "syndra.workerLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if .root.Values.telemetry.otlpEndpoint }}
+      annotations:
+        checksum/config: {{ include (print .root.Template.BasePath "/common.yaml") .root | sha256sum }}
+      {{- end }}
+      labels:
+        {{- include "syndra.workerLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "syndra.name" .root }}-worker
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- include "syndra.podSecurity" .root | nindent 8 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+      {{- if and (hasKey .config "spreadAcrossNodes") (not (kindIs "bool" .config.spreadAcrossNodes)) }}
+      {{- fail "Worker pool spreadAcrossNodes must be a boolean" }}
+      {{- end }}
+      {{- if .config.spreadAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "syndra.workerLabels" . | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ required "api.image must specify an enterprise service image" .root.Values.api.image | quote }}
+          args: ["agentbus.enterprise.runtime.worker"]
+          securityContext:
+            {{- include "syndra.containerSecurity" .root | nindent 12 }}
+          env:
+            - name: SYNDRA_ENTERPRISE_DSN
+              {{- include "syndra.secret" (dict "name" .root.Values.api.existingSecret "key" .root.Values.api.dsnKey) | nindent 14 }}
+            - name: SYNDRA_ENTERPRISE_DB_DURABILITY
+              value: {{ .root.Values.databaseDurability | quote }}
+            - name: SYNDRA_ENTERPRISE_WORKER_TENANTS
+              value: {{ required "Each worker pool must explicitly list permitted organizations" .config.tenants | quote }}
+            - name: SYNDRA_ENTERPRISE_WORKER_POOL
+              value: {{ .pool | quote }}
+            {{- if .root.Values.telemetry.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "syndra.name" .root }}-config
+                  key: OTEL_EXPORTER_OTLP_ENDPOINT
+            {{- end }}
+          resources:
+            {{- default .root.Values.worker.resources .config.resources | toYaml | nindent 12 }}
+{{- end }}

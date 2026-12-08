@@ -48,6 +48,7 @@ extensions/vscode/.vscode-test/
 extensions/vscode/*.vsix
 studio/node_modules/
 studio/dist/
+studio/dist-enterprise/
 studio/showcase-dist/
 studio/coverage/
 studio/*.tsbuildinfo

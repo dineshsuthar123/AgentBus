@@ -1,0 +1,163 @@
+{
+  "application_commit": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012",
+  "cases": [
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_http_write_has_exact_approvals_pinned_contract_and_independent_receipt"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_response_loss_and_partial_effect_use_independent_observation"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_acceptance_without_authoritative_evidence_stays_uncertain"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_unused_permit_can_be_cancelled_or_expires_without_a_write"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_replacement_probe_recovers_committed_write_after_process_exit"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_effect_catalog_requires_pinned_preview_boundary_and_distinct_credentials"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_connector_workflow_recovers_without_replaying_effect[before-dispatch-cancelled]"
+    },
+    {
+      "module": "tests.enterprise.test_external_effects",
+      "status": "passed",
+      "test": "test_connector_workflow_recovers_without_replaying_effect[after-commit-succeeded]"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_provider_contract_actual_usage_and_tenant_privacy[openai_compatible]"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_provider_contract_actual_usage_and_tenant_privacy[azure_openai]"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_provider_contract_actual_usage_and_tenant_privacy[ollama]"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_concurrent_reservations_and_dispatch_across_api_instances"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_unknown_provider_rate_limit_and_configuration_guard"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_pre_dispatch_and_inflight_cancellation_and_live_authority"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_lost_process_after_provider_acceptance_retains_reservation"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_provider_overreport_and_redirect_remain_fail_closed"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_lowered_budget_blocks_dispatch_and_expired_reservation_releases"
+    },
+    {
+      "module": "tests.enterprise.test_model_broker",
+      "status": "passed",
+      "test": "test_operator_and_tenant_config_accept_only_pinned_endpoints"
+    },
+    {
+      "module": "tests.enterprise.test_workflow_counter",
+      "status": "passed",
+      "test": "test_governed_counter_workflow_recovers_committed_effect_after_process_death"
+    },
+    {
+      "module": "tests.enterprise.test_workflow_counter",
+      "status": "passed",
+      "test": "test_workflow_rechecks_the_bound_credential_and_vote_after_claim"
+    },
+    {
+      "module": "tests.enterprise.test_workflow_counter",
+      "status": "passed",
+      "test": "test_counter_conflict_is_verified_without_reapplying"
+    },
+    {
+      "module": "tests.enterprise.test_workflow_counter",
+      "status": "passed",
+      "test": "test_expired_counter_claim_cannot_apply_or_settle"
+    },
+    {
+      "module": "tests.enterprise.test_remote_audit_witness",
+      "status": "passed",
+      "test": "test_remote_witness_preserves_checkpoint_history_across_rotation_and_detects_rollback"
+    },
+    {
+      "module": "tests.enterprise.test_remote_audit_witness",
+      "status": "passed",
+      "test": "test_postgres_retention_uses_independent_rotated_receipts_and_rejects_revoked_boundaries"
+    },
+    {
+      "module": "tests.enterprise.test_gateway_subscriptions",
+      "status": "passed",
+      "test": "test_gateway_subscription_rewrites_ids_filters_payload_and_requires_opt_in"
+    },
+    {
+      "module": "tests.enterprise.test_gateway_subscriptions",
+      "status": "passed",
+      "test": "test_gateway_subscription_heartbeat_cutoff_and_client_close_release_slots"
+    },
+    {
+      "module": "tests.enterprise.test_gateway_subscriptions",
+      "status": "passed",
+      "test": "test_official_mcp_resource_subscriptions_use_live_policy_and_credential"
+    }
+  ],
+  "checkout": "a2240a52ac69627f2a0478b262d2fd220059784f",
+  "fixture": "Disposable loopback PostgreSQL with independent admin and restricted runtime DSNs and owned TCP targets",
+  "initial_attempt": {
+    "collected": 27,
+    "duration_seconds": 13.6,
+    "error": 0,
+    "failure": 0,
+    "junit_sha256": "7e0fd4d89bbc84e6e5fde5f6de3ee85e566a3dffdedd02474b08a0f58bbe64a0",
+    "passed": 5,
+    "skipped": 22,
+    "skips_reason": "Harness initially supplied only the administrative DSN"
+  },
+  "postgresql_binary": "postgres (PostgreSQL) 18.6",
+  "result": {
+    "collected": 27,
+    "duration_seconds": 96.92,
+    "error": 0,
+    "failure": 0,
+    "junit_sha256": "d9fc8739931918205293a55b1440e1ef31ddc1b65ed4bf304e8f0d58eedccc7a",
+    "passed": 27,
+    "skipped": 0
+  },
+  "schema_version": 1
+}

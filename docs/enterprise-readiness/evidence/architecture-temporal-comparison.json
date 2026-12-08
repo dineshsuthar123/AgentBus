@@ -1,0 +1,81 @@
+{
+  "all_owned_processes_exited": true,
+  "cli": "temporal version 1.10.1 (Server 1.32.2, UI 2.56.4)",
+  "cli_executable_sha256": "7217238f461165708632307548a1439897ed5f83defc636461bf5d62b31e0f68",
+  "cli_release_archive_sha256": "5069cdb76569914305ed7c90e1c8406cd27bcb6c2a822fce201a488c34ab074f",
+  "evaluation_checkout": "51c59b48c3b7a6e24dd75883651a7991ff10bc94",
+  "healthy_control": {
+    "journeys": 5,
+    "median_wall_ms": 93.09,
+    "wall_ms": [
+      193.56,
+      93.09,
+      90.0,
+      92.85,
+      104.96
+    ]
+  },
+  "native_reference": {
+    "application_commit": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012",
+    "case": {
+      "module": "tests.enterprise.test_workflow_counter",
+      "status": "passed",
+      "test": "test_governed_counter_workflow_recovers_committed_effect_after_process_death"
+    }
+  },
+  "owned_process_exit_codes": {
+    "control": 1,
+    "initial": 1,
+    "replacement": 1,
+    "server": 1
+  },
+  "python_sdk": "1.37.0",
+  "raw_report_sha256": "c38e4f588e3b11718b176dd124bcc0e9444096bbd3434e73095c18e223d24e25",
+  "schema_version": 1,
+  "server_scope": "Owned loopback CLI development service with SQLite workflow history",
+  "source_sha256": {
+    "formal/enterprise/evaluations/requirements-windows.txt": "ca15ff5ec8d977d93a602da7352c9b5a1c2bd19ee28f8f22c19847212824adbc",
+    "formal/enterprise/evaluations/temporal_counter.py": "db521e44b9892f510250e0e206d5885313e5822bb664581025b45dbba4bbfcf0",
+    "formal/enterprise/evaluations/workflow_definition.py": "56570e517b8c9d61c0237a43ea64a399f9b6ce0750567b783d0fd7e205102c11"
+  },
+  "worker_loss": {
+    "activity_start_to_close_timeout_ms": 4000,
+    "after_recovery": {
+      "attempts": [
+        1,
+        2
+      ],
+      "counter_effects": [
+        1
+      ]
+    },
+    "before_process_kill": {
+      "attempts": [
+        1
+      ],
+      "counter_effects": [
+        1
+      ]
+    },
+    "history_activity_attempts": [
+      2
+    ],
+    "history_events": [
+      "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+      "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+      "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+      "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+      "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "EVENT_TYPE_WORKFLOW_TASK_TIMED_OUT",
+      "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+      "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+      "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+      "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED"
+    ],
+    "recovery_wall_ms": 15041.41,
+    "workflow_result": 1
+  }
+}

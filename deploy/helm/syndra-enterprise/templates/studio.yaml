@@ -1,0 +1,74 @@
+{{- if .Values.studio.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "syndra.name" . }}-studio
+  namespace: {{ .Release.Namespace }}
+data:
+  nginx.conf: |
+    {{- include "syndra.studioNginx" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "syndra.name" . }}-studio
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: studio
+  template:
+    metadata:
+      labels:
+        {{- include "syndra.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/component: studio
+      annotations:
+        checksum/config: {{ include "syndra.studioNginx" . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "syndra.name" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "syndra.podSecurity" . | nindent 8 }}
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+      containers:
+        - name: studio
+          image: {{ required "studio.image must specify an enterprise Studio image" .Values.studio.image | quote }}
+          securityContext:
+            {{- include "syndra.containerSecurity" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8081
+          livenessProbe:
+            httpGet: {path: /enterprise/, port: http}
+          readinessProbe:
+            httpGet: {path: /enterprise/, port: http}
+          resources:
+            {{- toYaml .Values.studio.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 32Mi}
+        - name: config
+          configMap:
+            name: {{ include "syndra.name" . }}-studio
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "syndra.name" . }}-studio
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    {{- include "syndra.commonLabels" . | nindent 4 }}
+    app.kubernetes.io/component: studio
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+{{- end }}

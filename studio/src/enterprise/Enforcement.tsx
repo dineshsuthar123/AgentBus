@@ -1,0 +1,116 @@
+import { useState, type FormEvent } from "react";
+import { Subscription } from "./Billing";
+import { ResourceScopeAdministration } from "./ResourceScopeAdministration";
+import { dateLabel, type Client } from "./client";
+import { field, useDetail, useMutation, useRecords } from "./hooks";
+import { Collection, Feedback, Status } from "./shared";
+
+interface Lockdown {
+  enabled: boolean;
+  updated_at: string | null;
+}
+
+interface Budget {
+  id: string;
+  project: string | null;
+  environment: string | null;
+  operation: string | null;
+  monthly_limit: number;
+  used: number;
+  enabled: boolean;
+}
+
+export function DispatchControls({ client, role }: { client: Client; role: string }) {
+  return <div className="ent-view">
+    {["owner", "security_admin"].includes(role) && <LockdownControl client={client} />}
+    {["owner", "security_admin", "policy_admin", "auditor"].includes(role) &&
+      <BudgetRules client={client} canEdit={role !== "auditor"} />}
+    {role === "owner" && <ResourceScopeAdministration client={client} />}
+    {["owner", "admin", "auditor"].includes(role) && <Subscription client={client} canEdit={role === "owner"} />}
+  </div>;
+}
+
+function LockdownControl({ client }: { client: Client }) {
+  const [version, setVersion] = useState(0);
+  const request = useDetail<Lockdown>(client, "/v1/security/lockdown", version);
+  const mutation = useMutation();
+  const lockdown = request?.data;
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!lockdown) return;
+    const form = event.currentTarget;
+    const reason = field(new FormData(form), "reason");
+    void mutation.run(async () => {
+      await client.mutate("/v1/security/lockdown", "PUT", { enabled: !lockdown.enabled, reason });
+      form.reset();
+      setVersion((value) => value + 1);
+    }, lockdown.enabled ? "Dispatch resumed." : "New dispatches blocked.");
+  }
+
+  return <section className="ent-panel ent-view">
+    <h2>Action lockdown</h2>
+    <Feedback {...mutation} error={mutation.error || request?.error} />
+    {lockdown && <div className="ent-view">
+      <dl className="ent-definitions">
+        <dt>New dispatches</dt><dd><Status value={lockdown.enabled ? "Blocked" : "Available"} /></dd>
+        <dt>Last change</dt><dd>{dateLabel(lockdown.updated_at)}</dd>
+      </dl>
+      <form className="ent-form" onSubmit={save}>
+        <label>Reason for change<input name="reason" maxLength={500} required /></label>
+        <button className={lockdown.enabled ? "ent-primary" : "ent-danger"} type="submit" disabled={mutation.pending}>
+          {lockdown.enabled ? "Resume dispatch" : "Block new dispatches"}
+        </button>
+      </form>
+    </div>}
+  </section>;
+}
+
+function BudgetRules({ client, canEdit }: { client: Client; canEdit: boolean }) {
+  const records = useRecords<Budget>(client, "/v1/dispatch-budgets");
+  const mutation = useMutation();
+  const [selected, setSelected] = useState<Budget | null>(null);
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void mutation.run(async () => {
+      await client.mutate("/v1/dispatch-budgets", "PUT", {
+        project: field(data, "project") || null, environment: field(data, "environment") || null,
+        operation: field(data, "operation") || null, monthly_limit: Number(field(data, "monthly_limit")),
+        enabled: data.has("enabled"),
+      });
+      records.refresh();
+      setSelected(null);
+    }, "Dispatch budget saved.");
+  }
+
+  return <section className="ent-panel ent-view">
+    <h2>Monthly dispatch budgets</h2>
+    <Feedback {...mutation} />
+    <Collection {...records} empty="No conditional dispatch budgets are configured.">
+      <div className="ent-table-scroll" tabIndex={0} aria-label="Dispatch budgets">
+        <table><thead><tr><th scope="col">Project</th><th scope="col">Environment</th><th scope="col">Operation</th><th scope="col">Used / limit</th><th scope="col">Status</th>
+          {canEdit && <th scope="col">Edit</th>}</tr></thead>
+          <tbody>{records.data?.map((item) => <tr key={item.id}>
+            <td>{item.project ?? "Any"}</td><td>{item.environment ?? "Any"}</td><td>{item.operation ?? "Any"}</td>
+            <td>{item.used.toLocaleString()} / {item.monthly_limit.toLocaleString()}</td><td><Status value={item.enabled ? "Enabled" : "Disabled"} /></td>
+            {canEdit && <td><button type="button" onClick={() => setSelected(item)}>Edit rule</button></td>}
+          </tr>)}</tbody></table>
+      </div>
+    </Collection>
+    {canEdit && <form className="ent-form" onSubmit={save} key={selected?.id ?? "new"}>
+      <h3>{selected ? "Edit limit" : "Add conditional limit"}</h3>
+      <p className="ent-meta">Leave a condition blank to match any value. Every matching rule applies.</p>
+      <div className="ent-fields">
+        <label>Project<input name="project" defaultValue={selected?.project ?? ""} readOnly={Boolean(selected)} maxLength={128} /></label>
+        <label>Environment<input name="environment" defaultValue={selected?.environment ?? ""} readOnly={Boolean(selected)} maxLength={128} /></label>
+      </div>
+      <label>Operation<input name="operation" defaultValue={selected?.operation ?? ""} readOnly={Boolean(selected)} maxLength={160} /></label>
+      <label>Monthly limit<input name="monthly_limit" type="number" min={1} max={10000000} defaultValue={selected?.monthly_limit ?? 100} required /></label>
+      <label className="ent-checkbox"><input name="enabled" type="checkbox" defaultChecked={selected?.enabled ?? true} /> Enabled</label>
+      <div className="ent-actions">
+        <button type="submit" className="ent-primary" disabled={mutation.pending}>Save budget</button>
+        {selected && <button type="button" onClick={() => setSelected(null)}>Cancel edit</button>}
+      </div>
+    </form>}
+  </section>;
+}

@@ -1,0 +1,55 @@
+{
+  "brand_and_documentation": {
+    "failed": 0,
+    "passed": 10
+  },
+  "enterprise_openapi": {
+    "identical_to_existing_contract": true,
+    "paths": 111
+  },
+  "fixture_allocation": {
+    "cpus": 2,
+    "docker_host_memory_bytes": 7956787200,
+    "memory_mib": 2400
+  },
+  "limits": [
+    "The deployment ran in a disposable namespace on a single-node Minikube fixture.",
+    "The fixture verified the native API and controller directly. Enterprise approval and recovery used a separate owned TCP and restricted PostgreSQL fixture.",
+    "Production admission rules and multi-node recovery are unqualified."
+  ],
+  "live_fixture": {
+    "denied_outside_named_target": true,
+    "disposable_namespace": true,
+    "image": "registry.k8s.io/pause:3.10.2",
+    "kubernetes": "v1.37.0",
+    "kubernetes_patch_test_status": 422,
+    "node_count": 1,
+    "profile": "syndra-kube-effect-qual",
+    "retained_operation_markers": 2,
+    "separate_rbac_observer_and_writer": true,
+    "stale_precondition_never_patched": true,
+    "verified_rollouts": [
+      {
+        "desired_replicas": 1,
+        "generation": 2,
+        "phase": "READY"
+      },
+      {
+        "desired_replicas": 0,
+        "generation": 3,
+        "phase": "READY"
+      }
+    ]
+  },
+  "live_fixture_sha256": "28100b1aca57686feeab3a7bcca280813d63bedc2f73c7b0c1ce32e700102c6e",
+  "native_tests": {
+    "database": "native restricted PostgreSQL 18",
+    "failed": 0,
+    "junit_sha256": "52323f21ff28fa85e41cb5974114e3dcd81cba753c8c471d9211335b558465d9",
+    "network": "owned loopback TCP",
+    "passed": 4,
+    "skipped": 0
+  },
+  "observed_date": "2026-12-03",
+  "source_commit": "0502002d3e35744ebbb4ca4e04ec7fd62bc72042"
+}

@@ -1,0 +1,32 @@
+{
+  "integrity": "content-digest-v1",
+  "receipt": {
+    "agent_id": "2b7d746df3754e48995f4ace04a76283",
+    "decision": "REQUIRE_APPROVAL",
+    "fingerprint": "36e1fd6edf55643217ad259572d10cde59cc66e39f93218e8b2e4f97bcc9ae82",
+    "finished_at": "2026-12-07T18:00:42.878503+00:00",
+    "id": "dd8253dfb3594eb69ba150c701105297",
+    "observation": {
+      "connector": "owned-billing",
+      "connector_version": "1",
+      "observed_at": "2026-12-07T18:00:42.878081+00:00",
+      "observed_status": "approved",
+      "operation_digest": "20ad0bf155f1ad39e1a6298d88366181b15466b44d3493086bfe613dcf29370f",
+      "operation_id": "ae313d62d06e43e3ad530432af9464b6",
+      "operator_review_required": false,
+      "postcondition_matches": true,
+      "revision": 1,
+      "revision_digest": "bfa8abe9639a25d7a0af577f72cb50a5c2d7f0ae4d4ac6053ad3d1e5941130bd",
+      "source": "business_http.operation_and_revision",
+      "version": 2
+    },
+    "policy_version": 1,
+    "reported_result": {
+      "digest": "99e64096face3e64412654c4d73499988fbd7b6f656255a609a4bab28dd29af6"
+    },
+    "tenant_id": "mediation-lab",
+    "verification_state": "VERIFIED_SUCCESS",
+    "version": 1
+  },
+  "sha256": "1a5a605f6d8c43a671b07a0eb1845d4ddf8c27fda2fff57e7f6243aac13013c6"
+}

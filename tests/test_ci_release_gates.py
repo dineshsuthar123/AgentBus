@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 import re
 from pathlib import Path
+
+from scripts.verify_enterprise_candidate import ALLOWED_BRANCHES, ENTERPRISE_PUSH_GUARD
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +76,7 @@ def test_windows_full_suite_has_bounded_budget_without_skipping_checks() -> None
     assert 'python: ["3.11", "3.12", "3.13", "3.14"]' in windows_job
     assert "fail-fast: false" in windows_job
     assert "run: python -m pytest\n" in windows_job
+    assert 'python -m pip install -e ".[dev,ide,enterprise]"' in windows_job
     assert "python -m compileall -q syndra agentbus" in windows_job
     assert "--suite core-offline --variant durable-parallel-fake" in windows_job
     assert "git diff --check" in windows_job
@@ -129,6 +133,75 @@ def test_vscode_ci_installs_protocol_and_electron_python_dependencies() -> None:
         "  vsix-audit:", 1
     )[0]
 
-    assert "actions/setup-python@v5" in compile_job
+    assert re.search(r"uses: actions/setup-python@[a-f0-9]{40}\b", compile_job)
     assert 'python -m pip install -e ".[ide]"' in compile_job
     assert 'python -m pip install -e ".[dev,ide]"' in electron_job
+
+
+def test_workflows_pin_official_actions_and_preserve_read_only_permissions() -> None:
+    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+        workflow = path.read_text(encoding="utf-8")
+        uses = re.findall(r"uses:\s+(actions/[^\s#]+)", workflow)
+        assert uses
+        assert all(re.fullmatch(r"actions/[a-z-]+@[a-f0-9]{40}", action) for action in uses)
+        assert "contents: read" in workflow
+        assert "pull_request_target:" not in workflow
+
+
+def test_dependency_audits_are_required_and_updates_are_configured() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "name: Dependency Security" in workflow
+    assert "python -m pip_audit --local --skip-editable" in workflow
+    assert "python -m bandit -r agentbus syndra" in workflow
+    assert workflow.count("npm audit --audit-level=high") == 2
+    assert 'exit "$status"' in workflow
+    updates = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    for ecosystem in ("pip", "npm", "github-actions"):
+        assert f"package-ecosystem: {ecosystem}" in updates
+
+
+def test_release_security_consumes_the_audited_builds() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    job = workflow.split("  release-security:", 1)[1].split(
+        "  performance-smoke:", 1
+    )[0]
+    assert "needs: [package-audit, vsix-audit]" in job
+    assert "syndra-python-release-candidate" in job
+    assert "syndra-vsix-release-candidate" in job
+    for artifact in ("*.whl", "*.tar.gz", "syndra-vscode.vsix"):
+        assert f"--artifact .tmp/release-security/{artifact}" in job
+
+
+def test_enterprise_push_workflows_and_provenance_use_the_same_branches() -> None:
+    preview = WORKFLOW.with_name("enterprise-preview.yml").read_text(encoding="utf-8")
+    observer = WORKFLOW.with_name("enterprise-delivery-observation.yml").read_text(encoding="utf-8")
+    ci = WORKFLOW.read_text(encoding="utf-8")
+
+    for trigger in (ci, preview):
+        push = trigger.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0].split("\n\n", 1)[0]
+        assert set(ALLOWED_BRANCHES) <= set(re.findall(r"(?m)^\s+- (\S+)$", push))
+    assert f"branches: [{', '.join(ALLOWED_BRANCHES)}]" in observer
+    assert '--branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"' in observer
+    job = ci.split("\n  enterprise-artifact-provenance:\n", 1)[1]
+    condition = job.split("if: >-\n", 1)[1].split("    needs:", 1)[0]
+    assert " ".join(condition.split()) == ENTERPRISE_PUSH_GUARD
+
+
+def test_enterprise_pr_paths_include_verification_and_acceptance_changes() -> None:
+    preview = WORKFLOW.with_name("enterprise-preview.yml").read_text(encoding="utf-8")
+    pr_trigger = preview.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0]
+    patterns = re.findall(r"(?m)^\s+- '([^']+)'$", pr_trigger)
+    changed = (
+        "scripts/verify_enterprise_candidate.py",
+        "scripts/install_smoke.py",
+        "scripts/enterprise_invoice_artifact.py",
+        "scripts/enterprise_mediation_acceptance.py",
+        "scripts/enterprise_patroni_acceptance.py",
+        "tests/enterprise/test_downloaded_invoice_artifact.py",
+        "tests/test_enterprise_candidate_verification.py",
+        "tests/test_ci_release_gates.py",
+        ".github/workflows/ci.yml",
+        ".github/workflows/enterprise-preview.yml",
+        ".github/workflows/enterprise-delivery-observation.yml",
+    )
+    assert all(any(fnmatchcase(path, pattern) for pattern in patterns) for path in changed)

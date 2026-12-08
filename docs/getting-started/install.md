@@ -51,6 +51,10 @@ Studio's built assets and license notices; the end user needs no Node process.
 Closing the browser does not stop the foreground daemon or cancel other clients'
 runs. Use Ctrl+C in its owning terminal to stop it deliberately.
 
+A privately provisioned Studio installation can offer optional registration
+after its [first successful launch](../product/first-launch-onboarding.md).
+Choose **Skip for now** to continue without sharing contact details.
+
 ## Build from source
 
 Editable Python installation alone does not build web assets. Contributors:
@@ -77,7 +81,8 @@ syndra version --json
 syndra doctor --provider deterministic --json
 ```
 
-`doctor` is offline unless `--live-provider` is supplied explicitly. Warnings
+Run `doctor` from an initialized Git workspace. It is offline unless
+`--live-provider` is supplied explicitly. Warnings
 for unconfigured Azure, Ollama, MCP, or evaluation baselines are expected when
 those optional features are not in use.
 
@@ -93,6 +98,23 @@ syndra migrate status --json
 
 Apply a migration only after reviewing its plan. Syndra creates bounded
 backups for supported migrations and never performs schema downgrades.
+
+## Uninstall the package
+
+Stop Studio in the owning terminal. Uninstall with pip from the same Python
+environment used to install the wheel.
+
+```powershell
+.venv\Scripts\python.exe -m pip uninstall syndra
+```
+
+```bash
+.venv/bin/python -m pip uninstall syndra
+```
+
+Workspace state and configuration are stored separately. Check what to keep for
+historical evidence and replay before removing the virtual environment or any
+state directories.
 
 Continue with the [quickstart](quickstart.md). For failures, see
 [installation troubleshooting](../troubleshooting/install.md).

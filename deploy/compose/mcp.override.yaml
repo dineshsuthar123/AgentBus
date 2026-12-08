@@ -1,0 +1,31 @@
+services:
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_MCP_CONNECTORS: /fixtures/mcp-connectors.json
+    volumes:
+      - ./mcp-connectors.json:/fixtures/mcp-connectors.json:ro
+    networks:
+      mcp: {}
+    depends_on:
+      mcp-peer:
+        condition: service_started
+  mcp-peer:
+    image: syndra-enterprise-service:local
+    entrypoint: ["python", "/fixtures/mcp-peer.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    volumes:
+      - ./mcp-peer.py:/fixtures/mcp-peer.py:ro
+    networks:
+      mcp:
+        ipv4_address: 172.30.234.10
+networks:
+  mcp:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.234.0/24

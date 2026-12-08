@@ -1,0 +1,34 @@
+name: Enterprise delivery observation
+
+on:
+  push:
+    branches: [main, feature/syndra-enterprise-20261120]
+
+permissions:
+  actions: read
+  attestations: read
+  contents: read
+
+jobs:
+  observe:
+    name: Verify finished enterprise delivery
+    if: github.repository_id == '1295666253'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[enterprise]' 'PyYAML==6.0.3'
+      - name: Verify exact-head checks, provenance, and installed wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          python -m scripts.verify_enterprise_candidate --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --wait-seconds 4500 --output verified-candidate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: enterprise-delivery-observation-${{ github.sha }}
+          path: verified-candidate/verified-delivery.json
+          if-no-files-found: error

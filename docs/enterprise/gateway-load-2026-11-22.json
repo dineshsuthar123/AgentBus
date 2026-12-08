@@ -1,0 +1,118 @@
+{
+  "date": "2026-11-22",
+  "hardware": {
+    "cpu": "AMD Ryzen 7 8845HS",
+    "physical_cores": 8,
+    "logical_cores": 16,
+    "host_memory_gib": 15.3
+  },
+  "database_runtime": "PostgreSQL Docker container on the local host",
+  "measurement_scope": "One tenant, read-only governed tool calls, two TCP API replicas, two TCP MCP peers, three request bursts per profile",
+  "fresh_database_run": {
+    "schema_version": 1,
+    "source_commit": "68cbd8a4fcf79bbbc267287890b062dff7f1cfa7",
+    "python": "3.12.10",
+    "postgres": "16.16",
+    "os": "Windows-11-10.0.26200-SP0",
+    "logical_cores": 16,
+    "replicas": 2,
+    "upstreams": [
+      "json",
+      "sse"
+    ],
+    "upstream_fixed_delay_ms": 20,
+    "profiles": [
+      {
+        "concurrency": 10,
+        "requests": 30,
+        "statuses": {
+          "200": 30
+        },
+        "elapsed_seconds": 2.085,
+        "requests_per_second": 14.39,
+        "latency_ms": {
+          "p50": 532.953,
+          "p95": 952.012,
+          "p99": 958.743
+        },
+        "test_process_cpu_seconds": 1.797,
+        "test_process_peak_working_set_bytes": 109641728,
+        "distinct_upstream_socket_pairs": 20,
+        "peak_simultaneous_upstream_handlers": 5,
+        "authority_failures": []
+      },
+      {
+        "concurrency": 100,
+        "requests": 300,
+        "statuses": {
+          "200": 300
+        },
+        "elapsed_seconds": 14.999,
+        "requests_per_second": 20.0,
+        "latency_ms": {
+          "p50": 4407.453,
+          "p95": 5324.208,
+          "p99": 5420.882
+        },
+        "test_process_cpu_seconds": 10.938,
+        "test_process_peak_working_set_bytes": 142082048,
+        "distinct_upstream_socket_pairs": 155,
+        "peak_simultaneous_upstream_handlers": 2,
+        "authority_failures": []
+      }
+    ]
+  },
+  "prior_shared_database_run": {
+    "schema_version": 1,
+    "source_commit": "a644e8020c438015b0ee7f7b9557eb76bcf4450b",
+    "python": "3.12.10",
+    "postgres": "16.16",
+    "os": "Windows-11-10.0.26200-SP0",
+    "logical_cores": 16,
+    "replicas": 2,
+    "upstreams": [
+      "json",
+      "sse"
+    ],
+    "upstream_fixed_delay_ms": 20,
+    "profiles": [
+      {
+        "concurrency": 10,
+        "requests": 30,
+        "statuses": {
+          "200": 30
+        },
+        "elapsed_seconds": 2.139,
+        "requests_per_second": 14.03,
+        "latency_ms": {
+          "p50": 530.192,
+          "p95": 996.637,
+          "p99": 1003.57
+        },
+        "test_process_cpu_seconds": 1.562,
+        "test_process_peak_working_set_bytes": 109350912,
+        "distinct_upstream_socket_pairs": 20,
+        "peak_simultaneous_upstream_handlers": 5
+      },
+      {
+        "concurrency": 100,
+        "requests": 300,
+        "statuses": {
+          "200": 299,
+          "503": 1
+        },
+        "elapsed_seconds": 16.71,
+        "requests_per_second": 17.95,
+        "latency_ms": {
+          "p50": 4719.853,
+          "p95": 6161.468,
+          "p99": 6271.838
+        },
+        "test_process_cpu_seconds": 10.922,
+        "test_process_peak_working_set_bytes": 142028800,
+        "distinct_upstream_socket_pairs": 154,
+        "peak_simultaneous_upstream_handlers": 2
+      }
+    ]
+  }
+}

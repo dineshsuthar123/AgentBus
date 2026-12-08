@@ -1,0 +1,90 @@
+# Disposable protected-invoice acceptance profile.
+x-effect-worker: &effect-worker
+  image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?Provide the pinned service image}
+  command: ["agentbus.enterprise.runtime.worker"]
+  network_mode: service:api
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 256m
+  pids_limit: 64
+  tmpfs: ["/tmp:size=16m,mode=1777,nosuid,nodev,noexec"]
+  restart: "no"
+  environment: &worker-env
+    SYNDRA_ENTERPRISE_DSN: postgresql://syndra_enterprise_service:${SYNDRA_DB_SERVICE_PASSWORD}@db:5432/syndra
+    SYNDRA_ENTERPRISE_PREVIEW: "1"
+    SYNDRA_ENTERPRISE_DB_DURABILITY: local
+    SYNDRA_ENTERPRISE_EFFECT_CONNECTORS: /fixtures/effects.json
+    SYNDRA_ENTERPRISE_WORKER_TENANTS: mediation-lab
+    SYNDRA_ENTERPRISE_WORKER_POOL: verified-effects
+    SYNDRA_MEDIATION_OBSERVER: ${SYNDRA_MEDIATION_OBSERVER:?}
+  volumes: ["${SYNDRA_MEDIATION_CATALOG:?}:/fixtures/effects.json:ro"]
+  depends_on:
+    api: {condition: service_healthy}
+    invoice-target: {condition: service_healthy}
+
+services:
+  db:
+    ports: ["127.0.0.1::5432"]
+    networks:
+      data: {}
+      custody:
+        gw_priority: 1
+  migrate:
+    image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
+  api:
+    image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
+    environment:
+      SYNDRA_ENTERPRISE_DB_DURABILITY: local
+      SYNDRA_ENTERPRISE_ADMISSION: "off"
+      SYNDRA_ENTERPRISE_EFFECT_CONNECTORS: /fixtures/effects.json
+      SYNDRA_MEDIATION_OBSERVER: ${SYNDRA_MEDIATION_OBSERVER:?}
+    volumes: ["${SYNDRA_MEDIATION_CATALOG:?}:/fixtures/effects.json:ro"]
+  studio:
+    image: ${SYNDRA_MEDIATION_STUDIO_IMAGE:?}
+  invoice-target:
+    image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
+    entrypoint: ["python", "/fixtures/invoice_target.py"]
+    command: ["serve"]
+    network_mode: service:api
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 32
+    tmpfs: ["/tmp:size=8m,mode=1777,nosuid,nodev,noexec"]
+    environment:
+      SYNDRA_MEDIATION_WRITER: ${SYNDRA_MEDIATION_WRITER:?}
+      SYNDRA_MEDIATION_OBSERVER: ${SYNDRA_MEDIATION_OBSERVER:?}
+    volumes:
+      - "../../scripts/enterprise_mediation_target.py:/fixtures/invoice_target.py:ro"
+      - "${SYNDRA_MEDIATION_TARGET_STATE:?}:/invoice-state"
+    healthcheck:
+      test: ["CMD", "python", "/fixtures/invoice_target.py", "ready"]
+      interval: 1s
+      timeout: 2s
+      retries: 10
+    depends_on:
+      api: {condition: service_healthy}
+  invoice-writer:
+    <<: *effect-worker
+    environment:
+      <<: *worker-env
+      SYNDRA_MEDIATION_WRITER: ${SYNDRA_MEDIATION_WRITER:?}
+  invoice-observer:
+    <<: *effect-worker
+  restricted-agent:
+    image: ${SYNDRA_MEDIATION_SERVICE_IMAGE:?}
+    entrypoint: ["python"]
+    network_mode: service:studio
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 32
+    tmpfs: ["/tmp:size=8m,mode=1777,nosuid,nodev,noexec"]
+    depends_on:
+      studio: {condition: service_started}
+
+networks:
+  custody: {}

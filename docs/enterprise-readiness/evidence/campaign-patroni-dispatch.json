@@ -1,0 +1,88 @@
+{
+  "command": "python -m scripts.enterprise_patroni_acceptance --output .tmp/patroni-dispatch.json --junit .tmp/patroni-dispatch.xml",
+  "configuration_sha256": {
+    "deploy/patroni/Dockerfile": "cbd2b8a681f662e2c8dd1e92d5cd6cb60ddc07a835965773e0bacdf0b36fddf3",
+    "deploy/patroni/compose.yaml": "9083d275ad14cb05c34cc980ef4611e4914808c0f6017a3055f7fc3910a166b4",
+    "deploy/patroni/patroni.yaml": "21e060f697815f5810ba9d62411b697ecf01b021d69d1622acda6c297905e654",
+    "tests/enterprise/test_patroni_dispatch.py": "0028f7d3f2ef39537aa627a69f04c4e543ca32559b5d7343d0a6fe9fc5fd49ef"
+  },
+  "limits": [
+    "One Docker Desktop host and one disposable etcd process. The lab has no hardware watchdog or external fencing controller.",
+    "Qualified controlled process loss and a DCS-network partition with Patroni itself still executing. Physical host loss, paused Patroni on the old primary, loss of the DCS, simultaneous loss of all acknowledged copies and forced promotion are outside the measured failure model.",
+    "The independent target is the repository's owned loopback invoice fixture. These observations provide two individual recovery samples."
+  ],
+  "observed": {
+    "dcs_isolated_application_reachable_former_primary": {
+      "client_socket_remained_usable_at_isolation": true,
+      "elapsed_seconds_until_promoted_and_write_rejected": 29.0,
+      "former_primary_write_rejected_after_promotion": true,
+      "target_calls": 0
+    },
+    "primary_loss_after_ack_and_target_response_loss": {
+      "elapsed_seconds_including_observation": 31.641,
+      "independent_receipt": true,
+      "promoted_eligible_member": true,
+      "target_calls": 1
+    },
+    "replication_wait_cancelled": {
+      "commit_result": "unconfirmed",
+      "target_calls_including_same_operation_retry": 0,
+      "visible_original_marker": true
+    },
+    "setting_overrides": {
+      "rejected": 2
+    },
+    "withheld_application_acknowledgment": {
+      "target_calls_after_ack": 1,
+      "target_calls_while_waiting": 0
+    }
+  },
+  "prior_attempts": [
+    {
+      "cause": "The fixed psycopg 3.3.10 artifact was unavailable from the build index",
+      "fix": "Resolved and pinned psycopg 3.3.9",
+      "outcome": "failed",
+      "stage": "fixture_image"
+    },
+    {
+      "cause": "Patroni resumed SQL-paused WAL replay before the tested commit",
+      "fix": "Pause the disposable follower containers and verify SyncRep on the primary",
+      "outcome": "invalid_injection",
+      "stage": "fault_fixture_attempts_1_3"
+    },
+    {
+      "cause": "Docker allocated fresh loopback ports when restarting the old member. The previous port did not report replica readiness.",
+      "fix": "Refresh the loopback port map before polling the restored member",
+      "outcome": "partial",
+      "stage": "fault_fixture_attempt_4"
+    }
+  ],
+  "profile": {
+    "dcs_members": 1,
+    "loop_wait_seconds": 3,
+    "multi_host_libpq_target_session": "read-write",
+    "physical_hosts": 1,
+    "postgres_members": 3,
+    "synchronous_commit": "remote_apply",
+    "synchronous_mode_strict": true,
+    "synchronous_standbys": 1,
+    "ttl_seconds": 20,
+    "watchdog": "off"
+  },
+  "qualification": {
+    "failed": 0,
+    "junit_sha256": "66416cc87f4306620deabdbec96b171e866d91ba9cf799b96e826e94e526f54f",
+    "passed": 1,
+    "seconds": 97.134,
+    "skipped": 0
+  },
+  "source_commit": "a0745e13c05ee3b3e3e4e7bae42a01c0216a35b9",
+  "versions": {
+    "client_psycopg": "3.3.9",
+    "etcd": "etcd Version: 3.6.6",
+    "etcd_image": "sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e",
+    "patroni": "patroni 4.1.5",
+    "patroni_image": "sha256:232306f64dafc220b7d1762c8bee7e05d3664c6166405ebd1fe11c25e1664013",
+    "postgres": "postgres (PostgreSQL) 17.9 (Debian 17.9-1.pgdg12+1)"
+  }
+}

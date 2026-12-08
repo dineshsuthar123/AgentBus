@@ -5,6 +5,7 @@ import {
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { RunSummary } from "./api/types";
 import { FolioShell } from "./components/FolioShell";
+import { FirstLaunch } from "./components/FirstLaunch";
 import { WorkspaceDrawer } from "./components/WorkspaceDrawer";
 import { LoadingState } from "./components/Primitives";
 import { WorkshopJourney } from "./components/WorkshopJourney";
@@ -73,6 +74,7 @@ export function App() {
 
   return (
     <FolioShell runs={currentRun && !recentRun ? [...studio.runs, currentRun] : studio.runs} selected={runId} phase={studio.streamStatus.phase} onDisconnect={studio.disconnect} drawer={runId && !currentRun ? <p role="status">Selected run workspace is unavailable. Wait for its scoped record or inspect the run's error. No repository action is enabled.</p> : <WorkspaceDrawer query={route.query} run={currentRun} />}>
+        {studio.info?.capabilities?.includes("first-launch-onboarding") && <FirstLaunch client={studio.client} />}
         <Suspense fallback={<LoadingState label="Opening Studio surface" />}>{page}</Suspense>
         {ledgerOpened && <div hidden={!ledgerVisible}><Suspense fallback={<LoadingState label="Opening persisted ledger" />}><HistoryPage /></Suspense></div>}
         <div hidden={route.path !== "/new"}><Suspense fallback={<LoadingState label="Opening task draft" />}><NewRunPage demo={route.query.get("demo")} focus={route.query.get("focus")} /></Suspense></div>

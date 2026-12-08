@@ -1,0 +1,47 @@
+{
+  "errors": [],
+  "external": [],
+  "source_commit": "634c525054848506240a7c635a329687997c1e6b",
+  "states": [
+    {
+      "overflow": false,
+      "state": "sign-in",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "command-center",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "registry",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "gateway",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "approval",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "incident",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "verification",
+      "violations": []
+    },
+    {
+      "overflow": false,
+      "state": "verification-mobile",
+      "violations": []
+    }
+  ]
+}

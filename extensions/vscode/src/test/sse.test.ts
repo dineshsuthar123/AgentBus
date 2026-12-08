@@ -77,17 +77,16 @@ test("SSE authentication failure stops without retrying", async () => {
   assert.equal(stream.isConnected, false);
 });
 
-test("SSE stops empty-stream reconnects at its retry budget", async () => {
+test("SSE stops empty-stream reconnects at its retry budget", { timeout: 2_000 }, async (testContext) => {
   let calls = 0;
-  let exhausted = false;
-  const stream = new ReconnectingSseClient(new SyndraClient("http://127.0.0.1:43123", token), () => undefined, {
-    maximumReconnectAttempts: 2, reconnectDelayMs: 0,
-    fetcher: async () => { calls += 1; return new Response(""); },
-    onRetryExhausted: () => { exhausted = true; }
+  await new Promise<void>((exhausted) => {
+    const stream = new ReconnectingSseClient(new SyndraClient("http://127.0.0.1:43123", token), () => undefined, {
+      maximumReconnectAttempts: 2, reconnectDelayMs: 0,
+      fetcher: async () => { calls += 1; return new Response(""); },
+      onRetryExhausted: exhausted
+    });
+    testContext.after(() => stream.stop());
+    stream.start();
   });
-  stream.start();
-  for (let i = 0; i < 100 && !exhausted; i += 1) await new Promise((resolve) => setImmediate(resolve));
-  stream.stop();
   assert.equal(calls, 2);
-  assert.equal(exhausted, true);
 });

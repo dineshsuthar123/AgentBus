@@ -1,0 +1,95 @@
+{
+  "baseline_reproduction": {
+    "observed": {
+      "authority_remained_quarantined": true,
+      "binding_audit_events": 1,
+      "cancelled_in_syncrep_cli_exit": 0,
+      "cancelled_in_syncrep_printed_success": true,
+      "retry_created_fresh_write_xid": false,
+      "retry_printed_same_success": true,
+      "retry_while_acknowledgement_withheld_cli_exit": 0
+    },
+    "profile": {
+      "database_default_durability": "remote_apply",
+      "dcs_members": 1,
+      "eligible_standby": "pg2",
+      "physical_hosts": 1,
+      "postgres_members": 3,
+      "primary": "pg1"
+    },
+    "scope": "Operator acknowledgement reproduction. The test keeps authority quarantined and never dispatches any external effect.",
+    "source_commit": "edb596c9722fd0e0d0581222eebf19b85e8f20ee"
+  },
+  "corrected_junit": {
+    "captured_sha256": "710848b6e270177b55870e3dd0b7d62ca7909d02085066aa166907cec120d226",
+    "errors": 0,
+    "failures": 0,
+    "passed": 1,
+    "seconds": 30.715,
+    "skipped": 0
+  },
+  "corrected_regression": {
+    "observed": {
+      "binding_audit_events": 1,
+      "cancelled_attempts": [
+        {
+          "audit_events": 1,
+          "cli_exit": 2,
+          "local_writer_xid": "747",
+          "observed_syncrep": true,
+          "success_document": false
+        },
+        {
+          "audit_events": 1,
+          "cli_exit": 2,
+          "local_writer_xid": "748",
+          "observed_syncrep": true,
+          "success_document": false
+        }
+      ],
+      "confirmation": {
+        "binding_and_audit_match_on_standby": true,
+        "cli_exit": 0,
+        "observed_syncrep": true,
+        "successful_review_digest": "cecf179b0e32aae4d0c99b335e2334362f0f314cfc1a3e4f21e7810431a3cb53",
+        "writer_xid_confirmed_on_standby": "749"
+      },
+      "different_review_rejected": true,
+      "nested_and_pipeline_bind_rejected": true,
+      "operator_authority_unchanged_by_cli": true,
+      "runtime_status_after_operator_activation": 200,
+      "runtime_status_before_operator_activation": 503
+    },
+    "profile": {
+      "database_durability": "remote_apply",
+      "dcs_members": 1,
+      "eligible_standby": "pg1",
+      "physical_hosts": 1,
+      "postgres_members": 3,
+      "primary": "pg3"
+    },
+    "source_commit": "74aafe8b52107d4e0f0327c3279fefe82ad94cdc"
+  },
+  "input_git_blob_sha256": {
+    "agentbus/enterprise/durability.py": "eb7b70c864cf4a35557671a49391817572170e8a0e707744f51c23ef4b0ca3b6",
+    "agentbus/enterprise/migrations/036_recovery_incarnation.sql": "817a8e91b0757df94132a302b8594b34f53957d30279b147cc21fd5cdfe56c4c",
+    "agentbus/enterprise/recovery_gate.py": "c4b9852cce74c515301017bb63794ae4b2055f149b7bfb18d739d4ec164061f3",
+    "deploy/patroni/Dockerfile": "cbd2b8a681f662e2c8dd1e92d5cd6cb60ddc07a835965773e0bacdf0b36fddf3",
+    "deploy/patroni/compose.yaml": "9083d275ad14cb05c34cc980ef4611e4914808c0f6017a3055f7fc3910a166b4",
+    "deploy/patroni/patroni.yaml": "21e060f697815f5810ba9d62411b697ecf01b021d69d1622acda6c297905e654",
+    "scripts/enterprise_patroni_acceptance.py": "b1cfba47f66e389e26c5a1056aedebeb2d0dff450b40ae0f8df910a10f0a959a",
+    "tests/enterprise/test_patroni_recovery_binding.py": "02c668be886d957d5825434efaa8c1f0a3d76db8650e413bb0d85712c831ac1b"
+  },
+  "profile_selected": {
+    "check_timeline": true,
+    "database_durability": "remote_apply",
+    "external_authority_record": "quarantined outside PostgreSQL",
+    "qualification_method": "Pause both follower containers, observe mandatory commit wait via pg_stat_activity.",
+    "synchronous_mode": true,
+    "synchronous_mode_strict": true,
+    "synchronous_node_count": 1,
+    "watchdog": "off"
+  },
+  "qualification_scope": "An owned, common-host Patroni fixture with three PostgreSQL members and one DCS member. The binding test and baseline reproduction ran without sending any external effect.",
+  "schema_version": 1
+}

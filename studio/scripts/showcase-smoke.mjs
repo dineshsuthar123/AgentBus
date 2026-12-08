@@ -21,13 +21,14 @@ for (const license of ["LICENSE-bricolage.txt", "LICENSE-ibm-plex-sans.txt", "LI
   if (!(await readFile(path.join(dist, license), "utf8")).includes("OPEN FONT LICENSE")) throw new Error("Public font license is missing");
 }
 if (!html.includes("connect-src 'none'") || !html.includes(`${base}assets/`)) throw new Error("Public CSP or project-relative base is incorrect");
-const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2" };
+const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff": "font/woff", ".woff2": "font/woff2", ".webp": "image/webp" };
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, "http://localhost");
     if (!url.pathname.startsWith(base)) { response.writeHead(404); response.end(); return; }
-    const relative = decodeURIComponent(url.pathname.slice(base.length)) || "index.html";
-    const file = path.resolve(dist, relative);
+    const relative = decodeURIComponent(url.pathname.slice(base.length));
+    const resource = !relative || relative.endsWith("/") ? `${relative}index.html` : relative;
+    const file = path.resolve(dist, resource);
     if (!file.startsWith(dist + path.sep)) { response.writeHead(404); response.end(); return; }
     const bytes = await readFile(file);
     response.writeHead(200, { "Content-Type": types[path.extname(file)] ?? "text/plain", "Cache-Control": "no-store" }); response.end(bytes);
@@ -42,7 +43,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
   context.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/")) apiRequests.push(url.pathname);
     if (["http:", "https:"].includes(url.protocol) && url.origin !== origin) external.push(url.origin);
   });
   context.on("response", (response) => { if (response.status() >= 400) missing.push(new URL(response.url()).pathname); });
@@ -56,6 +57,20 @@ try {
     await page.screenshot({ path: path.join(evidence, `${state}.png`), fullPage: true });
   }
   await page.goto(`${origin}${base}`);
+  await page.getByRole("heading", { name: "The last green build.", exact: true }).waitFor();
+  await check("onboarding-prologue");
+  await page.getByRole("button", { name: "Enter the incident" }).press("Enter");
+  await page.getByRole("slider", { name: "Scrub the recording" }).press("Home");
+  await page.getByText(/Last green build. The same request/).waitFor();
+  await check("onboarding-flight-recorder");
+  await page.getByRole("button", { name: "Inspect the source" }).click();
+  await page.getByRole("button", { name: "Before", exact: true }).click();
+  await page.getByText(/The 84 ms reply meets/).waitFor();
+  await check("onboarding-timing");
+  await page.getByRole("link", { name: "Enter setup" }).click();
+  await page.getByRole("button", { name: "Play setup preview" }).click();
+  await page.getByText("Simulated health check complete.").waitFor();
+  await check("onboarding-installation");
   await page.getByRole("heading", { name: "Your intent. Made real.", exact: true }).waitFor();
   await page.waitForFunction(() => globalThis.document.querySelector("canvas")?.dataset.ready === "true");
   await page.evaluate(() => globalThis.document.fonts.ready);
@@ -89,6 +104,34 @@ try {
   await check("public-mobile-dark");
   await page.getByRole("button", { name: "Use light appearance", exact: true }).tap();
   await check("public-mobile-light");
+  await page.getByRole("link", { name: "Skip to setup", exact: true }).press("Enter");
+  if (new URL(page.url()).hash !== "#local-install") throw new Error("Setup shortcut did not jump to the chamber");
+  await page.getByRole("link", { name: "Run the calculator" }).click();
+  await page.getByRole("heading", { name: "Your first run", exact: true }).waitFor();
+  await page.getByText(/verifier_passed.*true/, { exact: false }).last().waitFor();
+  await page.getByText("Guides and sections").press("Enter");
+  await page.getByRole("link", { name: "Compare the result", exact: true }).first().press("Enter");
+  if (new URL(page.url()).hash !== "#result") throw new Error("Mobile table of contents did not link to the result");
+  await check("onboarding-docs-mobile");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${origin}${base}docs/install/#update`);
+  await page.getByRole("heading", { name: "Update and check compatibility" }).waitFor();
+  await check("onboarding-docs-install");
+  await page.getByRole("searchbox", { name: "Search docs" }).fill("local pending details expire");
+  await page.getByRole("link", { name: "Welcome email is queued" }).click();
+  await page.getByRole("heading", { name: "Welcome email is queued" }).waitFor();
+  if (new URL(page.url()).hash !== "#welcome") throw new Error("Search did not link to the matched section");
+  await check("onboarding-docs-search-result");
+  await page.goto(origin + base + "platform/");
+  await page.getByRole("heading", { name: "Agent actions, accounted for." }).waitFor();
+  await page.getByRole("button", { name: "Outcome", exact: true }).press("Enter");
+  await page.getByText("Record 41 is active").waitFor();
+  await check("public-enterprise-walkthrough");
+  await page.setViewportSize({ width: 360, height: 780 });
+  await check("public-enterprise-mobile");
+  await page.getByRole("link", { name: "Run the developer preview" }).click();
+  await page.getByRole("heading", { name: "Enterprise developer preview", exact: true }).waitFor();
+  await check("public-enterprise-guide");
   if (states.some((state) => state.violations.length) || errors.length || apiRequests.length || external.length || missing.length) throw new Error("Public showcase acceptance failed");
   await writeFile(path.join(evidence, "result.json"), JSON.stringify({ status: "passed", states, javascript_errors: errors.length, api_requests: apiRequests.length, external_requests: external.length, missing_assets: missing.length, live_provider_calls: 0 }, null, 2));
   console.log(`Public-only showcase passed ${states.length} accessibility states, no API or external requests.`);

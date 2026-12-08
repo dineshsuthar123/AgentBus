@@ -1,0 +1,36 @@
+{
+  "cedar_wasm": {
+    "iterations": 50000,
+    "nanoseconds_per_operation": 29249.056,
+    "version": "4.15.0"
+  },
+  "native": {
+    "iterations": 50000,
+    "nanoseconds_per_operation": 1304.906
+  },
+  "opa": {
+    "benchmark": {
+      "Bytes": 0,
+      "Extra": {
+        "histogram_timer_rego_query_eval_ns_75%": 0,
+        "histogram_timer_rego_query_eval_ns_90%": 0,
+        "histogram_timer_rego_query_eval_ns_95%": 0,
+        "histogram_timer_rego_query_eval_ns_99%": 548218.0000000002,
+        "histogram_timer_rego_query_eval_ns_99.9%": 642377.8000000002,
+        "histogram_timer_rego_query_eval_ns_99.99%": 643300,
+        "histogram_timer_rego_query_eval_ns_count": 79987,
+        "histogram_timer_rego_query_eval_ns_max": 643300,
+        "histogram_timer_rego_query_eval_ns_mean": 14878.891050583657,
+        "histogram_timer_rego_query_eval_ns_median": 0,
+        "histogram_timer_rego_query_eval_ns_min": 0,
+        "histogram_timer_rego_query_eval_ns_stddev": 89048.42402282837
+      },
+      "MemAllocs": 4887507,
+      "MemBytes": 312802984,
+      "N": 79987,
+      "T": 1540817800
+    },
+    "version": "Version: 1.22.4"
+  },
+  "scope": "Simple allow and default deny, single hot input, no database or network"
+}

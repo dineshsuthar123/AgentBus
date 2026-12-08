@@ -1,0 +1,4 @@
+services:
+  worker:
+    environment:
+      SYNDRA_ENTERPRISE_WORKER_WAKE: "1"

@@ -33,6 +33,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+aws-audit = ["boto3>=1.44.19,<2"]
 azure = ["openai>=1.66"]
 dev = [
   "build>=1.2",
@@ -42,18 +43,37 @@ dev = [
   "setuptools>=69",
   "wheel>=0.43",
 ]
+enterprise = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "httpx>=0.28,<1",
+  "psycopg[binary,pool]>=3.2,<4",
+  "PyJWT[crypto]>=2.15,<3",
+  "opentelemetry-sdk>=1.36,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.36,<2",
+]
 entra = ["azure-identity>=1.17"]
 ide = [
   "fastapi>=0.115,<1",
   "uvicorn>=0.34,<1",
 ]
 mcp = ["httpx>=0.28,<1"]
+repair = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.34,<1",
+  "psycopg[binary]>=3.2,<4",
+  "stripe==15.6.1",
+  "keyring>=25,<26",
+]
 all = [
   "azure-identity>=1.17",
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
   "openai>=1.66",
   "uvicorn>=0.34,<1",
+  "psycopg[binary]>=3.2,<4",
+  "stripe==15.6.1",
+  "keyring>=25,<26",
 ]
 
 [project.scripts]
@@ -84,3 +104,5 @@ agentbus = ["py.typed"]
   "fixtures_data/repository-intelligence-mixed/.gitignore",
 ]
 "agentbus.validation" = ["corpus.json"]
+"agentbus.enterprise" = ["migrations/*.sql"]
+"agentbus.repair.integration" = ["migrations/*.sql", "*.json"]

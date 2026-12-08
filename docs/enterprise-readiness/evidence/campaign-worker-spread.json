@@ -1,0 +1,39 @@
+{
+    "authenticated_api_during_node_loss":  true,
+    "database_intervals_seconds":  {
+                                       "enqueue_to_first_claim":  0.27051,
+                                       "first_claim_to_finish":  0.00611
+                                   },
+    "effect_reconciliation":  "This new job verifies a digest and has no external effect or prior worker lease.",
+    "fixture_eviction_toleration_seconds":  5,
+    "host_monotonic_seconds_after_stop":  {
+                                              "first_replacement_ready":  53.453,
+                                              "first_replacement_scheduled":  52.578,
+                                              "full_pool_ready":  53.453,
+                                              "job_admitted":  4.61,
+                                              "node_not_ready":  48.094,
+                                              "node_stop_returned":  4.516,
+                                              "verified_result":  5.766
+                                          },
+    "job_attempts_succeeded":  1,
+    "job_finished_on_original_primary_worker":  true,
+    "job_submission_status":  "queued",
+    "node_stop_to_not_ready_s":  48.094,
+    "node_stop_to_verified_result_s":  5.766,
+    "nodes_before_interruption":  2,
+    "primary_initial_workers":  1,
+    "primary_recovered_workers":  2,
+    "profile":  "syndra-architecture-qual",
+    "sampling":  "Host stages are first observations. The digest intervals use PostgreSQL enqueue, claim and finish timestamps.",
+    "scope":  "A two-node Minikube fixture on one workstation. The secondary worker node stopped while the original PostgreSQL and control-plane node stayed online.",
+    "secondary_initial_workers":  1,
+    "source_commit":  "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+    "unchanged_primary_database_pod":  true,
+    "worker_spread_profile":  "hostname-schedule-anyway",
+    "chart_and_fixture_commit":  "0f322008f3eade15df73f96e59a94d92153f5808",
+    "observed_date":  "2026-12-08",
+    "kubernetes":  "v1.37.0",
+    "single_node_acceptance_sha256":  "3ca96ca6c835426dbe0e9c74cd3dabead65b2135b4b9c6477fa6416ec7753a8a",
+    "local_api_image_id":  "sha256:f5b276abbf794739fce92e7b7f145c92d3bed7c71eb8bb2e005e13a9f3f6c6cf",
+    "local_studio_image_id":  "sha256:c4db029046fb02e4e7a83f496ac8846ffdfe7c04d3888afd759d81778f4ef919"
+}

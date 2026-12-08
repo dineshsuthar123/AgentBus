@@ -1,0 +1,16 @@
+.first-launch {
+  background: var(--panel, var(--paper, Canvas));
+  border: 1px solid var(--line, GrayText);
+  border-inline-start: 4px solid #2f8063;
+  border-radius: 8px;
+  margin: 0 0 18px;
+  max-inline-size: 48rem;
+  padding: clamp(15px, 3vw, 24px);
+}
+.first-launch h2 { margin: 0; font-size: 1.4rem; }
+.first-launch p { margin-block: 0.6rem 1rem; }
+.first-launch form { display: grid; gap: 12px; margin-block: 1rem; }
+.first-launch label { display: grid; gap: 5px; max-inline-size: 24rem; font-size: 0.9rem; }
+.first-launch input { inline-size: 100%; min-inline-size: 0; }
+.first-launch-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.first-launch :focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }

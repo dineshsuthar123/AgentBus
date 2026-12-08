@@ -1,0 +1,118 @@
+[
+  {
+    "tenant": "benchmark-alpha",
+    "name": "load-east",
+    "endpoint": "http://172.30.236.11:8090/mcp",
+    "revision": "1",
+    "allow_private": true,
+    "allow_development_http": true,
+    "requests_per_minute": 1200,
+    "tools": [
+      {
+        "name": "read_status",
+        "description": "Read the disposable load peer status.",
+        "risk": "read_only",
+        "revision": "1",
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "ready"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  {
+    "tenant": "benchmark-alpha",
+    "name": "load-west",
+    "endpoint": "http://172.30.236.12:8090/mcp",
+    "revision": "1",
+    "allow_private": true,
+    "allow_development_http": true,
+    "requests_per_minute": 1200,
+    "tools": [
+      {
+        "name": "read_status",
+        "description": "Read the disposable load peer status.",
+        "risk": "read_only",
+        "revision": "1",
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "ready"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  {
+    "tenant": "benchmark-beta",
+    "name": "load-east",
+    "endpoint": "http://172.30.236.11:8090/mcp",
+    "revision": "1",
+    "allow_private": true,
+    "allow_development_http": true,
+    "requests_per_minute": 1200,
+    "tools": [
+      {
+        "name": "read_status",
+        "description": "Read the disposable load peer status.",
+        "risk": "read_only",
+        "revision": "1",
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "ready"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  {
+    "tenant": "benchmark-beta",
+    "name": "load-west",
+    "endpoint": "http://172.30.236.12:8090/mcp",
+    "revision": "1",
+    "allow_private": true,
+    "allow_development_http": true,
+    "requests_per_minute": 1200,
+    "tools": [
+      {
+        "name": "read_status",
+        "description": "Read the disposable load peer status.",
+        "risk": "read_only",
+        "revision": "1",
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "ready"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+]

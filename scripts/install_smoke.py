@@ -78,6 +78,7 @@ def main() -> int:
             )
             evaluation_summary = "skipped by explicit flag"
             if not args.skip_evaluation:
+                _run([str(python), "-m", "pip", "install", "pytest>=8"], cwd=root)
                 output = _run(
                     [
                         str(syndra_evaluation),
@@ -92,6 +93,7 @@ def main() -> int:
                     cwd=root,
                     contains="Result: PASS",
                     timeout=240,
+                    executable_dir=python.parent,
                 )
                 evaluation_summary = next(
                     line for line in output.splitlines() if line.startswith("Evaluation run:")
@@ -131,7 +133,11 @@ def _run(
     cwd: Path,
     contains: str | None = None,
     timeout: float = 120,
+    executable_dir: Path | None = None,
 ) -> str:
+    environment = {key: value for key, value in os.environ.items() if key.upper() != "PYTHONPATH"}
+    if executable_dir is not None:
+        environment["PATH"] = str(executable_dir) + os.pathsep + environment.get("PATH", "")
     completed = subprocess.run(
         arguments,
         cwd=cwd,
@@ -142,7 +148,7 @@ def _run(
         shell=False,
         check=False,
         timeout=timeout,
-        env={key: value for key, value in os.environ.items() if key.upper() != "PYTHONPATH"},
+        env=environment,
     )
     output = completed.stdout + completed.stderr
     if completed.returncode != 0:

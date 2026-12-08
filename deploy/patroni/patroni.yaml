@@ -1,0 +1,45 @@
+scope: syndra-dispatch-lab
+namespace: /qualification/
+etcd3:
+  host: etcd:2379
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 3
+    retry_timeout: 5
+    check_timeline: true
+    failsafe_mode: false
+    synchronous_mode: true
+    synchronous_node_count: 1
+    synchronous_mode_strict: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        fsync: "on"
+        synchronous_commit: remote_apply
+        max_wal_senders: 8
+        max_replication_slots: 8
+        shared_preload_libraries: pg_stat_statements
+        track_io_timing: "on"
+        log_lock_waits: "on"
+        deadlock_timeout: 150ms
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - local all all peer
+    - host replication syndra_ha_replicator all scram-sha-256
+    - host all all all scram-sha-256
+postgresql:
+  data_dir: /var/lib/postgresql/patroni
+  listen: 0.0.0.0:5432
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: syndra_ha_replicator
+restapi:
+  listen: 0.0.0.0:8008
+watchdog:
+  mode: "off"

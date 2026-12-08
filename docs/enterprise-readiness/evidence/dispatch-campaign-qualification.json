@@ -1,0 +1,536 @@
+{
+  "campaign": "Enterprise dispatch and delivery qualification",
+  "delivery": {
+    "branch_rule_requirements": [],
+    "destination": "https://github.com/dineshsuthar123/AgentBus/tree/feature/syndra-enterprise-20261120",
+    "earlier_observations": [
+      {
+        "commit": "7e271d2942a9179092acf442490e636f217d9d6c",
+        "diagnosis": "Job-scope workflow referenced service port metadata before the job context existed. Move service binding into a step.",
+        "run": 47884298529,
+        "status": "workflow_validation_failure"
+      },
+      {
+        "commit": "77e2ba423aaf31badafac8a44a8e2394a51658cb",
+        "diagnosis": "Eight core matrix jobs could not import Enterprise test dependencies. Install the existing enterprise extra in the full suites.",
+        "run": 47884866295,
+        "status": "failure"
+      },
+      {
+        "commit": "77e2ba423aaf31badafac8a44a8e2394a51658cb",
+        "diagnosis": "The repository-name branding check rejected the provenance gate and the Showcase browser was absent. Gate by immutable repository ID and install Chromium.",
+        "run": 47884866979,
+        "status": "failure"
+      },
+      {
+        "commit": "c7f8011461cb1633d07981d9cbc1912785ffc0f5",
+        "run": 47885869282,
+        "status": "pass",
+        "successful_jobs": 41
+      },
+      {
+        "commit": "c7f8011461cb1633d07981d9cbc1912785ffc0f5",
+        "diagnosis": "Enterprise Showcase lacked Chromium. Install the pinned Playwright browser before acceptance.",
+        "run": 47885869554,
+        "status": "failure"
+      },
+      {
+        "commit": "55122f76338e881296536cdfb100a5b3460ddeee",
+        "diagnosis": "Studio smoke lacked the explicit Node process import, and the distribution allowlist missed the opt-in audit extra. Dependent builds and provenance were skipped.",
+        "run": 47889528739,
+        "status": "failure"
+      },
+      {
+        "commit": "55122f76338e881296536cdfb100a5b3460ddeee",
+        "diagnosis": "Studio lint failed and the HA check timed out after primary kill. The partial report passed acknowledgement withholding and cancellation. The original data could not separate election from reattachment. The revised fixture requires DCS and SQL agreement, checks replay, and records both convergence stages.",
+        "run": 47889528774,
+        "status": "failure"
+      },
+      {
+        "commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+        "diagnosis": "Actual package and provenance passed. The older synthetic complete-distribution unit fixture still omitted aws-audit and failed the full core suites. The synthetic fixture was corrected and rechecked.",
+        "run": 47892251620,
+        "status": "see_run"
+      },
+      {
+        "commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+        "diagnosis": "Integration, Studio and supply chain passed. The original HA observer repeated its convergence timeout after primary kill.",
+        "run": 47892251789,
+        "status": "failure"
+      },
+      {
+        "commit": "25096541b032093ee272d5fd905ef8d1b6fdc598",
+        "run": 47893220191,
+        "status": "pass",
+        "successful_jobs": 4
+      },
+      {
+        "commit": "25096541b032093ee272d5fd905ef8d1b6fdc598",
+        "diagnosis": "The same synthetic distribution fixture omission remained in this pre-fix workflow snapshot.",
+        "run": 47893219978,
+        "status": "observed_failure"
+      }
+    ],
+    "exact_head_verification": "Verify the qualification commit after the push with the actual CI and Enterprise preview runs and scripts.verify_enterprise_candidate. This manifest predates that observation.",
+    "publication_workflows": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/enterprise-preview.yml"
+    ]
+  },
+  "disabled": [
+    "MCP Tasks",
+    "hosted hostile-code execution"
+  ],
+  "gates": [
+    {
+      "command": "python -m pytest tests/enterprise --junitxml=native-enterprise.xml",
+      "environment": "Windows native Python 3.12, disposable PostgreSQL 18.6, NOSUPERUSER NOBYPASSRLS role, AWS SDK stubs. Patroni has a separate acceptance gate.",
+      "gate": "native restricted PostgreSQL and enterprise suite",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "failure",
+      "test_summary": {
+        "errors": 0,
+        "failures": 1,
+        "junit_sha256": "84044b0a4bfa3ffb8ffdd30fed0b338f6ad05c9406d5843b0f5af2cc208d8906",
+        "passed": 201,
+        "skip_reasons": [
+          "Run the disposable Patroni acceptance entry point for live HA evidence"
+        ],
+        "skipped": 1,
+        "tests": 203
+      }
+    },
+    {
+      "artifacts": [
+        {
+          "fixture_file_sha256": "4fedde9993f277c2e814fbe7f8ad2530b4549b46ce81ac36774bbd39caa12d12",
+          "path": "campaign-mediation-b045/action-receipt.json",
+          "sha256": "373272ecb0001b979661380b3497107c1f682f793a179379269c5a86b7c3d2d5"
+        },
+        {
+          "fixture_file_sha256": "c40fb5de9caf67b396fe8573ced4450a4c0af3012c2a2311824c4a6b0d635811",
+          "path": "campaign-mediation-b045/expected-review.json",
+          "sha256": "1cd8193b0b646e567029d8da7d4751dd4552d8189b9eecfeb48f1ae69777391d"
+        },
+        {
+          "path": "campaign-mediation-b045/export.json",
+          "sha256": "cee7ce804b83acd3cb9e53f8a4b1adaf8fa1d07dda59ea11899c519dc9fd1509"
+        },
+        {
+          "path": "campaign-mediation-b045/lockdown.json",
+          "sha256": "ca6cd35aba5a5e340e0de95faa705965a0728010f08a94e0f601f87c6b6d75db"
+        },
+        {
+          "fixture_file_sha256": "fe0520eecbed9cde8f31029dc57f2a5d155c55bef87fbc7ce6291e0039b3ce7f",
+          "path": "campaign-mediation-b045/result.json",
+          "sha256": "4e035b0a15321e2b0031ae67583bb31aa9fef16f495295fa91cb9796c26c4caa"
+        },
+        {
+          "path": "campaign-mediation-b045/review.json",
+          "sha256": "79cf184e6c96b93d7cc9d4669abf17132424ac5bf55ba066f5dc8b44d4085f6c"
+        },
+        {
+          "path": "campaign-mediation-b045/studio-audit-export.json",
+          "sha256": "af56edb780a1ed73b3daee8f99ed63cdc20a0b953fdf33de0421eb54ec03bf7b"
+        },
+        {
+          "fixture_file_sha256": "42dde9e1e30c5e935f73ed398ef8c236cbcb00687ee6c41feffd19a522ad9646",
+          "path": "campaign-mediation-b045/target-history.json",
+          "sha256": "5047c488729416864d73d891b1aa98d412c3c6f424e5bef1ed3dab40892bee4d"
+        }
+      ],
+      "command": "python -m scripts.enterprise_mediation_acceptance --service-image <pinned-api> --studio-image <pinned-studio> --output <new-output>",
+      "environment": "Owned Compose networks, external Python agent binding, Studio Playwright with Edge, independent durable business fixture",
+      "gate": "protected invoice and independent evidence",
+      "limitation": "Checks the evidence inventory, receipt, chain and independent target. The fixture product export is unsigned and unwitnessed.",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "pass"
+    },
+    {
+      "artifacts": [
+        {
+          "fixture_file_sha256": "e0ec6137a739d11a85f38eb5a55173a6e549b887eb6f08382a9b8b499c9177b6",
+          "path": "campaign-cell-isolation.json",
+          "sha256": "f3b22a8e3e4460d3bf0570afe1bfc95756d7e8385b14a1dc1005e777eeb83218"
+        }
+      ],
+      "command": "python -m scripts.enterprise_cell_acceptance --service-image <pinned-api> --studio-image <pinned-studio> --output cells.json",
+      "gate": "east API and database faults with west traffic",
+      "limitation": "Logical cells share a router, container engine and workstation. Independently operated physical failure domains and live tenant ownership transfer are unqualified.",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "pass"
+    },
+    {
+      "artifacts": [
+        {
+          "fixture_file_sha256": "f2c6c1ce48107f807ec0738bb2c20a3f24654cef3350b5b9c7e8e8cba0aeff4c",
+          "path": "campaign-operating-envelope.json",
+          "sha256": "7ad09bde2488e3a90087f4ed2770bf84a858ae1d9fadfd66c18cb6f92ab58bed"
+        }
+      ],
+      "command": "scripts/enterprise_architecture_benchmark.ps1 -PlanFile deploy/compose/operating-envelope.json",
+      "gate": "predeclared operating envelope",
+      "harness_commit": "c1482127642ffdb25bd96193692a95ca38f21f18",
+      "limitation": "Short matched engineering trials. Adaptive met both historical thresholds in three of five. The pressure case missed the healthy deadline rule.",
+      "source_commit": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+      "status": "complete_observation"
+    },
+    {
+      "artifacts": [
+        {
+          "fixture_file_sha256": "feb0fd0d3bd2c4a3ca6af35a265deec13e99292e97fca5d5670c344ef94cb625",
+          "path": "campaign-rolling-version.json",
+          "sha256": "0cba8a078acb24e7d4441338595cea068119a001c35991d1aa65f72a8cdb4efa"
+        }
+      ],
+      "command": "Run python -m agentbus.enterprise migrate from the prior Git archive, apply the new migration, and run Database.check and restricted tenant reads from each source tree",
+      "gate": "read compatibility after append-only migration 036",
+      "limitation": "The recovery gate is unenrolled for this compatibility check. During recovery, independently fence old binaries that predate the gate.",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "pass"
+    },
+    {
+      "command": "python -m pytest tests/enterprise/test_a2a_outbound_stream.py",
+      "earlier_failure": "The full native run timed out during TCP setup before the intended midstream failure. Its test tried to use an unset local action ID. The updated fixture allows TCP setup, stalls past its short deadline, checks the action ID and verifies cancellation evidence and nonreplay.",
+      "environment": "Native Windows restricted PostgreSQL 18.6",
+      "gate": "native A2A out-of-order, timeout and response-loss recheck",
+      "source_commit": "e44124ed9b33103b320234e923f6b644b9f1ea82",
+      "status": "pass",
+      "test_summary": {
+        "errors": 0,
+        "failures": 0,
+        "junit_sha256": "bbc56d4b0db8e01619c16a1575cd7bd1f23f2dab7e9c481d8dd6d423aa92d4d3",
+        "passed": 5,
+        "skip_reasons": [],
+        "skipped": 0,
+        "tests": 5
+      }
+    },
+    {
+      "command": "python -m pytest tests/enterprise --junitxml=enterprise-tests.xml",
+      "environment": "Ubuntu 24.04 hosted job, PostgreSQL 16.16, boto3 SDK stub contracts, official MCP/A2A/Wasmtime packages",
+      "gate": "hosted enterprise integration with optional interoperability and audit custody",
+      "job_id": 146888751166,
+      "source_commit": "25096541b032093ee272d5fd905ef8d1b6fdc598",
+      "status": "pass",
+      "test_summary": {
+        "errors": 0,
+        "failures": 0,
+        "junit_sha256": "a12742913cac6d45a91a89f5504e02de68c6825e269471142d769df46203b371",
+        "passed": 199,
+        "skip_reasons": [
+          "Run the disposable Patroni acceptance entry point for live HA evidence",
+          "Set SYNDRA_GATEWAY_LOAD_REPORT to run the optional network load profile",
+          "Windows Job Object integration",
+          "could not import 'stripe': No module named 'stripe'"
+        ],
+        "skipped": 4,
+        "tests": 203
+      },
+      "workflow_run_id": 47893220191
+    },
+    {
+      "command": "python -m pytest tests/enterprise/test_audit_inventory.py",
+      "contract_tests": 18,
+      "gate": "pinned signed audit inventory verification",
+      "independent_tree_oracle_tests": 1,
+      "limitation": "Verifies the declared signed archive prefix and reports unresolved action states. Live custody, external outcomes and post-checkpoint history are outside this check.",
+      "source_commit": "40c1a04b787b1f6f6d61ecd09871c8dae712f91f",
+      "status": "pass"
+    },
+    {
+      "gate": "fresh Enterprise install preflight from an attested GitHub wheel",
+      "limitation": "Preflight for the verifier using the earlier attested build. The exact final push produces a distinct candidate and verification report.",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "pass",
+      "test_report_sha256": "cc0bb2f985c0bf5bcefd04664dcc09e9f68a034892249f1a7501cc169c494802",
+      "wheel_sha256": "4d3f9a19c0167a5ac65bdf439a1d1aea7a2274734fc4cfa7424df78f3407464e",
+      "workflow_run_id": 47892251620
+    },
+    {
+      "artifacts": [
+        {
+          "fixture_file_sha256": "135932a475e728f3a68ddf729dd70574c62b40d0db2409492380b3d96739eba6",
+          "path": "campaign-candidate-open-25.json",
+          "sha256": "71dd266f16f56fb52f13ec43f65b1263c66a675ad035cca506b04dc171b512c4"
+        }
+      ],
+      "command": "scripts/enterprise_architecture_benchmark.ps1 -PlanFile <recorded-single-rate-plan>",
+      "gate": "rebuilt runtime healthy reference rate confirmation",
+      "limitation": "One predeclared 45-second trial at 25 arrivals/s on the integrated runtime, with the same resource plan and local database durability. The five-pair comparison used the prior source.",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "pass"
+    },
+    {
+      "artifacts": [
+        {
+          "path": "campaign-patroni-hosted.json",
+          "sha256": "4ad66b6f98d369e58014eea34b01ef4b21c94ff5ddbbab9cca460cc3c55f1614"
+        }
+      ],
+      "command": "python -m scripts.enterprise_patroni_acceptance --output patroni-report.json --junit patroni-tests.xml",
+      "environment": "Linux GitHub hosted, PostgreSQL 17.9, Patroni 4.1.5, etcd 3.6.6",
+      "gate": "Patroni synchronous dispatch and primary failover",
+      "job_id": 146888751509,
+      "limitation": "Single disposable physical runner and one DCS member. Real PostgreSQL election, cancellation and target reconciliation under the documented failure model.",
+      "source_commit": "25096541b032093ee272d5fd905ef8d1b6fdc598",
+      "status": "pass",
+      "workflow_run_id": 47893220191
+    },
+    {
+      "artifacts": [
+        {
+          "fixture_file_sha256": "44d68110639786712c6d8046a0a93a940157484ad20b3d92a8d093722e6458fb",
+          "path": "campaign-worker-spread.json",
+          "sha256": "6a4fee15283323d14bce4dae577dc3ab18f2c1cb4dba9c1838eb849dd59a670b"
+        },
+        {
+          "fixture_file_sha256": "3ca96ca6c835426dbe0e9c74cd3dabead65b2135b4b9c6477fa6416ec7753a8a",
+          "path": "campaign-kubernetes-single-node.json",
+          "sha256": "c5ce7fdfcb2f2227a737c588b752c8d5acf175d064d3c89724b5a60fabef45c9"
+        }
+      ],
+      "chart_and_fixture_commit": "0f322008f3eade15df73f96e59a94d92153f5808",
+      "command": "python -m scripts.enterprise_kubernetes_worker_recovery --revision <runtime-commit> --spread --helm <verified-helm> --output recovery.json",
+      "earlier_attempt_log_sha256": "efd7243f44e9ed1be8def68c99a084a0d285f9ba9316317897cdd4e0956aca0c",
+      "earlier_failure": "Initial single-node acceptance saw a Studio 502 during its intentional API rollout, then passed with bounded rollout-transition polling. The worker interruption checks still require a healthy authenticated API.",
+      "environment": "Owned Minikube Kubernetes v1.37.0, two nodes using Calico and containerd on one Windows workstation",
+      "gate": "local Helm and worker placement with real node interruption",
+      "limitation": "Digest workload on an existing surviving worker. No prior lease, external effect or physically separate control plane. Five-second fixture eviction tolerations.",
+      "source_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+      "status": "pass"
+    }
+  ],
+  "local_runtime": {
+    "environment": "Windows workstation with Docker Desktop Linux containers and native PostgreSQL 18.6",
+    "native_python_dependencies": [
+      "PyJWT==2.15.1",
+      "Pygments==2.21.0",
+      "a2a-sdk==1.3.1",
+      "aiologic==0.17.1",
+      "annotated-doc==0.0.7",
+      "annotated-types==0.8.0",
+      "anyio==4.16.0",
+      "attrs==26.1.0",
+      "boto3==1.44.19",
+      "botocore==1.44.19",
+      "build==1.6.1",
+      "certifi==2026.10.23",
+      "cffi==2.1.1",
+      "charset-normalizer==3.5.2",
+      "click==8.5.1",
+      "colorama==0.4.6",
+      "cryptography==50.0.2",
+      "culsans==0.11.0",
+      "execnet==2.1.2",
+      "fastapi==0.165.0",
+      "google-api-core==2.44.0",
+      "google-auth==2.63.1",
+      "googleapis-common-protos==1.76.0",
+      "h11==0.16.0",
+      "httpcore2==2.16.2",
+      "httpcore==1.0.9",
+      "httpx2==2.16.2",
+      "httpx==0.28.1",
+      "hypothesis==6.170.17",
+      "idna==3.20",
+      "iniconfig==2.3.1",
+      "jmespath==1.1.0",
+      "json-rpc==1.15.0",
+      "jsonschema-specifications==2025.9.1",
+      "jsonschema==4.26.0",
+      "mcp-types==2.3.0",
+      "mcp==2.3.0",
+      "opentelemetry-api==1.45.2",
+      "opentelemetry-exporter-http-transport==0.66b2",
+      "opentelemetry-exporter-otlp-common==0.66b2",
+      "opentelemetry-exporter-otlp-proto-common==1.45.2",
+      "opentelemetry-exporter-otlp-proto-http==1.45.2",
+      "opentelemetry-proto==1.45.2",
+      "opentelemetry-sdk==1.45.2",
+      "opentelemetry-semantic-conventions==0.66b2",
+      "packaging==26.3",
+      "pip==26.3",
+      "pluggy==1.7.0",
+      "proto-plus==1.29.0",
+      "protobuf==7.36.2",
+      "psycopg-binary==3.3.9",
+      "psycopg-pool==3.3.3",
+      "psycopg==3.3.9",
+      "pyasn1==0.6.5",
+      "pyasn1_modules==0.4.2",
+      "pycparser==3.12",
+      "pydantic==2.14.4",
+      "pydantic_core==2.50.5",
+      "pyproject_hooks==1.3.3",
+      "pytest-xdist==3.8.0",
+      "pytest==9.2.0",
+      "python-dateutil==2.9.0.post0",
+      "python-multipart==0.0.34",
+      "pywin32==312",
+      "referencing==0.37.0",
+      "requests==2.34.2",
+      "rpds-py==2026.9.1",
+      "s3transfer==0.19.3",
+      "setuptools==84.2.1",
+      "six==1.17.0",
+      "sniffio==1.3.1",
+      "sortedcontainers==2.4.0",
+      "sse-starlette==3.7.0",
+      "starlette==1.10.0",
+      "stripe==15.6.1",
+      "syndra==0.6.0b1",
+      "truststore==0.10.5",
+      "typing-inspection==0.4.5",
+      "typing_extensions==4.16.0",
+      "tzdata==2026.6",
+      "urllib3==2.8.0",
+      "uvicorn==0.54.0",
+      "wasmtime==51.0.0",
+      "wheel==0.48.0",
+      "wrapt==2.5.2"
+    ],
+    "oci_api_python_dependencies": [
+      "PyJWT==2.15.1",
+      "annotated-doc==0.0.7",
+      "annotated-types==0.8.0",
+      "anyio==4.16.0",
+      "attrs==26.1.0",
+      "certifi==2026.11.20",
+      "cffi==2.1.1",
+      "charset-normalizer==3.5.3",
+      "click==8.5.1",
+      "cryptography==51.0.1",
+      "fastapi==0.165.2",
+      "googleapis-common-protos==1.76.0",
+      "h11==0.16.0",
+      "httpcore==1.0.9",
+      "httpx==0.29.0",
+      "idna==3.21",
+      "jsonschema-specifications==2025.9.1",
+      "jsonschema==4.26.0",
+      "opentelemetry-api==1.46.1",
+      "opentelemetry-exporter-http-transport==0.67b1",
+      "opentelemetry-exporter-otlp-common==0.67b1",
+      "opentelemetry-exporter-otlp-proto-common==1.46.1",
+      "opentelemetry-exporter-otlp-proto-http==1.46.1",
+      "opentelemetry-proto==1.46.1",
+      "opentelemetry-sdk==1.46.1",
+      "opentelemetry-semantic-conventions==0.67b1",
+      "pip==26.3",
+      "protobuf==7.36.2",
+      "psycopg-binary==3.3.9",
+      "psycopg-pool==3.3.3",
+      "psycopg==3.3.9",
+      "pycparser==3.12",
+      "pydantic==2.14.4",
+      "pydantic_core==2.50.5",
+      "referencing==0.37.0",
+      "requests==2.34.2",
+      "rpds-py==2026.9.1",
+      "starlette==1.10.0",
+      "syndra==0.6.0b1",
+      "typing-inspection==0.4.5",
+      "typing_extensions==4.16.0",
+      "urllib3==2.8.0",
+      "uvicorn==0.56.0"
+    ],
+    "oci_images": [
+      {
+        "architecture": "amd64",
+        "id": "sha256:f5b276abbf794739fce92e7b7f145c92d3bed7c71eb8bb2e005e13a9f3f6c6cf",
+        "os": "linux",
+        "reference": "syndra-enterprise-service:qual-b045c9a6",
+        "revision": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+        "rootfs_layers": [
+          "sha256:606229031e76a82c486df00d2565c45a89bb848a4df0fb315d9c4c47b3682530",
+          "sha256:72848163ac6321aa287995de02fb1e92c4e0ebe0e614914a12032aee5cd7788c",
+          "sha256:1883e6af60b2a609c53a242bb4a3f8e9ebe1712093e5f204824b6b7b2c506fba",
+          "sha256:084d83421e337facb6bb8c3089fbf43b92b89646a7ce31a2ee98f3193c89b739",
+          "sha256:c7a5e64dfe4af68c66b7dfb0902cd78097d2701a1a977d51a9eb4151a2bfbb55",
+          "sha256:2f72dd946efedba783acbc4e5c7371f70aa1497beada4166288765b90a6d1a97",
+          "sha256:7714238b56e188f831fbdff82387819dac1304fe3bdf006c53fa3aea6a65f83c",
+          "sha256:bf32991260a62361dadc7c4bf9b41a611a333999e82fadc6dbddd6c54cbaafbf",
+          "sha256:f84504d618320e0c870944dbbe953038b6eb52d98eb6ad80b59b1591fb232067"
+        ]
+      },
+      {
+        "architecture": "amd64",
+        "id": "sha256:c4db029046fb02e4e7a83f496ac8846ffdfe7c04d3888afd759d81778f4ef919",
+        "os": "linux",
+        "reference": "syndra-enterprise-studio:qual-b045c9a6",
+        "revision": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+        "rootfs_layers": [
+          "sha256:989e799e634906e94dc9a5ee2ee26fc92ad260522990f26e707861a5f52bf64e",
+          "sha256:a2738b08d7114c9d5581dd5482d3b5cc297fcf73b8d330c3ba38d24c43939119",
+          "sha256:47a53288c3ef0ee51df84ef47d217f18c1762412532fded9af1fd88ecee14294",
+          "sha256:9e707aa6db4786355904a1b794c80f378b690f8f0384af56117708a23a91f1da",
+          "sha256:a3446cc6c821fa11b704a45811ab554675f0327307af71b3f4ff5a70c7a4eec8",
+          "sha256:42608b42cb5e68548abf1c71aa851acfd65816d0ceaff6ee85849c7c478463f0",
+          "sha256:53c769b49ca0a2f0f6cf5e4a807af8933cec6cde9302d56d91a78bc38ea407a8",
+          "sha256:f76f397f2ce6b266573b70eb60ef1335e9984a1941eedd2a3505af4870c3afa0",
+          "sha256:d5cb025deda89229d4052d5dc3dd4fc4509a52ee22458b0c9566499b780bb495",
+          "sha256:ebfb77192bf35b6db318948bf35cf6c2c1f95d999f6390fce8281372b22406a6"
+        ]
+      }
+    ],
+    "oci_studio_nginx": "nginx/1.28.3",
+    "openapi_export": {
+      "command": "python -m agentbus.enterprise export-openapi --output openapi.json",
+      "comparison": "Git-normalized generated schema equals the published protocol contract",
+      "sha256": "aeb287c24b762c228af9a4f5dead04b2fa27bc8f7ed9802fe20b25567dfebbcf",
+      "status": "pass"
+    },
+    "published_artifact_digest_scope": "Artifact sha256 fields verify the published Git blob bytes. fixture_file_sha256 retains the captured fixture bytes where line endings were normalized on commit.",
+    "source_archive_sha256": "ff55e30bbb783d429e2fe9a4a689ee631debbf37ecb0dcf9060c5ef36a08a9d6"
+  },
+  "remaining_external_qualification": [
+    "Production physical HA with independent failure domains and a DCS quorum",
+    "Production deployment ingress, external identity and customer integrations",
+    "Live AWS IAM, KMS custody and Object Lock retention and recovery",
+    "Production tenant ownership transfer and fleet recovery",
+    "Sustained end-to-end performance and deadline reliability under pressure"
+  ],
+  "schema_version": 1,
+  "source": {
+    "application_changes_since_local_runtime_build": [
+      ".github/workflows/enterprise-preview.yml",
+      "deploy/helm/syndra-enterprise/templates/worker.yaml",
+      "deploy/helm/syndra-enterprise/values.yaml",
+      "docs/enterprise/audit-inventory-verifier.md",
+      "docs/enterprise/local-qualification.md",
+      "scripts/enterprise_kubernetes_acceptance.py",
+      "scripts/enterprise_kubernetes_worker_recovery.py",
+      "scripts/enterprise_patroni_acceptance.py",
+      "scripts/enterprise_verify_audit_inventory.py",
+      "tests/enterprise/test_a2a_outbound_stream.py",
+      "tests/enterprise/test_audit_inventory.py",
+      "tests/enterprise/test_patroni_dispatch.py",
+      "tests/test_release_packaging_audit.py"
+    ],
+    "frozen_application_commit": "86a96edab06ba3210f09a55c417b876c3d4d9ac8",
+    "frozen_application_tree": "ce97bd53586e2b97eff8ab40883a007e695a14a5",
+    "helm_chart_git_tree": "cc6e1ad16a7b1a76885b7d2d0e1b415cbd986b65",
+    "input_check": "The listed Git objects match the local OCI build inputs and runtime code. CI builds and attests new distribution bytes for each commit.",
+    "locally_exercised_application_commit": "b045c9a6eaa7c24a88fe6b7ab33613124466fc91",
+    "observed_operating_envelope_harness_commit": "c1482127642ffdb25bd96193692a95ca38f21f18",
+    "protocol_contract_git_blob": "4fe9281de1f02a7699edbf66b27622e1b4d74f43",
+    "starting_application_commit": "3ce868e8d0b8ca62d9ad964f7654297e3ae54911",
+    "starting_qualification_commit": "7e271d2942a9179092acf442490e636f217d9d6c",
+    "unmodified_runtime_input_git_objects": {
+      "LICENSE": "79b3044a8e0355b9e9281f65f4d1bb7d821c66f8",
+      "MANIFEST.in": "50ecde90e6d97b18df4927a819fe184d0928a16f",
+      "README.md": "29aa50ed725fde0d7f31f24d8155a07c0d0e3bda",
+      "agentbus": "88836979d728388272864bd6a86f3903c976ef84",
+      "deploy/cells": "4bab345063b42fa862da4bfb3e8448cc2609ec00",
+      "deploy/compose": "021802b391f6d83634b0736400dc34050c296bf0",
+      "deploy/patroni": "6768cc9d2a13e29c3956cadc32e4aead1ab6e5c5",
+      "extensions/vscode": "599c056a56abd50711370276efd89ea78b3e17d1",
+      "protocol": "5d0a4984818755b75bed7e4bb6d05d378dd62947",
+      "pyproject.toml": "8d06c5a1dace67e0649ed8879b3defb1b15c619f",
+      "sdk": "9a195b2767da01d37814e448bccd3b3f111ef75f",
+      "studio": "0bf4fddde5853dbbc38b883db53ca6f003147ea8",
+      "syndra": "2907836a7bd5beb59dcad7296731160e0e14b4bd"
+    }
+  }
+}

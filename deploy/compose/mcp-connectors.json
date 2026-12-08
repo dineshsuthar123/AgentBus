@@ -1,0 +1,24 @@
+[
+  {
+    "tenant": "preview-alpha",
+    "name": "preview-peer",
+    "endpoint": "http://172.30.234.10:8090/mcp",
+    "revision": "1",
+    "allow_private": true,
+    "allow_development_http": true,
+    "tools": [
+      {
+        "name": "read_status",
+        "description": "Read the disposable local MCP peer status.",
+        "risk": "read_only",
+        "revision": "1",
+        "output_schema": {
+          "type": "object",
+          "properties": {"status": {"const": "ready"}},
+          "required": ["status"],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
+]

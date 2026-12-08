@@ -1,0 +1,18 @@
+services:
+  db:
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "track_io_timing=on",
+              "-c", "log_lock_waits=on", "-c", "deadlock_timeout=150ms"]
+  api:
+    image: ${SYNDRA_ARCHITECTURE_SERVICE:?Set the exact benchmark service image}
+  migrate:
+    image: ${SYNDRA_ARCHITECTURE_SERVICE:?Set the exact benchmark service image}
+  worker:
+    image: ${SYNDRA_ARCHITECTURE_SERVICE:?Set the exact benchmark service image}
+  studio:
+    image: ${SYNDRA_ARCHITECTURE_STUDIO:?Set the exact benchmark Studio image}
+  load-east:
+    image: ${SYNDRA_ARCHITECTURE_PEER:?Set the pinned benchmark peer image}
+    environment:
+      SYNDRA_MCP_FIXTURE_DELAY_MS: ${SYNDRA_ARCHITECTURE_EAST_DELAY_MS:-0}
+  load-west:
+    image: ${SYNDRA_ARCHITECTURE_PEER:?Set the pinned benchmark peer image}

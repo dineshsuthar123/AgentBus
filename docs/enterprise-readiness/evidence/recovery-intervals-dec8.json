@@ -1,0 +1,361 @@
+{
+  "patroni_transition": {
+    "completed_earlier_cases": {
+      "primary_loss_after_ack_and_target_response_loss": {
+        "elapsed_seconds_including_observation": 34.625,
+        "independent_receipt": true,
+        "promoted_eligible_member": true,
+        "target_calls": 1
+      },
+      "replication_wait_cancelled": {
+        "commit_result": "unconfirmed",
+        "target_calls_including_same_operation_retry": 0,
+        "visible_original_marker": true
+      },
+      "setting_overrides": {
+        "rejected": 2
+      },
+      "withheld_application_acknowledgment": {
+        "target_calls_after_ack": 1,
+        "target_calls_while_waiting": 0
+      }
+    },
+    "failure_diagnostics": {
+      "election_transitions": [
+        {
+          "dcs": {
+            "leader": null,
+            "leader_lease": null,
+            "sync_has_unknown_members": false,
+            "sync_leader": null,
+            "sync_standbys": []
+          },
+          "stage": "startup"
+        },
+        {
+          "dcs": {
+            "leader": "pg3",
+            "leader_lease": 3029130697854405639,
+            "sync_has_unknown_members": false,
+            "sync_leader": null,
+            "sync_standbys": []
+          },
+          "stage": "startup"
+        },
+        {
+          "dcs": {
+            "leader": "pg3",
+            "leader_lease": 3029130697854405639,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg3",
+            "sync_standbys": []
+          },
+          "stage": "startup"
+        },
+        {
+          "dcs": {
+            "leader": "pg3",
+            "leader_lease": 3029130697854405639,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg3",
+            "sync_standbys": [
+              "pg2"
+            ]
+          },
+          "stage": "startup"
+        },
+        {
+          "dcs": {
+            "leader": "pg3",
+            "leader_lease": 3029130697854405639,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg3",
+            "sync_standbys": [
+              "pg2"
+            ]
+          },
+          "stage": "acknowledgement_held"
+        },
+        {
+          "dcs": {
+            "leader": "pg3",
+            "leader_lease": 3029130697854405639,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg3",
+            "sync_standbys": [
+              "pg2"
+            ]
+          },
+          "stage": "kill_precondition"
+        },
+        {
+          "dcs": {
+            "leader": "pg3",
+            "leader_lease": 3029130697854405639,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg3",
+            "sync_standbys": [
+              "pg2"
+            ]
+          },
+          "stage": "kill_promotion"
+        },
+        {
+          "dcs": {
+            "leader": null,
+            "leader_lease": null,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg3",
+            "sync_standbys": [
+              "pg2"
+            ]
+          },
+          "stage": "kill_promotion"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": []
+          },
+          "stage": "kill_promotion"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": []
+          },
+          "stage": "kill_replication_reattachment"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": [
+              "pg1"
+            ]
+          },
+          "stage": "kill_replication_reattachment"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": [
+              "pg1"
+            ]
+          },
+          "stage": "former_primary_rejoin"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": [
+              "pg1"
+            ]
+          },
+          "stage": "dcs_isolation_before_lease_expiry"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": [
+              "pg1"
+            ]
+          },
+          "stage": "dcs_isolation_old_lease_target_commit"
+        },
+        {
+          "dcs": {
+            "leader": "pg2",
+            "leader_lease": 3029130697854405647,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": [
+              "pg1"
+            ]
+          },
+          "stage": "dcs_partition_promotion"
+        },
+        {
+          "dcs": {
+            "leader": null,
+            "leader_lease": null,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg2",
+            "sync_standbys": [
+              "pg1"
+            ]
+          },
+          "stage": "dcs_partition_promotion"
+        },
+        {
+          "dcs": {
+            "leader": "pg1",
+            "leader_lease": 3029130697854405653,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg1",
+            "sync_standbys": []
+          },
+          "stage": "dcs_partition_promotion"
+        },
+        {
+          "dcs": {
+            "leader": "pg1",
+            "leader_lease": 3029130697854405653,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg1",
+            "sync_standbys": []
+          },
+          "stage": "dcs_partition_replication_reattachment"
+        },
+        {
+          "dcs": {
+            "leader": "pg1",
+            "leader_lease": 3029130697854405653,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg1",
+            "sync_standbys": [
+              "pg3"
+            ]
+          },
+          "stage": "dcs_partition_replication_reattachment"
+        },
+        {
+          "dcs": {
+            "leader": "pg1",
+            "leader_lease": 3029130697854405653,
+            "sync_has_unknown_members": false,
+            "sync_leader": "pg1",
+            "sync_standbys": [
+              "pg3"
+            ]
+          },
+          "stage": "dcs_partition_reconcile_on_successor"
+        }
+      ],
+      "nodes": {
+        "pg1": {
+          "container_exit_code": 0,
+          "container_oom_killed": false,
+          "container_status": "running",
+          "patroni_role": "primary",
+          "read_only": false,
+          "recovery": false,
+          "replication": [
+            {
+              "application_name": "pg3",
+              "caught_up": true,
+              "streaming": true,
+              "synchronous": true
+            }
+          ],
+          "timeline": 3
+        },
+        "pg2": {
+          "container_exit_code": 0,
+          "container_oom_killed": false,
+          "container_status": "running",
+          "patroni_role": "replica",
+          "read_only": true,
+          "recovery": true,
+          "timeline": 2
+        },
+        "pg3": {
+          "container_exit_code": 0,
+          "container_oom_killed": false,
+          "container_status": "running",
+          "patroni_role": "replica",
+          "read_only": true,
+          "recovery": true,
+          "timeline": 1
+        }
+      },
+      "stage": "dcs_partition_reconcile_on_successor"
+    },
+    "junit_sha256": "c3183ef767547decefb47e3eadb35801b8a26ef96918514048fb05e97a42a2c5",
+    "log_sha256": "c7901ce2986ecf2e051a7963138f6c54f7cc44d32dc930960a53f05a3298645c",
+    "observed_failure": "The successor verified the original operation, then the existing API connection pool returned HTTP 503 on the first authenticated receipt GET.",
+    "observed_interval_assertions_before_failure": [
+      "A pre-established restricted backend dispatched once after DCS isolation while the old leader lease remained in force.",
+      "Cancellation with acknowledgement withheld returned an unconfirmed result and sent nothing.",
+      "The eligible successor became writable. The former runtime could not send from its stale connection.",
+      "The successor retained the unconfirmed operation identity and independently observed it without a write."
+    ],
+    "outcome": "failed",
+    "read_reconnect_fix_commit": "a3c73193213528fef2a25e8cf0ad524b6de0bb5c",
+    "report_sha256": "32e9e1ca8874fef0d85c38c1cfe7b59c9297b2d2d803a076738d2c8268468be9",
+    "requalification": "Existing exact-head hosted Patroni job exercises the updated transition test.",
+    "source_commit": "3a374e9f2f1e1c48b17cb96f7ee8eeff5fc00c3d"
+  },
+  "physical_restore": {
+    "command": "SYNDRA_TEST_PHYSICAL_RESTORE=1 python -m pytest tests/enterprise/test_physical_recovery.py",
+    "historical_attempts": [
+      {
+        "log_sha256": "019ab43983620f50e65a099b9268c629e45cf35555cb00ad836cca44c8402c51",
+        "observed_failure": "Windows COPY rejected the slash-form absolute source when reading archived WAL.",
+        "outcome": "failed",
+        "source_commit": "2c7fcce7e14f0fb9038d8ad921ba4e556fbaec16"
+      },
+      {
+        "log_sha256": "f2cac65f4744f67685137dcc9226cd53a9ad83e713dc9072c1637900ac73231e",
+        "observed_failure": "PostgreSQL reached the named recovery point. pg_ctl retained inherited capture pipes on Windows. The owned cluster was stopped during cleanup.",
+        "outcome": "failed",
+        "source_commit": "7cb7545a88187434398d99f9e2182641f9c2e5b1"
+      }
+    ],
+    "native_junit_sha256": "8a6061668d880f7236e337efcdb8f98cff0b2859a3df596d806d8a9a455e628f",
+    "native_report_sha256": "2816a47b405e001774ad12ab95d8529833e7ff923ce4f507ebebfa012bd88b6d",
+    "observed": {
+      "configured_database_identity": {
+        "database_oid": 5,
+        "system_identifier": "7716654294185667776"
+      },
+      "durability": "local",
+      "former_writer_credential_rejected_by_target_before_restore": true,
+      "independent_review_sha256": "fe56cfdfe9774d3d7ddb8417de4e2de9031d33f7c1a2c4a4021ab4a65fc7667f",
+      "physical_base_backup": true,
+      "postgresql": "18.6",
+      "recovery_profile": "native-single-host-operator-quarantine",
+      "reviewed_restore": {
+        "bind_confirmed_before_activation": true,
+        "credential_remained_revoked": true,
+        "named_wal_target": "after_revocation_and_receipt",
+        "receipt_sha256": "20aac89d7b95528aa6a602a0e0318b2422fa1c27c03007ed32fea1bf5251c49b",
+        "same_identity": true,
+        "target_operation_id": "d0b22c3b1f62437288c7b1d701179074",
+        "target_write_count": 1,
+        "timeline": "00000002"
+      },
+      "scope": "Disposable same-identity PITR after explicit quarantine and fencing. One host and native PostgreSQL.",
+      "source_commit": "3a374e9f2f1e1c48b17cb96f7ee8eeff5fc00c3d",
+      "source_postmaster_stopped_before_restore": true,
+      "stale_restore": {
+        "api_and_dispatch_quarantined": true,
+        "bind_refused_independent_inventory_mismatch": true,
+        "named_wal_target": "before_invoice_effect",
+        "same_identity": true,
+        "stale_ready_approval_and_unrevoked_credential_present": true,
+        "timeline": "00000002"
+      },
+      "status": "passed"
+    },
+    "outcome": "passed"
+  },
+  "schema_version": 1
+}

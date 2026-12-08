@@ -1,0 +1,9 @@
+services:
+  api:
+    environment:
+      SYNDRA_ENTERPRISE_WITNESS_KEYS_FILE: /etc/syndra/audit/witnesses.json
+    volumes:
+      - type: bind
+        source: ${SYNDRA_ENTERPRISE_WITNESS_KEYS_SOURCE:?Set the absolute path of the public witness registry}
+        target: /etc/syndra/audit/witnesses.json
+        read_only: true

@@ -1,0 +1,115 @@
+[
+  {
+    "slug": "overview",
+    "title": "What Syndra does",
+    "summary": "Run and verify software changes inside a repository you control.",
+    "sections": [
+      {"id": "example", "title": "A concrete example", "paragraphs": ["Imagine a small Python calculator whose behavior you want to verify. Syndra can plan the change, write the calculator and its test, run verification, and show an inspectable record of what happened. The bundled calculator fixture uses a fixed local plan so you can learn the workflow before setting up a model provider."]},
+      {"id": "control", "title": "Use it in your workflow", "paragraphs": ["Start with a clean or disposable Git repository. Set an objective and check the repository boundary and tool policy before you run. Review the generated files, test results, and final review before deciding what to keep.", "The Last Green Build is an interactive example about a regression. The First Run guide uses a real calculator fixture with a different task and its own evidence."], "links": [{"text": "Run the calculator fixture", "guide": "first-run", "anchor": "input"}]}
+    ]
+  },
+  {
+    "slug": "install",
+    "title": "Install and manage Syndra",
+    "summary": "Install a reviewed wheel in a virtual environment, verify Studio, and manage updates.",
+    "sections": [
+      {"id": "requirements", "title": "Supported platforms and prerequisites", "paragraphs": ["The release qualification paths cover Windows and Linux. Use Python 3.11 through 3.14 and Git on PATH. The walkthrough below uses PowerShell on Windows and a POSIX shell on Linux. macOS uses the same shell syntax and remains outside the verified release matrix.", "For Studio, install the wheel with its ide extra. A prepared wheel includes the built Studio UI. Node.js 22 or newer is a contributor prerequisite for building browser assets. Distribution permissions and download availability follow release review."], "commands": [{"label": "Check prerequisites", "text": "python --version\ngit --version"}]},
+      {"id": "wheel", "title": "Install a prepared wheel", "paragraphs": ["Place the reviewed wheel in Downloads and substitute its exact filename if it differs from this example. Open a terminal in the directory where you want the virtual environment. Run the launch command from a directory whose repository you intend to use.", "Use the GitHub Releases page to check authorized download availability. A fresh wheel was built from this checkout for the onboarding qualification."], "commands": [{"label": "Windows PowerShell", "text": "python -m venv .venv\n.venv\\Scripts\\python.exe -m pip install \"$HOME\\Downloads\\syndra-0.6.0b1-py3-none-any.whl[ide]\"\n.venv\\Scripts\\syndra.exe studio --workspace ."}, {"label": "Linux shell", "text": "python3 -m venv .venv\n.venv/bin/python -m pip install \"$HOME/Downloads/syndra-0.6.0b1-py3-none-any.whl[ide]\"\n.venv/bin/syndra studio --workspace ."}], "external": [{"text": "Check reviewed downloads", "url": "https://github.com/dineshsuthar123/AgentBus/releases"}]},
+      {"id": "verify", "title": "Verify your installation", "paragraphs": ["Run the version command in the same environment. Expect JSON with the installed version. Run doctor with the deterministic provider from an initialized Git workspace for offline diagnostics. Studio prints a loopback address and opens a browser. Keep the terminal running while you work.", "On a privately provisioned build, the authenticated local Studio can offer to share your first successful launch. You can skip this step and continue. The deterministic walkthrough works offline."], "commands": [{"label": "Windows PowerShell", "text": ".venv\\Scripts\\syndra.exe version --json\n.venv\\Scripts\\syndra.exe doctor --provider deterministic --json"}, {"label": "Linux shell", "text": ".venv/bin/syndra version --json\n.venv/bin/syndra doctor --provider deterministic --json"}], "links": [{"text": "Start the calculator walkthrough", "guide": "first-run", "anchor": "input"}]},
+      {"id": "update", "title": "Update and check compatibility", "paragraphs": ["Run these checks with the existing Syndra executable active on PATH. Inspect the migration plan and back up state you need to retain. Stop Studio with Ctrl+C in the terminal that owns the daemon. Replace the example path with the new reviewed wheel. Install it in the same virtual environment and run the verification commands again."], "commands": [{"label": "Compatibility checks", "text": "syndra daemon status --json\nsyndra upgrade-check --workspace . --json\nsyndra migrate status --json"}, {"label": "Windows PowerShell", "text": ".venv\\Scripts\\python.exe -m pip install --upgrade \"C:\\path\\to\\reviewed-syndra.whl[ide]\""}, {"label": "Linux shell", "text": ".venv/bin/python -m pip install --upgrade '/path/to/reviewed-syndra.whl[ide]'"}]},
+      {"id": "uninstall", "title": "Uninstall the package", "paragraphs": ["Stop Studio in its owning terminal. Uninstall from the Python environment that installed Syndra. Workspace history, configuration, and evidence live separately. Inspect them before deciding what to archive or remove."], "commands": [{"label": "Windows PowerShell", "text": ".venv\\Scripts\\python.exe -m pip uninstall syndra"}, {"label": "Linux shell", "text": ".venv/bin/python -m pip uninstall syndra"}]},
+      {"id": "source", "title": "Build from source", "paragraphs": ["The contributor guide covers editable installs and asset preparation. Use a prepared wheel for clean-install verification and for launching Studio without a Node process."], "external": [{"text": "Read the source build instructions", "url": "https://github.com/dineshsuthar123/AgentBus/blob/main/docs/getting-started/install.md#build-from-source"}]}
+    ]
+  },
+  {
+    "slug": "first-run",
+    "title": "Your first run",
+    "summary": "Give Syndra a small calculator task and verify the result with an offline fixture.",
+    "sections": [
+      {"id": "input", "title": "The input", "paragraphs": ["The fixture asks Syndra to create and verify a small Python calculator. It starts from a disposable Git repository. The quickstart builds the repository index, uses the deterministic provider to plan and run the task, and checks the resulting code."]},
+      {"id": "command", "title": "Run the task locally", "paragraphs": ["Use the command for your virtual environment. Add --keep-demo if you want to inspect the temporary repository after the run. In installed Studio you can also open the new task view, choose Create calculator guided workspace, review the prefilled task and execution scope, and launch the guided run."], "commands": [{"label": "Windows PowerShell", "text": ".venv\\Scripts\\syndra.exe quickstart --json"}, {"label": "Linux shell", "text": ".venv/bin/syndra quickstart --json"}]},
+      {"id": "result", "title": "Compare the result", "paragraphs": ["The JSON includes ok, verifier_passed, reviewer_approved, and network_used. Look for both generated Python files under changed_files. The normal run cleans its owned temporary repository after verification. In Studio, inspect the run’s changes and verification evidence."], "sample": "{\n  \"ok\": true,\n  \"changed_files\": [\"syndra_result.py\", \"test_syndra_result.py\"],\n  \"verifier_passed\": true,\n  \"reviewer_approved\": true,\n  \"network_used\": false\n}"},
+      {"id": "first-run-help", "title": "If the run fails", "paragraphs": ["Read the error and step names in the JSON. Check Git on PATH and run doctor from the same environment. To inspect temporary files, repeat the command with --keep-demo."], "links": [{"text": "Diagnose a quickstart failure", "guide": "troubleshooting", "anchor": "quickstart"}]}
+    ]
+  },
+  {
+    "slug": "configuration",
+    "title": "Configure a workspace",
+    "summary": "See where Syndra loads configuration and select an appropriate provider.",
+    "sections": [
+      {"id": "workspace", "title": "Create local workspace configuration", "paragraphs": ["Use these commands with Syndra on PATH in a Git repository you control. The dry run reports paths before writing. Workspace setup writes .syndra/config.toml and local runtime state."], "commands": [{"label": "Preview and configure", "text": "syndra setup --workspace . --provider deterministic --scope workspace --non-interactive --dry-run\nsyndra setup --workspace . --provider deterministic --scope workspace --non-interactive\nsyndra config paths --json"}]},
+      {"id": "providers", "title": "Choose a provider", "paragraphs": ["The deterministic provider handles built-in fixtures entirely offline. To use model-generated plans for your own tasks, configure a supported model provider such as Ollama or Azure OpenAI and review the provider requirements and data flow first."], "external": [{"text": "Read provider configuration", "url": "https://github.com/dineshsuthar123/AgentBus/blob/main/docs/guides/providers.md"}]}
+    ]
+  },
+  {
+    "slug": "troubleshooting",
+    "title": "Troubleshoot setup and first run",
+    "summary": "Diagnose interpreter, optional dependency, and first-run failures.",
+    "sections": [
+      {"id": "interpreter", "title": "Syndra command missing", "paragraphs": ["Use the executable from the virtual environment you installed into. Check the interpreter, pip, and installed package from that same environment."], "commands": [{"label": "Windows PowerShell", "text": ".venv\\Scripts\\python.exe --version\n.venv\\Scripts\\python.exe -m pip show syndra"}, {"label": "Linux shell", "text": ".venv/bin/python --version\n.venv/bin/python -m pip show syndra"}]},
+      {"id": "studio", "title": "Studio launch fails", "paragraphs": ["Install with the ide extra using the prepared wheel. Editable checkouts need the asset build step. If the browser session expired, restart Studio from its owning terminal and open the new local launch. Use --no-open if you prefer to open the printed launch link yourself."], "links": [{"text": "Install a prepared wheel", "guide": "install", "anchor": "wheel"}]},
+      {"id": "quickstart", "title": "Quickstart fails", "paragraphs": ["Verify Git on PATH and inspect the error in the quickstart results. The deterministic fixture uses local compute, so optional provider warnings can be expected. Use the environment’s Syndra executable if it is absent from PATH.", "If doctor reports a workspace error, run it from an initialized Git workspace. The bundled quickstart creates and initializes its own disposable repository."], "commands": [{"label": "Offline diagnostics", "text": "git --version\nsyndra doctor --provider deterministic --verbose --json\nsyndra config paths --json"}]},
+      {"id": "welcome", "title": "Welcome email is queued", "paragraphs": ["Registration is optional and Studio remains usable while mail delivery is pending. If the registration is queued locally, keep Studio open when you reconnect or reopen it under the same provisioned configuration. Local pending details expire seven days after the first observed launch and are cleared the next time Studio processes the queue."], "links": [{"text": "Continue with the calculator fixture", "guide": "first-run", "anchor": "input"}]}
+    ]
+  },
+  {
+    "slug": "enterprise-preview",
+    "title": "Enterprise developer preview",
+    "summary": "Run Enterprise Studio against a development control plane and understand how the preview handles authorization and evidence.",
+    "sections": [
+      {
+        "id": "boundary",
+        "title": "Service and browser boundaries",
+        "paragraphs": [
+          "The public site serves a static walkthrough and searchable guides. Its browser content does not connect to a control plane. Local Studio uses the loopback-only daemon. Enterprise Studio uses a separate origin supplied by your own installation and sends authenticated requests to /v1 on that origin.",
+          "Use a disposable enterprise database, a credential issued for that control plane, and the deployment instructions from your enterprise source checkout. Enterprise Studio holds the pasted credential in browser memory until sign-out, expiry, or page reload."
+        ]
+      },
+      {
+        "id": "console",
+        "title": "Build and open Enterprise Studio",
+        "paragraphs": [
+          "After starting your preview control plane, run these commands from the studio directory. The development server proxies /v1 on loopback to http://127.0.0.1:8780 by default. Set SYNDRA_ENTERPRISE_STUDIO_TARGET to the numeric loopback origin of your control plane when it uses another port. Open the printed URL under /enterprise/.",
+          "For a production-format static build, run npm run build:enterprise. Serve dist-enterprise at /enterprise/ and proxy /v1 to the separate enterprise control plane on the same origin. Development deployments use disposable credentials and require separate qualification before use with production data."
+        ],
+        "commands": [
+          {
+            "label": "Build or run from the studio directory",
+            "text": "npm ci\nnpm run dev:enterprise"
+          }
+        ]
+      },
+      {
+        "id": "governance",
+        "title": "Inspect the authorization flow",
+        "paragraphs": [
+          "Register an agent in Agent Registry with an authorized principal. In Policy Studio, publish a reviewed version or simulate the active version against the agent, operation, resource, and JSON arguments. Simulation reports a decision without dispatch.",
+          "Use the operation activity to inspect the action fingerprint, policy decision, and verification state. Actions requiring approval show only the available approval controls for the operation. The server re-evaluates authorization when dispatch is requested."
+        ]
+      },
+      {
+        "id": "mcp",
+        "title": "Use an enrolled MCP connector",
+        "paragraphs": [
+          "Use the gateway's configured connector name with POST /v1/mcp/{connector} and a credential bound to an authorized agent. Keep upstream credentials in the gateway configuration boundary. Review the gateway protocol and connector documentation in the enterprise source checkout for version, authorization headers, and idempotency requirements.",
+          "Open Gateway activity in Enterprise Studio to inspect the resulting governed operations. The console reflects recorded activity and permissions for the connected principal."
+        ]
+      },
+      {
+        "id": "support",
+        "title": "Diagnose connection errors",
+        "paragraphs": [
+          "Confirm the frontend and API share the expected origin. A denied token or mistyped token should fail sign-in. If the browser cannot resolve /v1/me, check the enterprise reverse proxy and control-plane health before retrying.",
+          "Local Studio and the offline calculator use their own installation workflow."
+        ],
+        "links": [
+          {
+            "text": "Local installation",
+            "guide": "install",
+            "anchor": "requirements"
+          }
+        ]
+      }
+    ]
+  }
+]

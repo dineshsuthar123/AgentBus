@@ -1,0 +1,57 @@
+{{- if .Values.siem.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "syndra.name" . }}-siem
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "syndra.name" . }}-siem
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: {{ .Values.siem.replicas }}
+  selector:
+    matchLabels:
+      {{- include "syndra.commonLabels" . | nindent 6 }}
+      app.kubernetes.io/component: siem
+  template:
+    metadata:
+      labels:
+        {{- include "syndra.commonLabels" . | nindent 8 }}
+        app.kubernetes.io/component: siem
+    spec:
+      serviceAccountName: {{ include "syndra.name" . }}-siem
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- include "syndra.podSecurity" . | nindent 8 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: siem
+          image: {{ required "api.image must specify an enterprise service image" .Values.api.image | quote }}
+          args: ["agentbus.enterprise.siem_worker"]
+          securityContext:
+            {{- include "syndra.containerSecurity" . | nindent 12 }}
+          env:
+            - name: SYNDRA_ENTERPRISE_DSN
+              {{- include "syndra.secret" (dict "name" .Values.api.existingSecret "key" .Values.api.dsnKey) | nindent 14 }}
+            - name: SYNDRA_ENTERPRISE_DB_DURABILITY
+              value: {{ .Values.databaseDurability | quote }}
+            - name: SYNDRA_ENTERPRISE_SIEM_TENANTS
+              value: {{ required "siem.tenants must explicitly list permitted organizations" .Values.siem.tenants | quote }}
+            - name: SYNDRA_ENTERPRISE_SIEM_COLLECTORS_FILE
+              value: /etc/syndra/siem/collectors.json
+          envFrom:
+            - secretRef:
+                name: {{ required "siem.existingTokenSecret must contain collector bearer tokens" .Values.siem.existingTokenSecret | quote }}
+          resources:
+            {{- toYaml .Values.siem.resources | nindent 12 }}
+          volumeMounts:
+            - {name: siem-config, mountPath: /etc/syndra/siem, readOnly: true}
+      volumes:
+        {{- include "syndra.siemConfigVolume" . | nindent 8 }}
+{{- end }}

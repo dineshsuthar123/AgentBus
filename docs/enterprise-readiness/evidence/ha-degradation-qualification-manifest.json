@@ -1,0 +1,65 @@
+{
+  "delivery": {
+    "enterprise": ".github/workflows/enterprise-preview.yml",
+    "general": ".github/workflows/ci.yml",
+    "observation": ".github/workflows/enterprise-delivery-observation.yml",
+    "observation_artifact": "enterprise-delivery-observation-<exact-head>/verified-delivery.json"
+  },
+  "evidence_sha256": {
+    "campaign-recovery-binding.json": "75cfe9d4bc50ccd5032193c9029b3203584575f40570ca112b1d750ebeb1aeae",
+    "campaign-signed-mediation-e31c5a12/qualification.json": "c39f64495a0f9608b37a3e8c605ff1b204469f300ef3f06ee8c99ea7bd2f295f",
+    "campaign-signed-mediation-e31c5a12/signed-invoice-evidence.zip": "aab4c0f9bd897993e1defc35b3a5ba09b277e4be10c661d4c7f3f222cfa3779e",
+    "ha-continuation-checkpoint-evidence.json": "c5f725b1820bfaa569dbca52a34ee3f7d6a7d53c1034b57c672d6d9e709603f1",
+    "ha-synchronous-degradation-dec8.json": "5ffeb3b1d5936d20b137e86c846515e951a44c94e769a9515ce1caa09d04bf6d",
+    "recovery-intervals-dec8.json": "79fcaffad25997fc3ff7e0792e3219aea547a4275030901f9d1f679fb11ba482"
+  },
+  "frozen_application": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+  "git_branch": "feature/syndra-enterprise-20261120",
+  "github_repository_id": 1295666253,
+  "load_source": {
+    "application_git_archive_sha256": "4c27ac11c4e5946bcd14ffb4e6f3fe54fc84dfb6bb953084bf20efca522dcd7e",
+    "harness_commit": "a1fc4b13fa8657b05700774bd9e42e92b49344d3",
+    "local_oci_image_config_digests": {
+      "api": {
+        "id": "sha256:c1f2621beeae2cbedbe9bed54bd91bb29a6d6545bc65f71a053416f52f9494fc",
+        "revision": "a1fc4b13fa8657b05700774bd9e42e92b49344d3"
+      },
+      "collector": {
+        "id": "sha256:01268c1bf7f561f1df20a0ea2875db8cb388508f1845a96c8e9ff83efe970a80",
+        "revision": "4f98aa3c992d046f3e894fd31a386415a202704d"
+      },
+      "dcs": {
+        "id": "sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e",
+        "revision": null
+      },
+      "peer": {
+        "id": "sha256:33362660c380265b65bec51dd1825e5ed1f38b39c90535a0c479bbf39fddeaed",
+        "revision": "fb1d93e81e063d08e3b8f066e1b33eb0954b4012"
+      },
+      "postgres": {
+        "id": "sha256:f0f4683cbc2bd483089b5fb8b6d195a7b28f5266307a4507c501171a77a9a235",
+        "revision": null
+      },
+      "studio": {
+        "id": "sha256:5b060428e38a5e684d0a6635bff9cd5207e3b76db7d9c17f5b32ef9459c5e26f",
+        "revision": "a1fc4b13fa8657b05700774bd9e42e92b49344d3"
+      }
+    },
+    "predeclared_plan": "deploy/compose/ha-degradation-plan.json",
+    "qualification_json_contains_raw_report_digests": true,
+    "runner": "scripts/enterprise_ha_load.py",
+    "timed_trial_count": 13
+  },
+  "qualification_ref": "The Git commit containing this manifest; exact-head delivery observation is published independently by its workflow",
+  "repository_url": "https://github.com/dineshsuthar123/AgentBus",
+  "schema_version": 1,
+  "scope_limits": [
+    "Single Docker host and DCS member; watchdog and independent-host fencing unqualified",
+    "Physical rollback applies operator quarantine, review and activation",
+    "Owned target and independently credentialed fixture principals; customer target and independent human approval unqualified",
+    "Readback exercised with local archive storage and HTTPS witness; immutable external retention unqualified",
+    "One measured trial per exact load condition"
+  ],
+  "starting_application": "86a96edab06ba3210f09a55c417b876c3d4d9ac8",
+  "starting_qualification": "edb596c9722fd0e0d0581222eebf19b85e8f20ee"
+}

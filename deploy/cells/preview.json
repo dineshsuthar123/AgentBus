@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "namespace": "syndra-cells",
+  "cells": [
+    {"id": "east", "tenants": {"preview-alpha": "alpha.cells.invalid"}},
+    {"id": "west", "tenants": {"preview-beta": "beta.cells.invalid"}}
+  ]
+}

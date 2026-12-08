@@ -1,0 +1,17 @@
+*
+!studio/
+!studio/**
+!extensions/
+!extensions/vscode/
+!extensions/vscode/src/
+!extensions/vscode/src/generated/
+!extensions/vscode/src/generated/protocol.ts
+!deploy/
+!deploy/compose/
+!deploy/compose/nginx.conf
+studio/node_modules/
+studio/dist/
+studio/dist-enterprise/
+studio/.vite/
+studio/.env*
+studio/test-results/

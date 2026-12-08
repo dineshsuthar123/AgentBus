@@ -95,12 +95,18 @@ def serve(
         started_at=started_at,
         state_database=str(config.state_database_path.resolve()),
     )
+    onboarding = None
+    if studio:
+        from agentbus.onboarding.local import LocalOnboarding
+
+        onboarding = LocalOnboarding.from_environment()
     app = create_app(
         token=token,
         query_service=query,
         supervisor=supervisor,
         replay_supervisor=replay_supervisor,
         context=context,
+        onboarding=onboarding,
     )
     _startup_stage("application-ready")
     entry = DaemonRegistryEntry(
