@@ -63,7 +63,7 @@ repair = [
   "uvicorn>=0.34,<1",
   "psycopg[binary]>=3.2,<4",
   "stripe==15.6.1",
-  "keyring>=25,<26",
+  "keyring>=25.7.0,<26",
 ]
 all = [
   "azure-identity>=1.17",
@@ -73,7 +73,7 @@ all = [
   "uvicorn>=0.34,<1",
   "psycopg[binary]>=3.2,<4",
   "stripe==15.6.1",
-  "keyring>=25,<26",
+  "keyring>=25.7.0,<26",
 ]
 
 [project.scripts]
