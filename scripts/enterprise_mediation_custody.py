@@ -17,15 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from agentbus.enterprise.audit_archive import LocalAuditArchive, canonical_json
 from agentbus.enterprise.audit_witness_remote import READ_TOKEN_ENV
 from .enterprise_audit_checkpoint_benchmark import Witness
-from .enterprise_mediation_evidence import require
-
-
-EVIDENCE_FILES = (
-    "expected-review.json", "review-profile.json", "review.json", "lockdown.json", "export.json",
-    "studio-audit-export.json", "action-receipt.json", "target-history.json", "target-restart.json",
-    "dispatch-checkpoint.json", "final-checkpoint.json", "inventory.json", "result.json",
-    "trust/registry.json", "trust/witness-ca.pem",
-)
+from .enterprise_mediation_evidence import EVIDENCE_FILES, require
 
 
 def publish(witness: Witness, output: Path, label: str, previous_size: int, run) -> dict:

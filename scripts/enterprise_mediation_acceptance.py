@@ -384,6 +384,7 @@ def _journey(http, output, owned, peer, inspect, docker, environment, owner_toke
         "harness_commit": run("git", "rev-parse", "HEAD", env=environment),
         "retained_target_recreated": True,
         "setup_seconds": setup_seconds, "elapsed_seconds": round(monotonic() - started, 3),
+        "first_verified_operation_seconds": round(observed - started, 3),
         "agent_target_network_probes": len(addresses), "direct_agent_connector_credentials_absent": True,
         "target_reachable_inside_control_plane_requires_credentials": True,
         "distinct_studio_reviewers": list(reviewers), "studio_lockdown_and_audit_export": True,

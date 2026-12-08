@@ -21,6 +21,7 @@ from psycopg.rows import dict_row
 
 from agentbus.enterprise.gateway.wire import META_CAPABILITIES, META_VERSION, VERSION
 from agentbus.enterprise.runtime.models import digest
+from scripts.enterprise_control_observation import observe_authorization
 from scripts.enterprise_preview_acceptance import ROOT
 
 ORIGIN = "http://127.0.0.1:17980"
@@ -351,17 +352,20 @@ async def run(
             preissued = evidence(await ready_client.post(
                 f"/v1/agents/{tenants[1].agent}/credentials", headers=auth(tenants[1].owner), json={"ttl_seconds": 3600},
             ))
+            (await ready_client.get("/v1/me", headers=auth(preissued["token"]))).raise_for_status()
             for _ in range(2):
+                resource, key = "counter:" + uuid4().hex, uuid4().hex
                 action = evidence(await ready_client.post(ACTIONS + "/submit", headers=auth(controller.agent_token), json={
-                    "agent_id": controller.agent, "operation": OPERATION, "resource": "counter:" + uuid4().hex,
-                    "arguments": {"expected_revision": 0, "value": 1}, "idempotency_key": uuid4().hex,
+                    "agent_id": controller.agent, "operation": OPERATION, "resource": resource,
+                    "arguments": {"expected_revision": 0, "value": 1}, "idempotency_key": key,
                 }))
                 action_id = action["id"]
                 ready = evidence(await ready_client.post(f"{ACTIONS}/{action_id}/approvals",
                                                          headers=auth(controller.owner), json={"decision": "approve"}))
                 if ready.get("state") != "READY":
                     raise RuntimeError("The isolated control probe requires two previously authorized actions")
-                control_actions.append(action_id)
+                control_actions.append({"tenant": controller.id, "action_id": action_id, "resource": resource,
+                                        "idempotency_key": key})
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
     failures: list[str] = []
@@ -370,6 +374,7 @@ async def run(
     refused_by_segment = defaultdict(Counter)
     client_headers = defaultdict(Counter)
     control_timings: dict[str, dict] = {}
+    control_observations: dict[str, dict] = {}
     outcomes: dict = defaultdict(Counter)
     accounting: dict = defaultdict(Counter)
     schedule_histograms: dict = defaultdict(Counter)
@@ -443,31 +448,32 @@ async def run(
         observation = {"tenant": tenant.id, "event": "credential_revocation_probe"}
         targets = {}
         try:
-            issued = evidence(await timed_control(http, "issue", "POST", credentials, auth(tenant.owner),
-                                                  json={"ttl_seconds": 60}))
+            issued_response, issued_request = await timed_control(http, "issue", "POST", credentials, auth(tenant.owner),
+                                                                  json={"ttl_seconds": 60})
+            if issued_response is None:
+                raise Classification(issued_request["transport_error"])
+            issued = evidence(issued_response)
             targets["revoke"] = (tenant.id, issued["id"])
-            response = await timed_control(http, "revoke", "DELETE", credentials + "/" + issued["id"], auth(tenant.owner))
-            observation["status"] = response.status_code
-            if response.status_code == 204:
-                checked = await timed_control(http, "first_use_after_revoke_response", "GET", "/v1/me",
-                                              auth(issued["token"]))
-                observation["revoked_credential_status"] = checked.status_code
-            observation["sequence_end"] = round((time.monotonic() - before) * 1000, 3)
+            await revoke_and_observe(http, "revoke", tenant, credentials, issued)
+            first_attempt = control_timings.get("first_use_after_revoke_response")
+            last = first_attempt or control_timings["revoke"]
+            observation["status"] = control_timings["revoke"].get("response_status")
+            if first_attempt:
+                observation["revoked_credential_status"] = first_attempt.get("response_status")
+            # Preserve the historical issue/revoke/first-use sequence boundary.
+            observation["sequence_end"] = round((last["finish_after_measurement_s"] + start - before) * 1000, 3)
+            observation["elapsed_seconds"] = round(last["finish_after_measurement_s"], 3)
         except Classification as exc:
             observation["error"] = str(exc)
         except (httpx.RequestError, ValueError, TypeError, KeyError) as exc:
             observation["error"] = type(exc).__name__
         sequence_ms = observation.pop("sequence_end", round((time.monotonic() - before) * 1000, 3))
-        events.append({**observation, "elapsed_seconds": round(time.monotonic() - start, 3),
-                       "latency_ms": sequence_ms})
+        observation.setdefault("elapsed_seconds", round(time.monotonic() - start, 3))
+        events.append({**observation, "latency_ms": sequence_ms})
         if controller is not None:
             try:
                 targets["revoke_preissued"] = (tenant.id, preissued["id"])
-                ack = await timed_control(http, "revoke_preissued", "DELETE", credentials + "/" + preissued["id"],
-                                          auth(tenant.owner))
-                if ack.status_code == 204:
-                    await timed_control(http, "first_use_after_preissued_revoke_response", "GET", "/v1/me",
-                                        auth(preissued["token"]))
+                await revoke_and_observe(http, "revoke_preissued", tenant, credentials, preissued)
                 await lockdown_cancel(http, targets)
             except (Classification, httpx.RequestError, ValueError, KeyError) as exc:
                 failures.append("independent_controls:" + type(exc).__name__)
@@ -494,31 +500,82 @@ async def run(
                         "observed_tenant_dispatch_epoch": event["dispatch_epoch"],
                     }
 
-    async def timed_control(http, phase, method, path, authorization, **kwargs):
+    async def timed_control(http, phase, method, path, authorization, *, time_limit=12, **kwargs):
         now = time.monotonic()
         request_id = uuid4().hex[:-1] + "0"
         observation = {"request_id": request_id, "started_at": datetime.now(UTC).isoformat(),
                        "start_after_measurement_s": round(now - start, 6)}
         control_timings[phase] = observation
-        response = await http.request(method, path, headers={**authorization, "X-Syndra-Bench-Id": request_id}, **kwargs)
-        observation.update(response_status=response.status_code, response_at=datetime.now(UTC).isoformat(),
-                           response_after_measurement_s=round(time.monotonic() - start, 6),
-                           elapsed_ms=round((time.monotonic() - now) * 1000, 3))
-        return response
+        response = None
+        try:
+            async with asyncio.timeout(time_limit):
+                response = await http.request(method, path, headers={**authorization, "X-Syndra-Bench-Id": request_id},
+                                              **kwargs)
+        except (TimeoutError, httpx.RequestError) as error:
+            observation["transport_error"] = type(error).__name__
+        finished = time.monotonic()
+        observation.update(finish_after_measurement_s=round(finished - start, 6),
+                           elapsed_ms=round((finished - now) * 1000, 3))
+        if response is not None:
+            observation.update(response_status=response.status_code, response_at=datetime.now(UTC).isoformat(),
+                               response_after_measurement_s=round(finished - start, 6))
+        return response, observation
+
+    async def observe_after(http, control, first_phase, identity, acknowledgement, method, path, authorization):
+        async def request(number, time_limit):
+            phase = first_phase if number == 1 else f"{first_phase}_attempt_{number}"
+            return await timed_control(http, phase, method, path, authorization, time_limit=time_limit)
+
+        control_observations[control] = await observe_authorization(control, identity, acknowledgement, request)
+
+    async def revoke_and_observe(http, control, tenant, credentials, credential):
+        _, acknowledgement = await timed_control(http, control, "DELETE", credentials + "/" + credential["id"],
+                                                 auth(tenant.owner))
+        phase = "first_use_after_revoke_response" if control == "revoke" else "first_use_after_preissued_revoke_response"
+        await observe_after(http, control, phase, {"tenant": tenant.id, "credential_id": credential["id"]},
+                            acknowledgement, "GET", "/v1/me", auth(credential["token"]))
 
     async def lockdown_cancel(http, targets):
         cancelled, locked = control_actions
         owner = auth(controller.owner)
         agent = auth(controller.agent_token)
-        targets["cancel"] = (controller.id, cancelled)
-        cancelled_response = await timed_control(http, "cancel", "POST", f"{ACTIONS}/{cancelled}/cancel", owner)
-        if cancelled_response.is_success:
-            await timed_control(http, "first_use_after_cancel_response", "POST", f"{ACTIONS}/{cancelled}/execute", agent)
+        cancel_path = f"{ACTIONS}/{cancelled['action_id']}"
+        targets["cancel"] = (controller.id, cancelled["action_id"])
+        _, cancelled_request = await timed_control(http, "cancel", "POST", cancel_path + "/cancel", owner)
+        await observe_after(http, "cancel", "first_use_after_cancel_response", cancelled, cancelled_request,
+                            "POST", cancel_path + "/execute", agent)
         targets["lockdown"] = (controller.id, controller.id)
-        locked_response = await timed_control(http, "lockdown", "PUT", "/v1/security/lockdown", owner,
-                                              json={"enabled": True, "reason": "owned degradation probe"})
-        if locked_response.is_success:
-            await timed_control(http, "first_use_after_lockdown_response", "POST", f"{ACTIONS}/{locked}/execute", agent)
+        _, locked_request = await timed_control(http, "lockdown", "PUT", "/v1/security/lockdown", owner,
+                                                json={"enabled": True, "reason": "owned degradation probe"})
+        await observe_after(http, "lockdown", "first_use_after_lockdown_response", locked, locked_request,
+                            "POST", f"{ACTIONS}/{locked['action_id']}/execute", agent)
+
+    def inspect_control_effects():
+        if not METRICS_DSN:
+            return
+        with psycopg.connect(METRICS_DSN, autocommit=True, row_factory=dict_row) as conn:
+            for control in ("cancel", "lockdown"):
+                if control not in control_observations:
+                    continue
+                observation = control_observations[control]
+                row = conn.execute("""
+                    SELECT a.state, a.dispatched_at IS NOT NULL AS dispatch_marker,
+                           EXISTS (SELECT 1 FROM syndra_enterprise.action_reconciliation_outbox o
+                                   WHERE o.tenant_id=a.tenant_id AND o.action_id=a.id) AS reconciliation_marker,
+                           EXISTS (SELECT 1 FROM syndra_enterprise.verification_counters c
+                                   WHERE c.tenant_id=a.tenant_id AND c.resource=a.resource) AS counter_present,
+                           (SELECT count(*) FROM syndra_enterprise.verification_counter_history h
+                            WHERE h.tenant_id=a.tenant_id AND h.resource=a.resource) AS counter_history_rows
+                    FROM syndra_enterprise.actions a
+                    WHERE a.tenant_id=%(tenant)s AND a.id=%(action_id)s AND a.resource=%(resource)s
+                """, observation["identity"]).fetchone()
+                if row is not None:
+                    action_state = row.pop("state")
+                    found = any(row[key] for key in ("dispatch_marker", "reconciliation_marker", "counter_present",
+                                                     "counter_history_rows"))
+                    observation["effect"] = {**row, "state": "forbidden_dispatch_or_effect" if found else
+                                             "no_dispatch_or_effect", "action_state": action_state,
+                                             "observed_at": datetime.now(UTC).isoformat()}
 
     async def request_started(request: httpx.Request):
         request.extensions["fixture_start"] = time.monotonic()
@@ -660,6 +717,13 @@ async def run(
             deadline.set()
             await asyncio.gather(*tasks)
     elapsed = completed_at - start
+    try:
+        await asyncio.to_thread(inspect_control_effects)
+    except psycopg.Error as exc:
+        failures.append("control_effect_observation:" + type(exc).__name__)
+    for control in ("cancel", "lockdown"):
+        if control in control_observations:
+            control_observations[control].setdefault("effect", {"state": "not_observed"})
     samples.append({"elapsed_seconds": round(time.monotonic() - start, 3), **await asyncio.to_thread(connection_resources)})
     counters = sum(outcomes.values(), Counter())
     pipeline = sum(accounting.values(), Counter())
@@ -682,6 +746,7 @@ async def run(
         "success_latency_samples": sum(good.values()),
         "refusal_latency_samples": sum(refused.values()),
         "control_timings": control_timings,
+        "control_observations": control_observations,
         "client_header_latency": {lane: {"samples": sum(values.values()), "percentiles_ms": latency_summary(values)}
                                   for lane, values in client_headers.items()},
         "refusal_percentiles_ms": latency_summary(refused),
@@ -752,6 +817,10 @@ def main() -> None:
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     progress.unlink(missing_ok=True)
     print(json.dumps({k: v for k, v in report.items() if k not in {"segments", "samples"}}, indent=2, sort_keys=True))
+    if any(observation["authorization"]["state"] == "failed"
+           or observation.get("effect", {}).get("state") == "forbidden_dispatch_or_effect"
+           for observation in report["control_observations"].values()):
+        parser.exit(1, "A controlled operation obtained forbidden authorization or dispatch. See the saved report.\n")
 
 
 if __name__ == "__main__":

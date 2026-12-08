@@ -14,6 +14,8 @@ from tempfile import TemporaryDirectory
 import venv
 from pathlib import Path
 
+from .enterprise_invoice_artifact import download_and_verify_invoice
+
 REPOSITORY = "dineshsuthar123/AgentBus"
 BRANCH = "feature/syndra-enterprise-20261120"
 REF = "refs/heads/" + BRANCH
@@ -80,6 +82,15 @@ def git(*arguments: str) -> str:
     return subprocess.run(
         ("git", *arguments), cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True, timeout=30,
     ).stdout.strip()
+
+
+def require_exact_checkout(revision: str) -> None:
+    if git("rev-parse", "HEAD") != revision:
+        raise ValueError("Check out the exact candidate commit before running installed acceptance")
+    if re.search(r"^[a-zS] ", git("ls-files", "-v"), re.MULTILINE) or git(
+        "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none",
+    ):
+        raise ValueError("Exact-source verification requires a clean index and tracked worktree")
 
 
 def workflow_inventory(revision: str, path: str) -> set[str]:
@@ -159,9 +170,12 @@ def artifact_inventory(run_id: str, revision: str, known: set[str]) -> dict[str,
         workflow_run = artifact["workflow_run"]
         if (name in inventory or artifact["expired"] or workflow_run["head_sha"] != revision
                 or str(workflow_run["id"]) != run_id
+                or workflow_run["head_branch"] != BRANCH
+                or workflow_run["repository_id"] != REPOSITORY_ID or workflow_run["head_repository_id"] != REPOSITORY_ID
+                or type(artifact["size_in_bytes"]) is not int or artifact["size_in_bytes"] < 1
                 or not re.fullmatch(r"sha256:[0-9a-f]{64}", artifact.get("digest", ""))):
             raise ValueError(f"Unexpected artifact source or digest for {name}")
-        inventory[name] = {key: artifact[key] for key in ("id", "digest", "archive_download_url")}
+        inventory[name] = {key: artifact[key] for key in ("id", "digest", "size_in_bytes", "archive_download_url")}
     if inventory.keys() != known:
         raise ValueError("The exact CI run lacks a required immutable artifact")
     return inventory
@@ -190,8 +204,7 @@ def check_manifest(root: Path, expected: set[str]) -> dict[str, str]:
 
 def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None = None,
            wait_seconds: int = 0) -> None:
-    if git("rev-parse", "HEAD") != revision:
-        raise ValueError("Check out the exact candidate commit before running installed acceptance")
+    require_exact_checkout(revision)
     supplied = {path: value for path, value in (
         (WORKFLOW, run_id), (ENTERPRISE_WORKFLOW, enterprise_run),
     ) if value}
@@ -206,9 +219,10 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
         ("syndra-enterprise-verification-" + revision, root),
     )
     artifacts = artifact_inventory(run_id, revision, {name for name, _ in downloads})
+    invoice_artifact = f"enterprise-signed-invoice-{revision}"
     enterprise_artifacts = artifact_inventory(ids[ENTERPRISE_WORKFLOW], revision, {
         f"enterprise-preview-{revision}", f"enterprise-patroni-dispatch-{revision}",
-        f"enterprise-supply-chain-{revision}", f"enterprise-signed-invoice-{revision}",
+        f"enterprise-supply-chain-{revision}", invoice_artifact,
     })
     root.mkdir(parents=True, exist_ok=False)
     for name, destination in downloads:
@@ -226,6 +240,9 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
     if source != {"repository": REPOSITORY, "ref": REF, "commit": revision,
                   "workflow": REPOSITORY + "/" + WORKFLOW + "@" + REF, "run": run_id}:
         raise ValueError("The attested source manifest does not match the requested workflow identity")
+    require_exact_checkout(revision)
+    signed_invoice = download_and_verify_invoice(REPOSITORY, enterprise_artifacts[invoice_artifact], revision,
+                                                 root / "signed-invoice")
     environment = {name: value for name, value in os.environ.items() if not name.startswith(
         ("SYNDRA_", "AGENTBUS_", "OPENAI_", "AZURE_", "ANTHROPIC_", "GITHUB_", "GH_", "PIP_")
     )}
@@ -250,10 +267,13 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
         enterprise = json.loads(acceptance.stdout)
         if enterprise["status"] != "PASS":
             raise ValueError("The fresh enterprise deployment did not pass")
+    require_exact_checkout(revision)
     report = {"repository": REPOSITORY, "commit": revision, "run_id": run_id, "workflow": WORKFLOW,
               "run_url": run["url"], "workflow_conclusion": run["conclusion"], "source_ref": REF,
+              "tracked_checkout_checked": True,
               "verified_sha256": digests, "fresh_installed_wheel": installed, "enterprise_installed": enterprise,
               "required_workflows": runs, "workflow_artifacts": artifacts, "enterprise_artifacts": enterprise_artifacts,
+              "downloaded_signed_invoice": signed_invoice,
               "evidence_note": "This verification was recorded after both required workflows finished on this commit."}
     (root / "verified-delivery.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))

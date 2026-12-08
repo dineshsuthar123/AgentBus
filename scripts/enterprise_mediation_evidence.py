@@ -10,6 +10,14 @@ import os
 from pathlib import Path
 
 
+EVIDENCE_FILES = (
+    "expected-review.json", "review-profile.json", "review.json", "lockdown.json", "export.json",
+    "studio-audit-export.json", "action-receipt.json", "target-history.json", "target-restart.json",
+    "dispatch-checkpoint.json", "final-checkpoint.json", "inventory.json", "result.json",
+    "trust/registry.json", "trust/witness-ca.pem",
+)
+
+
 def digest(value) -> str:
     return hashlib.sha256(json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,

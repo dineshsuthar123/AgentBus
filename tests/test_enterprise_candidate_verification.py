@@ -1,3 +1,5 @@
+import json
+import subprocess
 from unittest.mock import patch
 
 import pytest
@@ -29,8 +31,33 @@ def test_green_workflow_requires_every_declared_success(jobs, reason):
                 "repository": {"id": delivery.REPOSITORY_ID}, "head_repository": {"id": delivery.REPOSITORY_ID}}
     response = {"databaseId": 1, "headSha": sha, "headBranch": delivery.BRANCH, "event": "push",
                 "status": "completed", "conclusion": "success", "jobs": jobs}
-    import json
     with patch.object(delivery, "run_metadata", return_value=identity), patch.object(
         delivery, "github", return_value=json.dumps(response),
     ), pytest.raises(ValueError, match=reason):
         delivery.validate_run("1", sha, delivery.WORKFLOW, {"required"})
+
+
+def test_exact_source_rejects_modified_tracked_verifier_and_allows_untracked_evidence(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.check_output(("git", *args), cwd=tmp_path, text=True).strip()
+
+    git("init")
+    verifier = tmp_path / "verify_enterprise_candidate.py"
+    verifier.write_text("# reviewed verification code\n", encoding="utf-8")
+    git("add", verifier.name)
+    git("-c", "user.name=Fixture", "-c", "user.email=git-fixture@example.invalid", "commit", "-m", "Fixture")
+    revision = git("rev-parse", "HEAD")
+    monkeypatch.setattr(delivery, "ROOT", tmp_path)
+    (tmp_path / "untracked-evidence.json").write_text("{}", encoding="utf-8")
+    delivery.require_exact_checkout(revision)
+
+    verifier.write_text("# working copy differs\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="clean index and tracked worktree"):
+        delivery.verify("1", revision, tmp_path / "output")
+    git("add", verifier.name)
+    with pytest.raises(ValueError, match="clean index and tracked worktree"):
+        delivery.require_exact_checkout(revision)
+    git("restore", "--staged", verifier.name)
+    git("update-index", "--assume-unchanged", verifier.name)
+    with pytest.raises(ValueError, match="clean index and tracked worktree"):
+        delivery.require_exact_checkout(revision)
