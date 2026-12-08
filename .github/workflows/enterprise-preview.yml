@@ -8,10 +8,22 @@ on:
       - 'sdk/**'
       - 'deploy/**'
       - 'studio/**'
+      - 'protocol/syndra-enterprise-v1.openapi.json'
       - 'pyproject.toml'
-      - '.github/workflows/enterprise-preview.yml'
+      - 'MANIFEST.in'
+      - 'agentbus/repair/integration/testing.py'
+      - 'scripts/enterprise_*.py'
+      - 'scripts/verify_enterprise_candidate.py'
+      - 'scripts/install_smoke.py'
+      - 'scripts/audit_branding.py'
+      - 'tests/test_enterprise_*.py'
+      - 'tests/test_ci_release_gates.py'
+      - 'tests/test_disposable_postgres.py'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/enterprise-*.yml'
   push:
     branches:
+      - main
       - feature/syndra-enterprise-20261120
   workflow_dispatch:
 

@@ -6,17 +6,18 @@ Use this walkthrough for one governed invoice update, an interrupted observation
 
 Use Windows or Linux with Git, Python 3.12, GitHub CLI with repository read access, PostgreSQL server utilities on PATH, Node.js 22 or newer, a local Docker engine with Compose, and Playwright Chromium. The commands below use PowerShell. On Linux use the virtual environment's `.venv/bin/python`, `npm` and `npx`. Keep one new checkout and an unused loopback port, 17883 in this example. [Public package installation](../getting-started/install.md)
 
-Clone the Enterprise branch and select the full qualification SHA for the handoff. The verifier matches the two workflow inventories, artifact digests, supply-chain provenance, and fresh installed-wheel checks. It saves the GitHub artifact and a verified copy of the inner invoice ZIP under `.tmp/delivery/signed-invoice/`. The output directory must be new.
+Select the exact branch and full qualification SHA for the handoff. Use `main` for qualifications produced there or the Enterprise branch for its published qualifications. The verifier matches the two workflow inventories, artifact digests, supply-chain provenance, and fresh installed-wheel checks. It saves the GitHub artifact and a verified copy of the inner invoice ZIP under `.tmp/delivery/signed-invoice/`. The output directory must be new.
 
 ~~~powershell
-git clone --branch feature/syndra-enterprise-20261120 --single-branch https://github.com/dineshsuthar123/AgentBus.git syndra-evaluation
+$Branch = 'feature/syndra-enterprise-20261120'
+git clone --branch $Branch --single-branch https://github.com/dineshsuthar123/AgentBus.git syndra-evaluation
 Set-Location syndra-evaluation
 $Qualification = '<full pushed qualification SHA>'
 git checkout --detach $Qualification
 python -m venv .venv
 $Python = '.venv/Scripts/python.exe'
 & $Python -m pip install '.[enterprise]' 'PyYAML==6.0.3'
-& $Python -m scripts.verify_enterprise_candidate --commit $Qualification --output .tmp/delivery
+& $Python -m scripts.verify_enterprise_candidate --branch $Branch --commit $Qualification --output .tmp/delivery
 ~~~
 
 For an already qualified run, the delivery observation contains the exact general and Enterprise workflow URLs and the downloaded invoice artifact ID. The verifier trusts the authenticated GitHub API's artifact identity, source SHA, and **outer** archive digest. It separately matches the **inner** ZIP against its manifest, checks the signed inventory ranges and receipt linkage offline, and records the Studio job's earlier witness and archive readback. The public trust files inside the verified artifact identify its fixture witness. Customer custody requires registry, checkpoint, and inventory pins obtained independently. The local file archive demonstrates readback. [Candidate verifier](../../scripts/verify_enterprise_candidate.py) · [Audit inventory verifier](audit-inventory-verifier.md)

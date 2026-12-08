@@ -17,15 +17,16 @@ from pathlib import Path
 from .enterprise_invoice_artifact import download_and_verify_invoice
 
 REPOSITORY = "dineshsuthar123/AgentBus"
-BRANCH = "feature/syndra-enterprise-20261120"
-REF = "refs/heads/" + BRANCH
+ENTERPRISE_BRANCH = "feature/syndra-enterprise-20261120"
+ALLOWED_BRANCHES = ("main", ENTERPRISE_BRANCH)
 WORKFLOW = ".github/workflows/ci.yml"
 ENTERPRISE_WORKFLOW = ".github/workflows/enterprise-preview.yml"
 REPOSITORY_ID = 1295666253
+PROVENANCE_JOB = "enterprise-artifact-provenance"
 ENTERPRISE_PUSH_GUARD = (
     "github.event_name == 'push' && "
     "github.repository_id == '1295666253' && "
-    f"github.ref == '{REF}'"
+    f"(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/{ENTERPRISE_BRANCH}')"
 )
 MATRIX_FIELD = re.compile(r"\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}")
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,12 +46,24 @@ def github(*arguments: str) -> str:
     raise AssertionError("Unreachable GitHub retry state")
 
 
-def expected_jobs(workflow: dict) -> set[str]:
+def branch_ref(branch: str) -> str:
+    if branch not in ALLOWED_BRANCHES:
+        raise ValueError(f"Unsupported delivery branch: {branch!r}")
+    return f"refs/heads/{branch}"
+
+
+def expected_jobs(workflow: dict, *, event: str = "push") -> set[str]:
+    if event not in ("push", "pull_request"):
+        raise ValueError(f"Unsupported workflow event: {event!r}")
     names: set[str] = set()
     for job_id, job in workflow["jobs"].items():
-        condition = job.get("if")
-        if condition and " ".join(condition.split()) != ENTERPRISE_PUSH_GUARD:
-            raise ValueError(f"Unsupported job condition in the required inventory: {job_id}")
+        if "if" in job:
+            condition = job["if"]
+            if (job_id != PROVENANCE_JOB or not isinstance(condition, str)
+                    or " ".join(condition.split()) != ENTERPRISE_PUSH_GUARD):
+                raise ValueError(f"Unsupported job condition in the required inventory: {job_id}")
+            if event == "pull_request":
+                continue
         name = job.get("name", job_id)
         matrix = job.get("strategy", {}).get("matrix")
         rows = [{}]
@@ -93,60 +106,76 @@ def require_exact_checkout(revision: str) -> None:
         raise ValueError("Exact-source verification requires a clean index and tracked worktree")
 
 
-def workflow_inventory(revision: str, path: str) -> set[str]:
+def workflow_inventory(revision: str, path: str, *, event: str = "push") -> set[str]:
     import yaml
 
-    return expected_jobs(yaml.safe_load(git("show", f"{revision}:{path}")))
+    return expected_jobs(yaml.safe_load(git("show", f"{revision}:{path}")), event=event)
 
 
 def run_metadata(run_id: str) -> dict:
     return json.loads(github("api", f"repos/{REPOSITORY}/actions/runs/{run_id}"))
 
 
-def validate_run(run_id: str, revision: str, path: str, expected: set[str]) -> dict:
-    metadata = run_metadata(run_id)
+def require_run_origin(run_id: str, metadata: dict, revision: str, path: str, branch: str) -> None:
     if (
-        metadata["path"], metadata["head_sha"], metadata["head_branch"], metadata["event"],
+        str(metadata["id"]), metadata["path"], metadata["head_sha"], metadata["head_branch"], metadata["event"],
         metadata["repository"]["id"], metadata["head_repository"]["id"],
-    ) != (path, revision, BRANCH, "push", REPOSITORY_ID, REPOSITORY_ID):
+    ) != (run_id, path, revision, branch, "push", REPOSITORY_ID, REPOSITORY_ID):
         raise ValueError(f"Run {run_id} lacks the expected repository, workflow or exact source binding")
+
+
+def validate_job_inventory(jobs: list[dict], expected: set[str], *, skipped: frozenset[str] = frozenset()) -> None:
+    declared = expected | skipped
+    observed = {job["name"] for job in jobs}
+    duplicates = len(observed) != len(jobs)
+    unsuccessful = sorted(
+        job["name"] for job in jobs if (job["status"], job["conclusion"]) != (
+            "completed", "skipped" if job["name"] in skipped else "success",
+        )
+    )
+    if duplicates or observed != declared or unsuccessful:
+        raise ValueError(
+            f"Run differs from required jobs. Missing: {sorted(declared - observed)}. "
+            f"Unexpected: {sorted(observed - declared)}. Unsuccessful: {unsuccessful}. Duplicate names: {duplicates}."
+        )
+
+
+def validate_run(run_id: str, revision: str, path: str, expected: set[str], *, branch: str) -> dict:
+    metadata = run_metadata(run_id)
+    require_run_origin(run_id, metadata, revision, path, branch)
     run = json.loads(github("run", "view", run_id, "--repo", REPOSITORY, "--json",
                            "databaseId,headSha,headBranch,event,status,conclusion,jobs,url"))
     if (str(run["databaseId"]), run["headSha"], run["headBranch"], run["event"], run["status"], run["conclusion"]) != (
-        run_id, revision, BRANCH, "push", "completed", "success"
+        run_id, revision, branch, "push", "completed", "success"
     ):
         raise ValueError(f"Run {run_id} did not complete successfully for the exact source")
     jobs = run["jobs"]
-    observed = {job["name"] for job in jobs}
-    unsuccessful = sorted(job["name"] for job in jobs
-                          if (job["status"], job["conclusion"]) != ("completed", "success"))
-    if len(observed) != len(jobs) or observed != expected or unsuccessful:
-        raise ValueError(
-            f"Run {run_id} differs from required jobs. Missing: {sorted(expected - observed)}. "
-            f"Unexpected: {sorted(observed - expected)}. Unsuccessful: {unsuccessful}."
-        )
+    validate_job_inventory(jobs, expected)
     return {"id": run_id, "workflow": path, "url": run["url"], "conclusion": run["conclusion"],
             "attempt": metadata["run_attempt"],
             "jobs": {job["name"]: {"id": job["databaseId"], "url": job["url"], "conclusion": job["conclusion"]}
                      for job in jobs}}
 
 
-def resolve_runs(revision: str, ids: dict[str, str], wait_seconds: int) -> dict[str, str]:
+def resolve_runs(revision: str, ids: dict[str, str], wait_seconds: int, *, branch: str) -> dict[str, str]:
     deadline = time.monotonic() + wait_seconds
     since_report = 0.0
     while True:
         if len(ids) < 2:
             discovered = json.loads(github(
-                "run", "list", "--repo", REPOSITORY, "--branch", BRANCH, "--event", "push",
+                "run", "list", "--repo", REPOSITORY, "--branch", branch, "--event", "push",
                 "--commit", revision, "--limit", "30", "--json", "databaseId",
             ))
             for candidate in discovered:
                 run_id = str(candidate["databaseId"])
-                path = run_metadata(run_id)["path"]
+                metadata = run_metadata(run_id)
+                path = metadata["path"]
                 if path in (WORKFLOW, ENTERPRISE_WORKFLOW):
+                    require_run_origin(run_id, metadata, revision, path, branch)
                     ids.setdefault(path, run_id)
         states = {path: run_metadata(run_id) for path, run_id in ids.items()}
         for path, run in states.items():
+            require_run_origin(ids[path], run, revision, path, branch)
             if run["status"] == "completed" and run["conclusion"] != "success":
                 raise ValueError(f"Exact-head {path} failed: {run['html_url']}")
         now = time.monotonic()
@@ -160,7 +189,7 @@ def resolve_runs(revision: str, ids: dict[str, str], wait_seconds: int) -> dict[
         time.sleep(min(30, deadline - now))
 
 
-def artifact_inventory(run_id: str, revision: str, known: set[str]) -> dict[str, dict]:
+def artifact_inventory(run_id: str, revision: str, known: set[str], *, branch: str) -> dict[str, dict]:
     data = json.loads(github("api", f"repos/{REPOSITORY}/actions/runs/{run_id}/artifacts?per_page=100"))
     inventory = {}
     for artifact in data["artifacts"]:
@@ -170,7 +199,7 @@ def artifact_inventory(run_id: str, revision: str, known: set[str]) -> dict[str,
         workflow_run = artifact["workflow_run"]
         if (name in inventory or artifact["expired"] or workflow_run["head_sha"] != revision
                 or str(workflow_run["id"]) != run_id
-                or workflow_run["head_branch"] != BRANCH
+                or workflow_run["head_branch"] != branch
                 or workflow_run["repository_id"] != REPOSITORY_ID or workflow_run["head_repository_id"] != REPOSITORY_ID
                 or type(artifact["size_in_bytes"]) is not int or artifact["size_in_bytes"] < 1
                 or not re.fullmatch(r"sha256:[0-9a-f]{64}", artifact.get("digest", ""))):
@@ -202,14 +231,35 @@ def check_manifest(root: Path, expected: set[str]) -> dict[str, str]:
     return sums
 
 
-def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None = None,
+def verify_distribution(run_id: str, revision: str, root: Path, *, branch: str) -> tuple[Path, dict[str, str]]:
+    ref = branch_ref(branch)
+    wheel = exactly_one(root / "python", "syndra-*.whl")
+    sdist = exactly_one(root / "python", "syndra-*.tar.gz")
+    subjects = {wheel.relative_to(root).as_posix(), sdist.relative_to(root).as_posix(),
+                "editor/syndra-vscode.vsix", "python/python-build-inputs.txt", "editor/vsix-build-inputs.txt", "SOURCE"}
+    for name in sorted(subjects | {"SHA256SUMS"}):
+        github("attestation", "verify", str(root / name), "--repo", REPOSITORY,
+               "--signer-workflow", REPOSITORY + "/" + WORKFLOW, "--source-digest", revision,
+               "--source-ref", ref, "--deny-self-hosted-runners", "--format", "json")
+    digests = check_manifest(root, subjects)
+    lines = (root / "SOURCE").read_text(encoding="utf-8").splitlines()
+    if len(lines) != 5 or dict(line.split("=", 1) for line in lines) != {
+        "repository": REPOSITORY, "ref": ref, "commit": revision,
+        "workflow": REPOSITORY + "/" + WORKFLOW + "@" + ref, "run": run_id,
+    }:
+        raise ValueError("The attested source manifest does not match the requested workflow identity")
+    return wheel, digests
+
+
+def verify(run_id: str, revision: str, root: Path, *, branch: str, enterprise_run: str | None = None,
            wait_seconds: int = 0) -> None:
+    ref = branch_ref(branch)
     require_exact_checkout(revision)
     supplied = {path: value for path, value in (
         (WORKFLOW, run_id), (ENTERPRISE_WORKFLOW, enterprise_run),
     ) if value}
-    ids = resolve_runs(revision, supplied, wait_seconds)
-    runs = {path: validate_run(ids[path], revision, path, workflow_inventory(revision, path))
+    ids = resolve_runs(revision, supplied, wait_seconds, branch=branch)
+    runs = {path: validate_run(ids[path], revision, path, workflow_inventory(revision, path), branch=branch)
             for path in (WORKFLOW, ENTERPRISE_WORKFLOW)}
     run_id = ids[WORKFLOW]
     run = runs[WORKFLOW]
@@ -218,28 +268,16 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
         ("syndra-vsix-release-candidate", root / "editor"),
         ("syndra-enterprise-verification-" + revision, root),
     )
-    artifacts = artifact_inventory(run_id, revision, {name for name, _ in downloads})
+    artifacts = artifact_inventory(run_id, revision, {name for name, _ in downloads}, branch=branch)
     invoice_artifact = f"enterprise-signed-invoice-{revision}"
     enterprise_artifacts = artifact_inventory(ids[ENTERPRISE_WORKFLOW], revision, {
         f"enterprise-preview-{revision}", f"enterprise-patroni-dispatch-{revision}",
         f"enterprise-supply-chain-{revision}", invoice_artifact,
-    })
+    }, branch=branch)
     root.mkdir(parents=True, exist_ok=False)
     for name, destination in downloads:
         github("run", "download", run_id, "--repo", REPOSITORY, "--name", name, "--dir", str(destination))
-    wheel = exactly_one(root / "python", "syndra-*.whl")
-    sdist = exactly_one(root / "python", "syndra-*.tar.gz")
-    subjects = {wheel.relative_to(root).as_posix(), sdist.relative_to(root).as_posix(),
-                "editor/syndra-vscode.vsix", "python/python-build-inputs.txt", "editor/vsix-build-inputs.txt", "SOURCE"}
-    for name in sorted(subjects | {"SHA256SUMS"}):
-        github("attestation", "verify", str(root / name), "--repo", REPOSITORY,
-               "--signer-workflow", REPOSITORY + "/" + WORKFLOW, "--source-digest", revision,
-               "--source-ref", REF, "--deny-self-hosted-runners", "--format", "json")
-    digests = check_manifest(root, subjects)
-    source = dict(line.split("=", 1) for line in (root / "SOURCE").read_text(encoding="utf-8").splitlines())
-    if source != {"repository": REPOSITORY, "ref": REF, "commit": revision,
-                  "workflow": REPOSITORY + "/" + WORKFLOW + "@" + REF, "run": run_id}:
-        raise ValueError("The attested source manifest does not match the requested workflow identity")
+    wheel, digests = verify_distribution(run_id, revision, root, branch=branch)
     require_exact_checkout(revision)
     signed_invoice = download_and_verify_invoice(REPOSITORY, enterprise_artifacts[invoice_artifact], revision,
                                                  root / "signed-invoice")
@@ -269,7 +307,7 @@ def verify(run_id: str, revision: str, root: Path, *, enterprise_run: str | None
             raise ValueError("The fresh enterprise deployment did not pass")
     require_exact_checkout(revision)
     report = {"repository": REPOSITORY, "commit": revision, "run_id": run_id, "workflow": WORKFLOW,
-              "run_url": run["url"], "workflow_conclusion": run["conclusion"], "source_ref": REF,
+              "run_url": run["url"], "workflow_conclusion": run["conclusion"], "source_ref": ref,
               "tracked_checkout_checked": True,
               "verified_sha256": digests, "fresh_installed_wheel": installed, "enterprise_installed": enterprise,
               "required_workflows": runs, "workflow_artifacts": artifacts, "enterprise_artifacts": enterprise_artifacts,
@@ -284,6 +322,7 @@ def main() -> None:
     parser.add_argument("--run", default="", help="Database ID of the exact CI push run (auto-discovered when omitted)")
     parser.add_argument("--enterprise-run", help="Database ID of the exact Enterprise push run")
     parser.add_argument("--wait-seconds", type=int, default=0, help="Bounded wait for both exact-head workflows")
+    parser.add_argument("--branch", required=True, choices=ALLOWED_BRANCHES, help="Branch that produced the push evidence")
     parser.add_argument("--commit", required=True, help="Full pushed commit SHA")
     parser.add_argument("--output", type=Path, required=True, help="New directory for artifacts and verified results")
     args = parser.parse_args()
@@ -291,7 +330,7 @@ def main() -> None:
             or any(value and not re.fullmatch(r"[1-9][0-9]*", value)
                    for value in (args.run, args.enterprise_run))):
         parser.error("Provide a full lowercase commit SHA, valid optional run IDs and a bounded wait.")
-    verify(args.run, args.commit, args.output.resolve(), enterprise_run=args.enterprise_run,
+    verify(args.run, args.commit, args.output.resolve(), branch=args.branch, enterprise_run=args.enterprise_run,
            wait_seconds=args.wait_seconds)
 
 

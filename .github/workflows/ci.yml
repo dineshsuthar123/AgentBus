@@ -943,7 +943,7 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.repository_id == '1295666253' &&
-      github.ref == 'refs/heads/feature/syndra-enterprise-20261120'
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/syndra-enterprise-20261120')
     needs: [package-audit, vsix-audit]
     runs-on: ubuntu-latest
     timeout-minutes: 10

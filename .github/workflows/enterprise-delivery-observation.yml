@@ -2,7 +2,7 @@ name: Enterprise delivery observation
 
 on:
   push:
-    branches: [feature/syndra-enterprise-20261120]
+    branches: [main, feature/syndra-enterprise-20261120]
 
 permissions:
   actions: read
@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           export PATH="/usr/lib/postgresql/16/bin:$PATH"
-          python -m scripts.verify_enterprise_candidate --commit "$GITHUB_SHA" --wait-seconds 4500 --output verified-candidate
+          python -m scripts.verify_enterprise_candidate --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --wait-seconds 4500 --output verified-candidate
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: enterprise-delivery-observation-${{ github.sha }}
