@@ -27,7 +27,7 @@ classifiers = [
   "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-  "jsonschema>=4",
+  "jsonschema>=4.26.0",
   "pydantic>=2,<3",
   "requests>=2.31",
 ]

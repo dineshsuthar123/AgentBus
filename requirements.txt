@@ -1,6 +1,6 @@
 requests
 pydantic>=2
 openai>=1.66
-jsonschema>=4
+jsonschema>=4.26.0
 pytest
 hypothesis>=6.112
