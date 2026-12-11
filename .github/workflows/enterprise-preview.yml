@@ -78,7 +78,7 @@ jobs:
           python -m pytest tests/enterprise/test_physical_recovery.py --junitxml=physical-restore-tests.xml
       - run: python -m agentbus.enterprise export-openapi --output enterprise-openapi.json
       - run: cmp protocol/syndra-enterprise-v1.openapi.json enterprise-openapi.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: enterprise-preview-${{ github.sha }}
@@ -102,7 +102,7 @@ jobs:
           docker version
           docker compose version
           python -m scripts.enterprise_patroni_acceptance --output patroni-report.json --junit patroni-tests.xml
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: enterprise-patroni-dispatch-${{ github.sha }}
@@ -141,7 +141,7 @@ jobs:
           docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f deploy/compose/service.Dockerfile -t syndra-eval-api .
           docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f deploy/compose/studio.Dockerfile -t syndra-eval-studio .
           python -m scripts.enterprise_mediation_acceptance --service-image syndra-eval-api --studio-image syndra-eval-studio --output signed-journey
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: enterprise-signed-invoice-${{ github.sha }}
           if-no-files-found: error
@@ -171,7 +171,7 @@ jobs:
       - run: .venv/bin/python -m agentbus.release_security --static-only --json > enterprise-security.json
       - run: pip-audit --path .venv/lib/python3.12/site-packages --skip-editable -f json -o enterprise-pip-audit.json
       - run: npm audit --prefix studio --audit-level=high --json > enterprise-npm-audit.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: enterprise-supply-chain-${{ github.sha }}
