@@ -290,7 +290,7 @@ jobs:
 
   product-acceptance:
     name: Product Acceptance / ${{ matrix.platform }}
-    needs: studio
+    needs: [studio, package-audit]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -316,6 +316,27 @@ jobs:
         run: python -m pip install -e ".[dev,ide,mcp]"
       - name: Run wheel-installed product acceptance
         run: python -m syndra.product_acceptance --repeat 2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: syndra-python-release-candidate
+          path: wheel-under-test/
+      - name: Verify corrective retries from the installed wheel
+        shell: pwsh
+        run: |
+          $wheel = @(Get-ChildItem -LiteralPath wheel-under-test -Filter 'syndra-*.whl')
+          if ($wheel.Count -ne 1) { throw 'Expected one Syndra release candidate wheel.' }
+          $wheelPath = $wheel[0].FullName
+          $venv = Join-Path $env:RUNNER_TEMP 'syndra-corrective-retry'
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtime = if ($IsWindows) { Join-Path $venv 'Scripts/python.exe' } else { Join-Path $venv 'bin/python' }
+          & $runtime -m pip install $wheelPath pytest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          & $runtime -I -c "import sys, agentbus; from pathlib import Path; assert Path(agentbus.__file__).is_relative_to(sys.prefix)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $runtime -I -m pytest --import-mode=importlib (Join-Path $env:GITHUB_WORKSPACE 'tests/test_durable_retry_feedback.py')
+          exit $LASTEXITCODE
       - name: Check patch whitespace
         run: git diff --check
 

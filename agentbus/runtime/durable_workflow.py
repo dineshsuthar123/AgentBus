@@ -1277,12 +1277,12 @@ class MultiAgentTaskExecutor:
             raise RetryEvidenceSourceMismatch(
                 "Failure category does not support corrective retry evidence."
             )
-        candidate, changes = self._candidate_for_task_baseline(
+        candidate = self._candidate_for_task_baseline(
             self._repository_baselines(context).task
         )
         diagnostics = self._retry_diagnostics(result)
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_attempt_id": context.attempt_id
             or f"direct-attempt-{context.attempt_number}",
             "source_attempt_number": context.attempt_number,
@@ -1292,7 +1292,7 @@ class MultiAgentTaskExecutor:
             "candidate_source_sha256": sha256_json(
                 candidate.get("source_snapshot", {})
             ),
-            "retained_changed_files": changes.changed_files,
+            "retained_changed_files": candidate["changed_files"],
             "diagnostics": diagnostics.model_dump(mode="json"),
             "diagnostics_sha256": sha256_json(
                 diagnostics.model_dump(mode="json")
@@ -1320,22 +1320,10 @@ class MultiAgentTaskExecutor:
             raise RetryEvidenceSourceMismatch(
                 "Persisted retry evidence does not match its source attempt."
             )
-        candidate, changes = self._candidate_for_task_baseline(
+        candidate = self._candidate_for_task_baseline(
             self._repository_baselines(context).task
         )
-        current = (
-            candidate.get("identity_sha256"),
-            candidate.get("tree_id"),
-            sha256_json(candidate.get("source_snapshot", {})),
-            changes.changed_files,
-        )
-        expected = (
-            evidence.candidate_identity_sha256,
-            evidence.candidate_tree_id,
-            evidence.candidate_source_sha256,
-            evidence.retained_changed_files,
-        )
-        if current != expected:
+        if not self._retry_candidate_matches_evidence(candidate, evidence):
             raise RetryEvidenceSourceMismatch(
                 "Persisted retry evidence no longer matches its failed candidate."
             )
@@ -1370,16 +1358,8 @@ class MultiAgentTaskExecutor:
                 "Corrective retry evidence does not match the previous attempt."
             )
 
-        candidate, changes = self._candidate_for_task_baseline(baselines.task)
-        active_identity = str(candidate["identity_sha256"])
-        active_tree = candidate.get("tree_id")
-        active_source = sha256_json(candidate.get("source_snapshot", {}))
-        retained = (
-            active_identity == evidence.candidate_identity_sha256
-            and active_tree == evidence.candidate_tree_id
-            and active_source == evidence.candidate_source_sha256
-            and changes.changed_files == evidence.retained_changed_files
-        )
+        candidate = self._candidate_for_task_baseline(baselines.task)
+        retained = self._retry_candidate_matches_evidence(candidate, evidence)
         if retained:
             disposition = "retained_candidate"
         elif baselines.retry_workspace == "restored_to_task_baseline":
@@ -1389,21 +1369,36 @@ class MultiAgentTaskExecutor:
                 "Retry evidence source drifted before the destination attempt started."
             )
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "source_evidence": evidence.model_dump(mode="json"),
             "destination_attempt_id": context.attempt_id
             or f"direct-attempt-{context.attempt_number}",
             "destination_attempt_number": context.attempt_number,
             "source_disposition": disposition,
-            "active_candidate_identity_sha256": active_identity,
-            "active_candidate_tree_id": active_tree,
-            "active_candidate_source_sha256": active_source,
-            "active_changed_files": changes.changed_files,
+            "active_candidate_identity_sha256": candidate["identity_sha256"],
+            "active_candidate_tree_id": candidate.get("tree_id"),
+            "active_candidate_source_sha256": sha256_json(
+                candidate.get("source_snapshot", {})
+            ),
+            "active_changed_files": candidate["changed_files"],
             "mutations_retained": retained,
         }
         return RetryFeedback(
             **payload,
             context_sha256=sha256_json(payload),
+        )
+
+    @staticmethod
+    def _retry_candidate_matches_evidence(
+        candidate: dict[str, Any],
+        evidence: RetryEvidence,
+    ) -> bool:
+        return (
+            candidate["identity_sha256"] == evidence.candidate_identity_sha256
+            and candidate.get("tree_id") == evidence.candidate_tree_id
+            and sha256_json(candidate.get("source_snapshot", {}))
+            == evidence.candidate_source_sha256
+            and evidence.matches_review_files(candidate["changed_files"])
         )
 
     def _validate_retry_feedback(
@@ -1460,20 +1455,24 @@ class MultiAgentTaskExecutor:
         feedback = self._validate_retry_feedback(context, raw)
         if context.continuation is None:
             baselines = self._repository_baselines(context)
-            candidate, changes = self._candidate_for_task_baseline(baselines.task)
+            candidate = self._candidate_for_task_baseline(baselines.task)
             current = (
                 candidate.get("identity_sha256"),
                 candidate.get("tree_id"),
                 sha256_json(candidate.get("source_snapshot", {})),
-                changes.changed_files,
             )
             expected = (
                 feedback.active_candidate_identity_sha256,
                 feedback.active_candidate_tree_id,
                 feedback.active_candidate_source_sha256,
-                feedback.active_changed_files,
             )
-            if current != expected:
+            review_files = candidate["changed_files"]
+            matching_files = (
+                set(review_files).issubset(feedback.active_changed_files)
+                if feedback.schema_version == 1
+                else review_files == feedback.active_changed_files
+            )
+            if current != expected or not matching_files:
                 raise RetryEvidenceSourceMismatch(
                     "Retry evidence source changed after feedback was checkpointed."
                 )
@@ -1482,7 +1481,7 @@ class MultiAgentTaskExecutor:
     def _candidate_for_task_baseline(
         self,
         baseline: RepositoryBaseline,
-    ) -> tuple[dict[str, Any], RepositoryChangeSet]:
+    ) -> dict[str, Any]:
         changed_files = self._changed_since(baseline.worktree_snapshot)
         changes = self._change_set(changed_files)
         capture = getattr(self.git_repository, "review_candidate", None)
@@ -1508,13 +1507,13 @@ class MultiAgentTaskExecutor:
             }
             candidate = {**payload, "identity_sha256": sha256_json(payload)}
         if (
-            sorted(candidate.get("changed_files", [])) != changes.review_files
+            candidate.get("changed_files") != changes.review_files
             or not isinstance(candidate.get("identity_sha256"), str)
         ):
             raise RetryEvidenceSourceMismatch(
                 "Retry candidate files disagree with the task baseline."
             )
-        return candidate, changes
+        return candidate
 
     @staticmethod
     def _retry_diagnostics(result: TaskExecutionResult) -> RetryDiagnostics:
