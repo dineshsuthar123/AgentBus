@@ -92,7 +92,7 @@ def test_real_repository_clone_uses_shell_false_and_verifies_remote_and_sha(
             stdout = benchmark.commit_sha + "\n"
         else:
             stdout = ""
-        return subprocess.CompletedProcess(arguments, 0, stdout=stdout, stderr="")
+        return subprocess.CompletedProcess(arguments, 0, stdout=stdout.encode(), stderr=b"")
 
     monkeypatch.setattr("agentbus.evaluation.benchmarks.subprocess.run", fake_run)
     manager = RealRepositoryManager(tmp_path / "owned")

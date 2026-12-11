@@ -33,7 +33,7 @@ def test_python_command_uses_the_active_interpreter_without_changing_reported_co
         return type(
             "CompletedCommand",
             (),
-            {"returncode": 0, "stdout": "active interpreter\n", "stderr": ""},
+            {"returncode": 0, "stdout": b"active interpreter\n", "stderr": b""},
         )()
 
     monkeypatch.setattr(command_module.subprocess, "run", fake_run)

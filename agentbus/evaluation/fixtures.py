@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from agentbus._subprocess_output import captured_streams, decode_git_output
 from agentbus.evaluation.errors import FixtureOwnershipError
 from agentbus.evaluation.models import EvaluationCase
 
@@ -109,11 +110,11 @@ def _git(path: Path, *arguments: str) -> str:
         cwd=path,
         check=True,
         capture_output=True,
-        text=True,
         shell=False,
         env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"},
     )
-    return completed.stdout.strip()
+    stdout, _ = captured_streams(completed)
+    return decode_git_output(stdout).strip()
 
 
 def _within(path: Path, root: Path) -> bool:

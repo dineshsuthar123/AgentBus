@@ -4,6 +4,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from agentbus._subprocess_output import SubprocessOutputError, captured_streams, decode_diagnostic
 from agentbus.security.redaction import (
     is_sensitive_key,
     redact_text,
@@ -112,14 +113,14 @@ class CommandTools:
                 execution_command,
                 cwd=self.workspace,
                 capture_output=True,
-                text=True,
                 timeout=timeout,
                 shell=False,
                 env=child_environment,
             )
 
-            stdout = redact_text(result.stdout.strip()) or ""
-            stderr = redact_text(result.stderr.strip()) or ""
+            stdout_bytes, stderr_bytes = captured_streams(result)
+            stdout = redact_text(decode_diagnostic(stdout_bytes).strip()) or ""
+            stderr = redact_text(decode_diagnostic(stderr_bytes).strip()) or ""
             output = _format_output(result.returncode, stdout, stderr)
 
             return {
@@ -141,6 +142,9 @@ class CommandTools:
 
         except FileNotFoundError:
             return _blocked_result(command, f"Command not found: {command[0]}")
+
+        except SubprocessOutputError as exc:
+            return _blocked_result(command, f"Command error: {exc}", blocked=False)
 
         except Exception as e:
             return _blocked_result(command, f"Command error: {str(e)}")

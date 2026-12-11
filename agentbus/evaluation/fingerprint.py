@@ -6,6 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
+from agentbus._subprocess_output import captured_streams, decode_git_output
 from agentbus.agents.coder import CoderAgent
 from agentbus.agents.planner import PlannerAgent
 from agentbus.agents.reviewer import ReviewerAgent
@@ -20,10 +21,10 @@ def agentbus_commit_sha(workspace: str | Path | None = None) -> str:
         cwd=workspace,
         check=False,
         capture_output=True,
-        text=True,
         shell=False,
     )
-    return completed.stdout.strip() if completed.returncode == 0 else "unknown"
+    stdout, _ = captured_streams(completed)
+    return decode_git_output(stdout).strip() if completed.returncode == 0 else "unknown"
 
 
 def configuration_fingerprint(variant: EvaluationVariant) -> str:
