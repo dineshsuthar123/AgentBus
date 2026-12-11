@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from agentbus._subprocess_output import SubprocessOutputError, captured_streams, decode_git_output
 from agentbus.evaluation.errors import EvaluationConfigurationError
 from agentbus.evaluation.models import ContentExpectation, EvaluationCase, EvaluationSuite
 from agentbus.security.redaction import safe_child_environment
@@ -210,9 +211,6 @@ class RealRepositoryManager:
             benchmark.setup_command,
             cwd=target,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             shell=False,
             check=False,
             timeout=min(self.timeout_seconds, benchmark.budget.timeout_seconds),
@@ -223,6 +221,10 @@ class RealRepositoryManager:
                 f"Reviewed setup failed for {benchmark.benchmark_id} with exit code "
                 f"{completed.returncode}."
             )
+        try:
+            captured_streams(completed)
+        except SubprocessOutputError as exc:
+            raise EvaluationConfigurationError(f"Reviewed setup output is incomplete: {exc}") from exc
 
     def cleanup(self) -> None:
         root = self.session_root.resolve()
@@ -241,9 +243,6 @@ class RealRepositoryManager:
             ["git", *arguments],
             cwd=cwd,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             shell=False,
             check=False,
             timeout=self.timeout_seconds,
@@ -261,7 +260,11 @@ class RealRepositoryManager:
             raise EvaluationConfigurationError(
                 f"Git operation failed with exit code {completed.returncode}."
             )
-        return completed.stdout.strip()
+        try:
+            stdout, _ = captured_streams(completed)
+            return decode_git_output(stdout).strip()
+        except SubprocessOutputError as exc:
+            raise EvaluationConfigurationError(f"Git benchmark output is invalid: {exc}") from exc
 
 
 def load_manifest(path: str | Path | None = None) -> RealRepositoryManifest:

@@ -30,7 +30,7 @@ def test_generate_commit_message_uses_conventional_prefixes():
 
 
 class FakeCompleted:
-    def __init__(self, stdout="", stderr="", returncode=0):
+    def __init__(self, stdout=b"", stderr=b"", returncode=0):
         self.stdout = stdout
         self.stderr = stderr
         self.returncode = returncode
@@ -42,11 +42,10 @@ def test_git_repository_uses_safe_command_construction(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTBUS_API_KEY", "must-not-reach-git")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "attacker-controlled"))
 
-    def fake_run(command, cwd, capture_output, text, timeout, shell, env):
+    def fake_run(command, cwd, capture_output, timeout, shell, env):
         commands.append(command)
         assert cwd == tmp_path
         assert capture_output is True
-        assert text is True
         assert shell is False
         assert Path(command[0]).is_absolute()
         assert "--no-pager" in command
@@ -58,7 +57,7 @@ def test_git_repository_uses_safe_command_construction(monkeypatch, tmp_path):
         assert env["GIT_CONFIG_GLOBAL"] == os.devnull
         assert env["GIT_CONFIG_SYSTEM"] == os.devnull
         assert env["GIT_TERMINAL_PROMPT"] == "0"
-        return FakeCompleted(stdout=f"{tmp_path}\n")
+        return FakeCompleted(stdout=f"{tmp_path}\n".encode("utf-8"))
 
     monkeypatch.setattr("agentbus.git.repository.subprocess.run", fake_run)
 
@@ -70,7 +69,7 @@ def test_git_repository_uses_safe_command_construction(monkeypatch, tmp_path):
 
 def test_git_repository_bounds_and_redacts_process_diagnostics(monkeypatch, tmp_path):
     def oversized_run(*args, **kwargs):
-        return FakeCompleted(stdout="x" * 101)
+        return FakeCompleted(stdout=b"x" * 101)
 
     monkeypatch.setattr("agentbus.git.repository.subprocess.run", oversized_run)
     repository = GitRepository(str(tmp_path), maximum_command_output_chars=100)
@@ -79,7 +78,7 @@ def test_git_repository_bounds_and_redacts_process_diagnostics(monkeypatch, tmp_
         repository._run_unvalidated(["git", "status"])
 
     def failed_run(*args, **kwargs):
-        return FakeCompleted(stderr="API_KEY=must-not-leak", returncode=1)
+        return FakeCompleted(stderr=b"API_KEY=must-not-leak\xff", returncode=1)
 
     monkeypatch.setattr("agentbus.git.repository.subprocess.run", failed_run)
     with pytest.raises(RuntimeError) as captured:

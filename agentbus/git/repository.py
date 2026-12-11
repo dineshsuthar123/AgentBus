@@ -15,6 +15,12 @@ from agentbus._failure_injection import (
     FailureProbe,
     failure_due,
 )
+from agentbus._subprocess_output import (
+    SubprocessOutputError,
+    captured_streams,
+    decode_diagnostic,
+    decode_git_output,
+)
 from agentbus.repo.artifact_policy import (
     ArtifactPolicyError,
     GeneratedArtifactPolicy,
@@ -40,6 +46,10 @@ _GIT_IDENTITY_ENVIRONMENT = frozenset(
 
 class GitRepositoryError(RuntimeError):
     """Raised when a safe git operation cannot be completed."""
+
+
+class GitRepositoryOutputError(GitRepositoryError):
+    """Raised when Git output cannot be used to identify repository state."""
 
 
 class WorkspaceRepositoryMismatch(GitRepositoryError):
@@ -109,6 +119,8 @@ class GitRepository:
 
     def discover_top_level(self) -> Path:
         output = self._run_unvalidated(["git", "rev-parse", "--show-toplevel"])
+        if not output:
+            raise GitRepositoryOutputError("Git did not report a repository root.")
         return Path(output).expanduser().resolve()
 
     def validate_workspace(self) -> Path:
@@ -132,7 +144,7 @@ class GitRepository:
     def is_git_repo(self) -> bool:
         try:
             self.validate_workspace()
-        except WorkspaceRepositoryMismatch:
+        except (WorkspaceRepositoryMismatch, GitRepositoryOutputError):
             raise
         except GitRepositoryError:
             return False
@@ -168,6 +180,8 @@ class GitRepository:
             return self._run(
                 ["git", "rev-parse", "--verify", f"refs/heads/{branch_name}^{{commit}}"]
             )
+        except GitRepositoryOutputError:
+            raise
         except GitRepositoryError:
             return None
 
@@ -353,10 +367,7 @@ class GitRepository:
         worktree_snapshot = self.worktree_snapshot()
         review_source_snapshot = self.review_source_snapshot()
         review_files = sorted(review_source_snapshot)
-        try:
-            head_commit = self.head_commit(short=False)
-        except GitRepositoryError:
-            head_commit = None
+        head_commit = self._head_commit_or_none()
         tree_id = self._write_review_tree(head_commit, review_files)
         payload: dict[str, object] = {
             "schema_version": 1,
@@ -386,10 +397,7 @@ class GitRepository:
         trusted = self._validate_review_baseline(baseline)
         head_commit = trusted.get("head_commit")
         tree_id = trusted.get("tree_id")
-        try:
-            current_head = self.head_commit(short=False)
-        except GitRepositoryError:
-            current_head = None
+        current_head = self._head_commit_or_none()
         if head_commit != current_head:
             raise RepositoryBaselineMismatch(
                 "Repository HEAD changed after the durable task baseline was captured."
@@ -873,6 +881,8 @@ class GitRepository:
     def _head_commit_or_none(self) -> str | None:
         try:
             return self.head_commit(short=False)
+        except GitRepositoryOutputError:
+            raise
         except GitRepositoryError:
             return None
 
@@ -932,6 +942,8 @@ class GitRepository:
     def remote_url(self) -> str | None:
         try:
             return self._run(["git", "remote", "get-url", "origin"])
+        except GitRepositoryOutputError:
+            raise
         except GitRepositoryError:
             return None
 
@@ -1001,7 +1013,6 @@ class GitRepository:
                 safe_command,
                 cwd=self.workspace,
                 capture_output=True,
-                text=True,
                 timeout=self.timeout_seconds,
                 shell=False,
                 env=environment,
@@ -1016,17 +1027,24 @@ class GitRepository:
                 f"{redact_text(type(exc).__name__, max_chars=128)}"
             ) from exc
 
+        try:
+            stdout, stderr = captured_streams(result)
+            if result.returncode == 0:
+                output = decode_git_output(stdout, nul_delimited="-z" in command)
+        except SubprocessOutputError as exc:
+            raise GitRepositoryOutputError(f"Git operation '{operation}' failed: {exc}") from exc
+
         if result.returncode != 0:
-            error = result.stderr.strip() or result.stdout.strip()
+            error = decode_diagnostic(stderr).strip() or decode_diagnostic(stdout).strip()
             raise GitRepositoryError(
                 f"Git operation '{operation}' failed: "
                 f"{redact_text(error, max_chars=2_048)}"
             )
-        if len(result.stdout) > self.maximum_command_output_chars:
+        if len(output) > self.maximum_command_output_chars:
             raise GitRepositoryError(
                 f"Git operation '{operation}' exceeded the bounded output limit."
             )
-        return result.stdout.rstrip("\r\n")
+        return output.rstrip("\r\n")
 
     def _status_output(self, *, include_ignored: bool = True) -> str:
         command = [
@@ -1080,7 +1098,7 @@ class GitRepository:
         fields = output.split("\0")
         if fields and fields[-1] == "":
             fields.pop()
-        if len(fields) % 3:
+        if len(fields) != 3 * len(selected):
             raise GitRepositoryError(
                 "Git returned malformed content-filter attributes."
             )

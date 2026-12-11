@@ -4,9 +4,11 @@ import subprocess
 import uuid
 from pathlib import Path
 
+from agentbus._subprocess_output import SubprocessOutputError, captured_streams, decode_diagnostic, decode_git_output
 from agentbus.execution.models import TaskStatus, utc_now
 from agentbus.execution.state_store import StateStore
 from agentbus.git.repository import GitRepository
+from agentbus.security.redaction import redact_text
 from agentbus.worktrees.errors import WorktreeError
 from agentbus.worktrees.manager import GitWorktreeManager
 from agentbus.worktrees.models import (
@@ -221,7 +223,7 @@ class IntegrationCoordinator:
         if result.returncode != 0:
             raise IntegrationError(
                 "Unable to abort Syndra-owned cherry-pick state safely: "
-                + (result.stderr.strip() or result.stdout.strip())
+                + _git_failure_details(result)
             )
 
     def _cherry_pick_head(self, path: Path) -> Path:
@@ -237,23 +239,34 @@ class IntegrationCoordinator:
         if result.returncode != 0:
             raise IntegrationError(
                 f"Git integration command failed ({' '.join(arguments)}): "
-                + (result.stderr.strip() or result.stdout.strip())
+                + _git_failure_details(result)
             )
-        return result.stdout.rstrip("\r\n")
-
-    def _run(self, path: Path, arguments: list[str]):
         try:
-            return subprocess.run(
+            return decode_git_output(result.stdout, nul_delimited="-z" in arguments).rstrip("\r\n")
+        except SubprocessOutputError as exc:
+            raise IntegrationError(f"Git integration output is invalid: {exc}") from exc
+
+    def _run(self, path: Path, arguments: list[str]) -> subprocess.CompletedProcess[bytes]:
+        try:
+            result = subprocess.run(
                 ["git", *arguments],
                 cwd=path,
                 capture_output=True,
-                text=True,
                 timeout=self.timeout_seconds,
                 shell=False,
             )
+            captured_streams(result)
+            return result
+        except SubprocessOutputError as exc:
+            raise IntegrationError(f"Git integration output is invalid: {exc}") from exc
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise IntegrationError(f"Git integration command could not run: {exc}") from exc
 
     def _crash(self, stage: str, run_id: str, task_id: str) -> None:
         if self.crash_hook is not None:
             self.crash_hook(stage, run_id, task_id)
+
+
+def _git_failure_details(result: subprocess.CompletedProcess[bytes]) -> str:
+    detail = decode_diagnostic(result.stderr).strip() or decode_diagnostic(result.stdout).strip()
+    return redact_text(detail, max_chars=2_048) or f"exit code {result.returncode}"

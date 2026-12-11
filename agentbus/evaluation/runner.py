@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Protocol
 
+from agentbus._subprocess_output import captured_streams, decode_git_output
 from agentbus.config import AgentBusConfig
 from agentbus.evaluation.assertions import AssertionEvaluator, RuntimeObservation
 from agentbus.evaluation.budget import EvaluationBudget
@@ -1437,28 +1438,22 @@ def _status_bool(value, true_value, false_value):
 
 
 def _git(path: Path, *arguments: str) -> str:
-    return subprocess.run(
+    completed = subprocess.run(
         ["git", *arguments],
         cwd=path,
         check=True,
         capture_output=True,
-        text=True,
         shell=False,
         env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"},
-    ).stdout.strip()
+    )
+    stdout, _ = captured_streams(completed)
+    return decode_git_output(stdout).strip()
 
 
 def _git_numstat(repository: Path, baseline: str) -> tuple[int, int]:
-    completed = subprocess.run(
-        ["git", "diff", "--numstat", f"{baseline}..HEAD"],
-        cwd=repository,
-        check=False,
-        capture_output=True,
-        text=True,
-        shell=False,
-    )
+    output = _git(repository, "diff", "--numstat", f"{baseline}..HEAD")
     added = removed = 0
-    for line in completed.stdout.splitlines():
+    for line in output.splitlines():
         parts = line.split("\t", 2)
         if len(parts) < 2:
             continue

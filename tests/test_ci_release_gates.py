@@ -75,6 +75,7 @@ def test_windows_full_suite_has_bounded_budget_without_skipping_checks() -> None
     assert 30 <= int(timeout.group(1)) <= 45
     assert 'python: ["3.11", "3.12", "3.13", "3.14"]' in windows_job
     assert "fail-fast: false" in windows_job
+    assert "python -X utf8=0 -m pytest tests/test_unicode_encoding_matrix.py" in windows_job
     assert "run: python -m pytest\n" in windows_job
     assert 'python -m pip install -e ".[dev,ide,enterprise]"' in windows_job
     assert "python -m compileall -q syndra agentbus" in windows_job

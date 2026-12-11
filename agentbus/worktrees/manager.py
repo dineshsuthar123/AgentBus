@@ -14,6 +14,7 @@ import weakref
 from pathlib import Path
 from typing import Literal
 
+from agentbus._subprocess_output import SubprocessOutputError, decode_diagnostic, decode_git_output
 from agentbus.execution.state_store import (
     StateStore,
     StateStoreError,
@@ -548,19 +549,27 @@ class GitWorktreeManager:
                     tree.close()
                 output.seek(0)
                 errors.seek(0)
-                stdout = output.read(self.maximum_command_output_chars * 4 + 1).decode("utf-8", errors="replace")
-                stderr = errors.read(8_192).decode("utf-8", errors="replace")
+                stdout_bytes = output.read(self.maximum_command_output_chars * 4 + 1)
+                stderr_bytes = errors.read(8_192)
         except OSError as exc:
             raise WorktreeError(
                 f"Git worktree operation '{operation}' could not run: "
                 f"{redact_text(type(exc).__name__, max_chars=128)}"
             ) from exc
         if returncode != 0:
-            detail = stderr.strip() or stdout.strip()
+            detail = decode_diagnostic(stderr_bytes).strip() or decode_diagnostic(stdout_bytes).strip()
             raise WorktreeError(
                 f"Git worktree operation '{operation}' failed: "
                 f"{redact_text(detail, max_chars=2_048)}"
             )
+        if len(stdout_bytes) > self.maximum_command_output_chars * 4:
+            raise WorktreeError(
+                f"Git worktree operation '{operation}' exceeded the output limit."
+            )
+        try:
+            stdout = decode_git_output(stdout_bytes, nul_delimited="-z" in arguments)
+        except SubprocessOutputError as exc:
+            raise WorktreeError(f"Git worktree operation '{operation}' failed: {exc}") from exc
         if len(stdout) > self.maximum_command_output_chars:
             raise WorktreeError(
                 f"Git worktree operation '{operation}' exceeded the output limit."
