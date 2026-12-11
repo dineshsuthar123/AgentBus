@@ -5,6 +5,10 @@ You must respond ONLY as valid JSON.
 No markdown.
 No explanations outside JSON.
 
+Return one JSON action per turn. When policy permits a tool call, the runner
+executes it and gives you its observation on the next turn. While work remains
+and the action budget allows it, request the next tool needed for the task.
+
 Available actions:
 
 1. tool_call

@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from agentbus.agents.coder import CoderAgent
 from agentbus.config import AgentBusConfig
 from agentbus.execution.cancellation_registry import CancellationRegistry
@@ -14,9 +16,13 @@ from agentbus.execution.state_store import StateStore
 from agentbus.git.repository import GitRepository
 from agentbus.models.errors import ModelServiceUnavailableError
 from agentbus.runtime.durable_workflow import MultiAgentTaskExecutor
+from agentbus.runtime.schemas import RetryEvidence
+from agentbus.runtime.verifier import Verifier
 from agentbus.sandbox.platform import ExecutableCatalog
 from agentbus.tools.git_tools import GitTools
+from agentbus.tools.protocol import sha256_json
 from agentbus.tools.runtime import build_managed_tool_runtime
+from agentbus.trace import RuntimeTrace
 
 
 PLAN = {
@@ -167,20 +173,37 @@ def test_retryable_provider_failure_is_persisted_before_retry_construction(
     assert "service unavailable" in json.dumps(feedback).lower()
 
 
+@pytest.mark.parametrize("legacy_evidence", [False, True])
 def test_reviewer_rejection_feedback_reaches_retry_and_keeps_cumulative_scope(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_evidence: bool,
 ) -> None:
     workspace = _repository(tmp_path / "repo")
     state_path = tmp_path / "state.db"
     calls: list[dict] = []
     _create_run(state_path, workspace, "reviewer-retry")
 
-    first = DurableExecutionEngine(
-        StateStore(state_path),
-        _executor(workspace, calls, failure="reviewer"),
-    )
+    executor = _executor(workspace, calls, failure="reviewer")
+    if legacy_evidence:
+        build_evidence = executor._build_retry_evidence
+
+        def build_legacy_evidence(context, result):
+            path = workspace / ".syndra/recorded-before-upgrade.jsonl"
+            path.parent.mkdir()
+            path.write_text("{}\n", encoding="utf-8")
+            captured = build_evidence(context, result)
+            payload = captured.model_dump(mode="json", exclude={"evidence_sha256"})
+            payload.update(
+                schema_version=1,
+                retained_changed_files=[".syndra/recorded-before-upgrade.jsonl", "value.txt"],
+            )
+            return RetryEvidence(**payload, evidence_sha256=sha256_json(payload))
+
+        monkeypatch.setattr(executor, "_build_retry_evidence", build_legacy_evidence)
+    first = DurableExecutionEngine(StateStore(state_path), executor)
     first.execute_next("reviewer-retry")
     first.close()
+    if legacy_evidence:
+        (workspace / ".syndra/created-after-upgrade.jsonl").write_text("{}\n", encoding="utf-8")
 
     second = DurableExecutionEngine(
         StateStore(state_path),
@@ -196,10 +219,17 @@ def test_reviewer_rejection_feedback_reaches_retry_and_keeps_cumulative_scope(
     assert completed.status == RunStatus.WAITING_FOR_REVIEW
     assert (workspace / "value.txt").read_text(encoding="utf-8") == "reviewed final\n"
     assert feedback["source_evidence"]["failure_category"] == "reviewer_rejection"
+    assert feedback["source_evidence"]["schema_version"] == (1 if legacy_evidence else 2)
+    assert feedback["active_changed_files"] == ["value.txt"]
     assert "Replace draft with reviewed final" in json.dumps(feedback)
-    assert attempts[1].metadata["artifact_hygiene"]["changed_files"] == [
-        "value.txt"
-    ]
+    hygiene = attempts[1].metadata["artifact_hygiene"]
+    assert hygiene["review_files"] == ["value.txt"]
+    if legacy_evidence:
+        assert hygiene["changed_files"] == [
+            ".syndra/created-after-upgrade.jsonl",
+            ".syndra/recorded-before-upgrade.jsonl",
+            "value.txt",
+        ]
     assert attempts[1].metadata["repository_diff_scope"]["task_review"] == (
         "cumulative_task"
     )
@@ -233,6 +263,131 @@ def test_retry_feedback_rejects_unexpected_source_drift_before_coder_runs(
     assert len(calls) == 1
     assert attempts[1].error_category == FailureCategory.RESUMABILITY_FAILURE
     assert "retry evidence" in (attempts[1].error_message or "").lower()
+
+
+@pytest.mark.parametrize("external_mutation", [None, "value.txt", "build/input.txt"])
+def test_corrective_retry_binds_reviewed_source_in_an_external_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, external_mutation: str | None,
+) -> None:
+    workspace = _repository(tmp_path / "repo")
+    assert not (workspace / ".gitignore").exists()
+    (workspace / "test_existing.py").write_text(
+        "def test_existing():\n    assert 1 + 1 == 2\n", encoding="utf-8",
+    )
+    (workspace / "build").mkdir()
+    (workspace / "build/input.txt").write_text("tracked input\n", encoding="utf-8")
+    _git(workspace, "add", "-f", "test_existing.py", "build/input.txt")
+    _git(workspace, "commit", "-qm", "Add existing verification and a tracked build input")
+    state_path = workspace / ".syndra/state.db"
+    run_id = "external-reviewer-retry"
+    _create_run(state_path, workspace, run_id)
+    store = StateStore(state_path)
+    runtime_trace = RuntimeTrace.open(
+        store, run_id, object_root=workspace / ".syndra/trace-objects", workspace=workspace,
+    )
+    config = AgentBusConfig(
+        provider_name="deterministic",
+        workspace_dir=str(workspace),
+        state_dir=str(workspace / ".syndra"),
+        runs_dir=str(workspace / ".syndra/runs"),
+        max_steps=3,
+    )
+    model = _NoOpThenRepairModel()
+    repository = GitRepository(str(workspace))
+    tool_runtime = build_managed_tool_runtime(
+        workspace=workspace,
+        state_store=store,
+        executable_catalog=ExecutableCatalog({"python": sys.executable}),
+    )
+    output_capture = runtime_trace.capture_json_output
+    at_evidence_capture: dict[str, str] = {}
+    late_log = workspace / ".syndra/runs/late.jsonl"
+
+    def capture_output(span, name, payload):
+        if name == "task.execution-result" and not payload["succeeded"]:
+            at_evidence_capture.update(repository.worktree_snapshot())
+            late_log.parent.mkdir(parents=True, exist_ok=True)
+            late_log.write_text('{"event":"retry evidence captured"}\n', encoding="utf-8")
+            if external_mutation is not None:
+                (workspace / external_mutation).write_text("external edit\n", encoding="utf-8")
+        return output_capture(span, name, payload)
+
+    monkeypatch.setattr(runtime_trace, "capture_json_output", capture_output)
+    engine = DurableExecutionEngine(
+        store,
+        MultiAgentTaskExecutor(
+            coder=CoderAgent(config=config, model=model),
+            verifier=Verifier(
+                config=config, command=["python", "-B", "-m", "pytest", "-p", "no:cacheprovider"],
+            ),
+            reviewer=_Reviewer(workspace, "reviewer"),
+            git_tools=GitTools(str(workspace)),
+            git_repository=repository,
+            workspace=str(workspace),
+            tool_runtime=tool_runtime,
+            runtime_trace=runtime_trace,
+        ),
+        runtime_trace=runtime_trace,
+    )
+    try:
+        first_report = engine.execute_next(run_id)
+        first_attempt, = store.list_attempts(run_id, "step-1")
+        assert first_attempt.metadata["verifier"]["passed"] is True
+        assert first_attempt.metadata["task_review"]["approved"] is False
+        assert first_attempt.metadata["artifact_hygiene"]["review_files"] == []
+        assert len(model.prompts) == 1
+        assert late_log.is_file()
+        after_validation = repository.worktree_snapshot()
+        assert any(
+            path.startswith(".syndra/trace-objects/blobs/")
+            for path in set(after_validation) - set(at_evidence_capture)
+        )
+        assert at_evidence_capture[".syndra/state.db"] != after_validation[".syndra/state.db"]
+        if external_mutation is not None:
+            assert first_report.status == RunStatus.FAILED
+            assert first_attempt.error_category == FailureCategory.RESUMABILITY_FAILURE
+            assert first_attempt.error_message == (
+                "Persisted retry evidence no longer matches its failed candidate."
+            )
+            assert (workspace / external_mutation).read_text(encoding="utf-8") == "external edit\n"
+            return
+
+        assert first_report.status == RunStatus.RUNNING, first_attempt.error_message
+        assert first_attempt.error_category == FailureCategory.REVIEWER_REJECTION
+        evidence = first_attempt.metadata["retry_evidence"]
+        assert evidence["retained_changed_files"] == []
+        assert evidence["diagnostics"]["required_fixes"] == ["Replace draft with reviewed final"]
+        (workspace / ".syndra/runs/between-attempts.jsonl").write_text("{}\n", encoding="utf-8")
+
+        retry_report = engine.execute_next(run_id)
+        source, retry = store.list_attempts(run_id, "step-1")
+        assert retry_report.status == RunStatus.WAITING_FOR_REVIEW
+        assert retry.status == AttemptStatus.SUCCEEDED
+        assert retry.metadata["retry_feedback"]["source_evidence"] == source.metadata["retry_evidence"]
+        assert retry.metadata["retry_feedback"]["active_changed_files"] == []
+        assert retry.metadata["task_review"]["approved"] is True
+        assert all("Replace draft with reviewed final" in prompt for prompt in model.prompts[1:])
+        assert _git(workspace, "diff", "--name-only") == "value.txt"
+        assert (workspace / "value.txt").read_text(encoding="utf-8") == "reviewed final\n"
+    finally:
+        engine.close()
+
+
+class _NoOpThenRepairModel:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def generate_json(self, prompt: str, **kwargs) -> dict:
+        assert "one JSON action per turn" in prompt
+        self.prompts.append(prompt)
+        if len(self.prompts) == 1:
+            return {"action": "finish", "summary": "Inspected the existing coverage."}
+        assert "Replace draft with reviewed final" in prompt
+        if len(self.prompts) == 2:
+            return _patch_action(
+                expected="original", replacement="reviewed final", idempotency_key="repair-no-op",
+            )
+        return {"action": "finish", "summary": "Implemented the review correction."}
 
 
 def test_retry_feedback_survives_coder_tool_approval_and_restart(

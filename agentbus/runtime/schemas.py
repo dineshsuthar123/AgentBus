@@ -126,7 +126,7 @@ class RetryEvidence(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     source_attempt_id: str = Field(min_length=1, max_length=128)
     source_attempt_number: int = Field(ge=1)
     failure_category: str = Field(min_length=1, max_length=64)
@@ -141,6 +141,13 @@ class RetryEvidence(BaseModel):
     diagnostics_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     created_at: str = Field(min_length=1, max_length=64)
     evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    def matches_review_files(self, current: list[str]) -> bool:
+        # Version 1 stored an audit list. Compare this only alongside the exact
+        # candidate identity, tree, and source hash that bind the reviewed paths.
+        if self.schema_version == 1:
+            return set(current).issubset(self.retained_changed_files)
+        return current == self.retained_changed_files
 
     @field_validator("failure_category")
     @classmethod
@@ -197,7 +204,7 @@ class RetryFeedback(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     source_evidence: RetryEvidence
     destination_attempt_id: str = Field(min_length=1, max_length=128)
     destination_attempt_number: int = Field(ge=2)
@@ -232,15 +239,18 @@ class RetryFeedback(BaseModel):
                 self.source_evidence.candidate_identity_sha256,
                 self.source_evidence.candidate_tree_id,
                 self.source_evidence.candidate_source_sha256,
-                self.source_evidence.retained_changed_files,
             )
             current = (
                 self.active_candidate_identity_sha256,
                 self.active_candidate_tree_id,
                 self.active_candidate_source_sha256,
-                self.active_changed_files,
             )
-            if current != expected or not self.mutations_retained:
+            matching_files = (
+                self.active_changed_files == self.source_evidence.retained_changed_files
+                if self.schema_version == 1
+                else self.source_evidence.matches_review_files(self.active_changed_files)
+            )
+            if current != expected or not matching_files or not self.mutations_retained:
                 raise ValueError("retained retry feedback does not match its source")
         elif self.mutations_retained:
             raise ValueError("restored retry feedback cannot claim retained mutations")
