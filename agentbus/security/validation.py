@@ -940,7 +940,7 @@ def _package_metadata() -> bytes:
         "Requires-Python: >=3.11",
         *(
             f"Provides-Extra: {extra}"
-            for extra in ("all", "aws-audit", "azure", "dev", "enterprise", "entra", "ide", "mcp", "repair")
+            for extra in ("all", "aws-audit", "azure", "dev", "enterprise", "entra", "ide", "mcp", "repair", "shell")
         ),
         'Requires-Dist: pytest>=8; extra == "dev"',
         "",

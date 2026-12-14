@@ -871,10 +871,23 @@ class ControlQueryService:
         )
 
     def report(self, run_id: str) -> RunReportResponse:
-        self.get_run(run_id)
+        run = self.get_run(run_id)
         report = DurableExecutionEngine(self.store).get_report(run_id)
         payload = report.model_dump(mode="json")
         payload["tool_runtime"] = self._tool_runtime_report(run_id)
+        # Project only the bounded facts supplied to the final reviewer. Do
+        # not expose arbitrary metadata, source content or raw subprocess logs.
+        review = run.metadata.get("final_review")
+        packet = review.get("review_evidence") if isinstance(review, dict) else None
+        proof = packet.get("verification") if isinstance(packet, dict) else None
+        if isinstance(proof, dict):
+            payload["final_verification"] = {
+                key: proof[key] for key in (
+                    "status", "command", "test_counts", "exit_code", "execution_status",
+                    "invocation_id", "invocation_revision", "summary_format", "reused",
+                    "result_sha256", "candidate_identity_sha256", "raw_output_omitted",
+                ) if key in proof
+            }
         safe = sanitize_json(payload)
         cancellation = cancellation_lifecycle(
             self.store.get_cancellation_state(run_id)

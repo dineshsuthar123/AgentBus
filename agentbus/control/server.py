@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import threading
 import uuid
 from pathlib import Path
 
@@ -55,6 +56,7 @@ def serve(
     failure_probe: FailureProbe | None = None,
     studio: bool = False,
     open_browser: bool = True,
+    parent_detached: threading.Event | None = None,
 ) -> int:
     _startup_stage("serve-entered")
     normalized_host = validate_loopback_host(host)
@@ -143,6 +145,7 @@ def serve(
         server,
         app,
         idle_timeout,
+        parent_detached=parent_detached,
         has_active_work=lambda: (
             supervisor.has_active_runs()
             or replay_supervisor.has_active_replays()

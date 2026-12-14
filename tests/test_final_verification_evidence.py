@@ -151,6 +151,11 @@ def test_final_review_uses_the_persisted_candidate_once(tmp_path, mode):
     assert proof["test_counts"] == {"passed": 2}
     assert proof["raw_output_omitted"] and len(json.dumps(proof)) < 1500
     assert proof["result_sha256"] in model.prompts[0]
+    from agentbus.control.services import ControlQueryService
+    public = ControlQueryService(config).report(run_id).report["final_verification"]
+    for key in ("test_counts", "candidate_identity_sha256", "command", "result_sha256", "invocation_id"):
+        assert public[key] == proof[key]
+    assert "private-stdout-marker" not in json.dumps(public)
 
 
 def _verify(config, key, target=None):

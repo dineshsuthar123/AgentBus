@@ -7,15 +7,14 @@ import sys
 from pathlib import Path
 
 from agentbus import __version__
-from agentbus.bootstrap import BootstrapError, initialize
 from agentbus.config import SUPPORTED_PROVIDERS
 from agentbus.configuration import configuration_paths, resolve_configuration
-from agentbus.doctor import CheckStatus, render_doctor, run_doctor
 from agentbus.identity import environment_value
 from agentbus.security.redaction import redact_diagnostic_text
 
 
 COMMANDS = (
+    "shell",
     "run",
     "resume",
     "runs",
@@ -76,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     command, rest = arguments[0], arguments[1:]
+    if command == "shell":
+        from agentbus.shell import main as shell_main
+
+        return shell_main(rest)
     if command == "version":
         return _version_command(rest)
     if command == "run":
@@ -175,18 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     return _legacy(arguments)
 
 
-def _root_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="syndra",
-        description="Safety-oriented local agent execution and evaluation.",
-        epilog=(
-            "Existing option-oriented invocations remain supported. Use "
-            "'syndra <command> --help' for command details."
-        ),
-    )
-    parser.add_argument("--version", action="version", version=f"syndra {__version__}")
-    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
-    help_text = {
+def command_descriptions() -> dict[str, str]:
+    return {
+        "shell": "Open the interactive terminal workspace or linear client.",
         "run": "Run a task using the Syndra runtime.",
         "resume": "Resume a durable run.",
         "runs": "List durable runs.",
@@ -230,6 +224,20 @@ def _root_parser() -> argparse.ArgumentParser:
         "release-report": "Generate evidence-based release reports.",
         "version": "Print version metadata.",
     }
+
+
+def _root_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="syndra",
+        description="Safety-oriented local agent execution and evaluation.",
+        epilog=(
+            "Existing option-oriented invocations remain supported. Use "
+            "'syndra <command> --help' for command details."
+        ),
+    )
+    parser.add_argument("--version", action="version", version=f"syndra {__version__}")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    help_text = command_descriptions()
     for name in COMMANDS:
         commands.add_parser(name, help=help_text[name], add_help=False)
     return parser
@@ -465,6 +473,8 @@ def _config_command(arguments: list[str]) -> int:
 
 
 def _init_command(arguments: list[str]) -> int:
+    from agentbus.bootstrap import BootstrapError, initialize
+
     parser = argparse.ArgumentParser(prog="syndra init")
     parser.add_argument("--local", action="store_true")
     parser.add_argument(
@@ -521,6 +531,8 @@ def _init_command(arguments: list[str]) -> int:
 
 
 def _doctor_command(arguments: list[str]) -> int:
+    from agentbus.doctor import CheckStatus, render_doctor, run_doctor
+
     parser = argparse.ArgumentParser(prog="syndra doctor")
     parser.add_argument("--config")
     parser.add_argument("--workspace")
