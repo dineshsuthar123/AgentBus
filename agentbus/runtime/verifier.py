@@ -25,6 +25,7 @@ from agentbus.tools.records import (
     policy_decision_sha256,
 )
 from agentbus.tools.runtime import ManagedToolRuntime
+from agentbus.tools.verification import classify_execution, summarize_execution
 
 
 def _display_command(command: list[str]) -> tuple[list[str], bool]:
@@ -66,15 +67,7 @@ def _managed_evidence(
         except ValueError:
             # Older hash-only summaries cannot establish a positive result.
             pass
-    counts = {}
-    executable = Path(command[0]).stem.lower()
-    if facts and (
-        executable == "pytest"
-        or (executable in {"python", "python3"} and (
-            command[1:3] == ["-m", "pytest"] or command[1:4] == ["-B", "-m", "pytest"]
-        ))
-    ):
-        counts = facts.test_counts
+    counts = facts.test_counts if facts else {}
     outcome = "unavailable"
     if record.status in {
         ToolInvocationStatus.FAILED, ToolInvocationStatus.TIMED_OUT,
@@ -100,12 +93,14 @@ def _managed_evidence(
     ):
         if saved.exit_code != 0 or result.exit_code != 0 or facts.passed is False:
             outcome = "failed"
-        elif facts.skipped or (counts.get("skipped") and not counts.get("passed")):
+        elif facts.skipped:
             outcome = "skipped"
+        elif facts.stdout_truncated or facts.stderr_truncated:
+            outcome = "unavailable"
         elif facts.passed is True and (
             result == saved if reused else result.structured_output.get("passed") is True
         ):
-            outcome = "passed"
+            outcome = classify_execution(command, facts.summary_format, counts)
     display, truncated = _display_command(command)
     summary = ", ".join(f"{value} {key}" for key, value in counts.items())
     return {
@@ -120,6 +115,7 @@ def _managed_evidence(
         "outcome": outcome,
         "reused": reused,
         "test_counts": counts,
+        "summary_format": facts.summary_format if facts else None,
         "summary": summary or f"Verification {outcome}. No reliable test counts available.",
         "stdout_truncated": facts.stdout_truncated if facts else None,
         "stderr_truncated": facts.stderr_truncated if facts else None,
@@ -300,10 +296,24 @@ class Verifier:
                 environment_overrides=environment_overrides,
             )
         self._checkpoint("after-command")
+        summary_format, counts = summarize_execution(
+            result["stdout"], result["stderr"],
+            truncated=bool(
+                result.get("stdout_truncated") or result.get("stderr_truncated")
+                or result["stdout"].endswith("[truncated]") or result["stderr"].endswith("[truncated]")
+            ),
+        )
+        status = "failed"
+        if result.get("passed") is True and type(result.get("exit_code")) is int and result["exit_code"] == 0:
+            status = classify_execution(execution_command, summary_format, counts)
         return {
             "command": result["command"],
             "exit_code": result["exit_code"],
-            "passed": result["passed"],
+            "passed": status == "passed",
+            "skipped": status == "skipped",
+            "status": status,
+            "test_counts": counts,
+            "summary_format": summary_format,
             "stdout": result["stdout"],
             "stderr": result["stderr"],
             "output": result["output"],

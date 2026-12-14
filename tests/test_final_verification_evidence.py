@@ -99,7 +99,7 @@ def _pending_review(tmp_path):
     return config, run_id
 
 
-@pytest.mark.parametrize("mode", ["approve", "reject", "drift", "command", "missing"])
+@pytest.mark.parametrize("mode", ["approve", "reject", "drift", "command", "missing", "counts"])
 def test_final_review_uses_the_persisted_candidate_once(tmp_path, mode):
     config, run_id = _pending_review(tmp_path)
     root = config.workspace_path
@@ -115,11 +115,16 @@ def test_final_review_uses_the_persisted_candidate_once(tmp_path, mode):
     elif mode == "missing":
         with sqlite3.connect(config.state_database_path) as db:
             db.execute("UPDATE tool_invocations SET safe_result_json=NULL")
+    elif mode == "counts":
+        with sqlite3.connect(config.state_database_path) as db:
+            metadata = json.loads(db.execute("SELECT metadata_json FROM attempts").fetchone()[0])
+            metadata["verification_evidence"]["verification"]["test_counts"]["passed"] += 1
+            db.execute("UPDATE attempts SET metadata_json=?", (json.dumps(metadata),))
     report = runner.resume_durable(run_id)
     store = runner.state_store
     assert (root / ".syndra/calls").read_text() == "X"
     record, = store.list_tool_invocations(run_id)
-    if mode in {"command", "missing"}:
+    if mode in {"command", "missing", "counts"}:
         assert report.status == RunStatus.FAILED and not model.prompts
         assert report.verifier_status == "unavailable"
         return
@@ -191,7 +196,8 @@ print(json.dumps(check(config, 'full')['verification']))
     assert len(store.list_tool_invocations("run")) == 2
     # Corrupt only this disposable store, one independent mutation at a time.
     saved = store.get_tool_invocation("run", full["invocation_id"]).safe_result
-    for change in ("missing", "malformed", "false", "no_exit", "nonzero", "cancelled", "wrong_id"):
+    for change in ("missing", "malformed", "false", "no_exit", "nonzero", "cancelled",
+                   "wrong_id", "counts", "format", "truncated", "bool_count"):
         value = saved.model_dump(mode="json")
         facts = value["structured_output"]["verification"]
         if change == "missing":
@@ -206,6 +212,14 @@ print(json.dumps(check(config, 'full')['verification']))
             value["exit_code"] = 2
         elif change == "cancelled":
             value["cancellation"]["requested"] = True
+        elif change == "counts":
+            facts["test_counts"] = {}
+        elif change == "bool_count":
+            facts["test_counts"] = {"passed": True}
+        elif change == "format":
+            facts["summary_format"] = "unittest"
+        elif change == "truncated":
+            facts["stdout_truncated"] = True
         else:
             value["invocation_id"] = "another"
         with sqlite3.connect(config.state_database_path) as db:

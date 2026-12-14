@@ -523,6 +523,7 @@ def _fake_maven(directory: Path, marker: Path) -> Path:
                 f"marker = Path({str(marker)!r})",
                 "count = int(marker.read_text(encoding='utf-8')) if marker.exists() else 0",
                 "marker.write_text(f'{count + 1}\\n', encoding='utf-8')",
+                "print('[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0')",
                 "print('BUILD SUCCESS')",
                 "",
             )
