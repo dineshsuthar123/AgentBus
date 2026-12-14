@@ -55,7 +55,8 @@ class StubSupervisor:
         self.cancelled = []
         self.resumed = []
 
-    def submit(self, request):
+    def submit(self, request, *, authorize):
+        authorize()
         self.submissions.append(request)
         return RunAcceptedResponse(
             run_id="accepted-run",
@@ -64,7 +65,8 @@ class StubSupervisor:
             created_at=datetime.now(timezone.utc),
         )
 
-    def resume(self, run_id):
+    def resume(self, run_id, *, authorize):
+        authorize()
         self.resumed.append(run_id)
         return ResumeResponse(run_id=run_id, status="running", resumed=True)
 

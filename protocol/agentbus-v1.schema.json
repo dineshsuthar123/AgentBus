@@ -7596,6 +7596,22 @@
         "role_models": {
           "$ref": "#/$defs/RoleModelOverrides"
         },
+        "submission_key": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 16,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Opaque client-generated identity for one execution intent.",
+          "title": "Submission Key"
+        },
         "tags": {
           "items": {
             "type": "string"
@@ -12489,5 +12505,5 @@
   "$id": "https://agentbus.invalid/protocol/agentbus-v1.schema.json",
   "title": "Syndra Control Protocol v1",
   "x-agentbus-protocol-version": "1.0",
-  "x-syndra-state-schema": 7
+  "x-syndra-state-schema": 8
 }

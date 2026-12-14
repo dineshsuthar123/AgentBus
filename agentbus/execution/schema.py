@@ -1,4 +1,15 @@
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
+
+# Independent of run retention. Even after a purge, an old key cannot create work.
+_CONTROL_SUBMISSIONS = """
+CREATE TABLE IF NOT EXISTS control_submissions (
+    key_digest TEXT PRIMARY KEY NOT NULL,
+    context_digest TEXT NOT NULL,
+    request_digest TEXT NOT NULL,
+    run_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+)
+"""
 
 
 SCHEMA_SQL = """
@@ -468,10 +479,10 @@ END;
 CREATE INDEX IF NOT EXISTS idx_runs_history ON runs(created_at DESC, run_id ASC);
 CREATE INDEX IF NOT EXISTS idx_runs_status_history
     ON runs(status, created_at DESC, run_id ASC);
-"""
-
+""" + _CONTROL_SUBMISSIONS + ";"
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
+    7: (_CONTROL_SUBMISSIONS,),
     6: (
         "CREATE INDEX IF NOT EXISTS idx_runs_history ON runs(created_at DESC, run_id ASC)",
         "CREATE INDEX IF NOT EXISTS idx_runs_status_history ON runs(status, created_at DESC, run_id ASC)",
