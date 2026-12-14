@@ -4168,7 +4168,6 @@ class StateStore:
             raise InvalidToolInvocationTransition(
                 "Tool completion requires a runtime terminal result."
             )
-        persisted_result = safe_persisted_tool_result(result)
         now = completed_at or utc_now()
         with self._write_transaction() as connection:
             row = self._require_tool_invocation_row(
@@ -4177,6 +4176,10 @@ class StateStore:
                 result.invocation_id,
             )
             record = self._tool_invocation_from_row(row)
+            persisted_result = safe_persisted_tool_result(
+                result,
+                verification=record.tool_name == "test.execute" and record.caller_role == "verifier",
+            )
             if record.invocation_revision != result.invocation_revision:
                 raise ToolInvocationConflictError(
                     "Tool result does not match the persisted invocation revision."

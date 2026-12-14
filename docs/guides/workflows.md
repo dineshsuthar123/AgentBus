@@ -39,6 +39,21 @@ syndra context-plan "Rename calculate_total safely" --role coder --workspace .
 syndra impact src/payments/service.py src/payments/models.py --workspace .
 ```
 
+## Understand final verification
+
+Durable review reports the exact verifier command (bounded and redacted),
+invocation ID and revision, exit status, candidate identity and result hash.
+A reused result refers to the same execution. Test counts come from a complete
+pytest summary for that command only. A targeted command says nothing about
+the rest of the suite. Raw process streams are omitted from the saved tool
+result. Older hash-only results cannot establish a pass after restart.
+
+Task review can request corrections within the plan's attempt budget. Final
+review evaluates the cumulative candidate independently. A final rejection
+ends the run and blocks commit and PR creation. Inspect the findings with
+`syndra show-run <run-id>` and start a new task for any corrections.
+Resuming a terminal run does not grant another attempt.
+
 ## Replay a failed run
 
 ```console

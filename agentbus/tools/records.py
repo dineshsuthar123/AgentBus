@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from agentbus.tools.protocol import (
     ToolArtifact,
@@ -167,7 +168,44 @@ def invocation_record_values(
     }
 
 
-def safe_persisted_tool_result(result: ToolResult) -> ToolResult:
+# Accept only a complete pytest terminal summary. Never retain a line of
+# subprocess text or interpret diagnostic text as an authorization to pass.
+_PYTEST_COUNT = re.compile(
+    r"([0-9]{1,8}) (passed|failed|skipped|xfailed|xpassed|errors?|warnings?|deselected)"
+)
+
+
+def _pytest_counts(stdout: str) -> dict[str, int]:
+    last = stdout.rstrip().rsplit("\n", 1)[-1].strip("= ")
+    if len(last) > 512:
+        return {}
+    counts, _, duration = last.partition(" in ")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?s(?: \([0-9:]+\))?", duration):
+        return {}
+    parsed = {}
+    for item in counts.split(", "):
+        match = _PYTEST_COUNT.fullmatch(item)
+        if not match or match[2] in parsed:
+            return {}
+        parsed[match[2]] = int(match[1])
+    return parsed
+
+
+class VerificationSummary(ToolProtocolModel):
+    passed: StrictBool | None
+    skipped: StrictBool
+    stdout_truncated: StrictBool
+    stderr_truncated: StrictBool
+    test_counts: dict[
+        Literal["passed", "failed", "skipped", "xfailed", "xpassed", "error",
+                "errors", "warning", "warnings", "deselected"],
+        Annotated[int, Field(strict=True, ge=0, le=99_999_999)],
+    ]
+
+
+def safe_persisted_tool_result(
+    result: ToolResult, *, verification: bool = False,
+) -> ToolResult:
     structured_output = result.structured_output
     stdout_bytes = result.stdout.encode("utf-8")
     stderr_bytes = result.stderr.encode("utf-8")
@@ -184,15 +222,25 @@ def safe_persisted_tool_result(result: ToolResult) -> ToolResult:
         ),
         "diagnostic_metadata_key_count": len(result.safe_diagnostic_metadata),
     }
+    summary = {
+        "persisted_summary": True,
+        "sha256": diagnostics["structured_output_sha256"],
+        "key_count": diagnostics["structured_output_key_count"],
+    }
+    if verification:
+        passed = structured_output.get("passed")
+        summary["verification"] = VerificationSummary(
+            passed=passed if type(passed) is bool else None,
+            skipped=structured_output.get("skipped") is True,
+            stdout_truncated=result.stdout_truncated,
+            stderr_truncated=result.stderr_truncated,
+            test_counts={} if result.stdout_truncated else _pytest_counts(result.stdout),
+        ).model_dump()
     return ToolResult(
         invocation_id=result.invocation_id,
         invocation_revision=result.invocation_revision,
         status=result.status,
-        structured_output={
-            "persisted_summary": True,
-            "sha256": diagnostics["structured_output_sha256"],
-            "key_count": diagnostics["structured_output_key_count"],
-        },
+        structured_output=summary,
         stdout="",
         stderr="",
         stdout_truncated=result.stdout_truncated or bool(result.stdout),
