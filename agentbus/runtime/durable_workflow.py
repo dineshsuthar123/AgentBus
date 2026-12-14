@@ -42,6 +42,7 @@ from agentbus.runtime.schemas import (
     TaskRepositoryBaselines,
     VerifierContinuation,
 )
+from agentbus.runtime.verifier import review_output, review_verification
 from agentbus.security.redaction import (
     redact_diagnostic_text,
     sanitize_diagnostic_json,
@@ -425,9 +426,12 @@ class MultiAgentTaskExecutor:
                         context,
                         verifier_continuation,
                     )
+                verification_source = None
                 if context.task.execution_kind == TaskExecutionKind.ANALYSIS:
                     verifier_result = self._analysis_verifier_result()
                 else:
+                    if self.tool_runtime is not None:
+                        verification_source = self._review_source_snapshot()
                     verifier_result = self._trace_call(
                         TraceSpanType.VERIFIER,
                         "task verifier",
@@ -491,7 +495,7 @@ class MultiAgentTaskExecutor:
                     )
                     artifacts.append(analysis_artifact)
                     coder_summary = str(analysis_artifact.metadata["summary"])
-                if not verifier_result.get("passed"):
+                if verifier_result.get("passed") is not True:
                     return self._verifier_failure_result(
                         context,
                         coder_summary=coder_summary,
@@ -502,6 +506,11 @@ class MultiAgentTaskExecutor:
                         artifacts=artifacts,
                     )
                 candidate = self._review_candidate(context, changes)
+                if verification_source is not None and verification_source != self._review_source_snapshot():
+                    return self._source_identity_mismatch_result(
+                        context, before, changed_files=changed_files, changes=changes,
+                        artifacts=artifacts, stage="during_verification",
+                    )
                 verification_evidence = self._verification_evidence(
                     context,
                     verifier_result,
@@ -1070,7 +1079,7 @@ class MultiAgentTaskExecutor:
     ) -> dict[str, Any] | None:
         invocation_id = verifier_result.get("tool_invocation_id")
         command_sha256 = verifier_result.get("command_sha256")
-        if not verifier_result.get("passed"):
+        if verifier_result.get("passed") is not True or verifier_result.get("skipped"):
             return None
         baselines = self._repository_baselines(context)
         return {
@@ -1080,7 +1089,10 @@ class MultiAgentTaskExecutor:
             "attempt_number": context.attempt_number,
             "invocation_key": f"attempt-{context.attempt_number}",
             "invocation_id": invocation_id,
-            "invocation_revision": verifier_result.get("tool_invocation_revision", 1),
+            "invocation_revision": verifier_result.get("tool_invocation_revision"),
+            "verification": review_verification(
+                verifier_result, candidate.get("identity_sha256"),
+            ),
             "command_sha256": command_sha256,
             "source_snapshot": self._review_source_snapshot(),
             "task_baseline_identity_sha256": baselines.task.identity_sha256,
@@ -1978,6 +1990,14 @@ class MultiAgentTaskExecutor:
         review_evidence: dict[str, Any],
         artifact_identifiers: list[str] | None = None,
     ) -> dict[str, Any]:
+        if "verification" in verifier_result:
+            proof = review_verification(
+                verifier_result, review_evidence["candidate"]["identity_sha256"],
+            )
+            verifier_result = {
+                **verifier_result, "verification": proof,
+                "stdout": "", "stderr": "", "output": review_output(proof),
+            }
         review_task = getattr(self.reviewer, "review_task", None)
         if review_task is not None:
             arguments = {

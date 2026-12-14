@@ -104,8 +104,13 @@ Persisted analysis artifacts:
 Bounded review source evidence:
 {_review_evidence_note(review_evidence)}
 
-Test output:
+Test output and verification evidence:
 {test_output or "No test output available."}
+
+A reused verification is the recorded execution for the same candidate and
+command. Treat counts as reported diagnostics for that command only. Do not
+infer full-suite coverage from targeted tests, or execution from skipped or
+unavailable evidence. Independently assess correctness even when tests pass.
 
 Compare actual changes with planned files and impacted components. Check likely
 tests and architecture constraints against the diff and test output. Report
@@ -190,6 +195,9 @@ Coder summary:
 
 Current task verifier result:
 {json.dumps(verifier_result, indent=2)}
+
+Assess only the reported command and outcome. Reuse indicates an earlier
+execution. Skipped or unavailable checks do not establish test coverage.
 
 Treat intelligence candidates as heuristics, not proof. Corroborate unplanned
 effects, missing tests, and boundary violations with this task's diff and

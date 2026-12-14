@@ -17,13 +17,14 @@ from agentbus.execution.engine import DurableExecutionEngine
 from agentbus.execution.integration import IntegrationCoordinator
 from agentbus.execution.leases import LeaseService
 from agentbus.execution.models import (
+    AttemptStatus,
     ExecutionReport,
     RunStatus,
     TaskExecutionKind,
     TaskStatus,
 )
 from agentbus.execution.scheduler import ParallelExecutionScheduler
-from agentbus.execution.state_store import StateStore, StateStoreError
+from agentbus.execution.state_store import StateStore, StateStoreError, ToolInvocationNotFoundError
 from agentbus.execution.task_graph import (
     PlanContractIssue,
     PlanContractValidationError,
@@ -62,7 +63,14 @@ from agentbus.runtime.intelligence_guidance import (
     build_coder_intelligence,
     build_reviewer_intelligence,
 )
-from agentbus.runtime.verifier import Verifier
+from agentbus.runtime.verifier import (
+    Verifier,
+    VerifierContinuationError,
+    review_output,
+    review_verification,
+    verifier_invocation_id,
+)
+from agentbus.tools.protocol import ToolInvocationStatus, sha256_json
 from agentbus.trace import (
     REPOSITORY_INTELLIGENCE_COMPONENT,
     RuntimeTrace,
@@ -997,6 +1005,10 @@ class MultiAgentOrchestrator:
                 )
                 return self.get_durable_report(run_id)
 
+        review_baseline = run.metadata.get("workspace_review_baseline")
+        before_verification = self._cumulative_review_candidate(
+            self.git_repository, review_baseline,
+        )
         if self._requires_final_verification(run_id):
             verifier_result = self._trace_runtime_call(
                 run_id,
@@ -1021,7 +1033,6 @@ class MultiAgentOrchestrator:
             stage="after-final-verification",
         )
         baseline = run.metadata.get("workspace_baseline", {})
-        review_baseline = run.metadata.get("workspace_review_baseline")
         changed_since_review_baseline = getattr(
             self.git_repository,
             "changed_files_since_review_baseline",
@@ -1045,11 +1056,15 @@ class MultiAgentOrchestrator:
             self.git_repository,
             review_baseline,
         )
+        if before_verification != candidate:
+            return self._fail_final_source_identity(
+                run_id, changed_files, changes, stage="during_final_verification",
+            )
         source_evidence = self._final_review_evidence(
-            run_id,
-            review_baseline,
-            candidate,
-            changes,
+            run_id, review_baseline, candidate, changes,
+        )
+        source_evidence["verification"] = review_verification(
+            verifier_result, candidate.get("identity_sha256") if candidate else None,
         )
         self._checkpoint_final_verifier(
             run_id,
@@ -1060,7 +1075,7 @@ class MultiAgentOrchestrator:
             verifier_result.get("status")
             or ("passed" if verifier_result.get("passed") else "failed")
         )
-        if not verifier_result.get("passed"):
+        if verifier_result.get("passed") is not True:
             self.state_store.update_run_details(
                 run_id,
                 verifier_status=verifier_status,
@@ -1074,6 +1089,7 @@ class MultiAgentOrchestrator:
                     "final_review": {
                         "required": True,
                         "status": "blocked_by_verification",
+                        "review_evidence": source_evidence,
                         "summary": "Final verification failed before review.",
                         "issues": [],
                         "required_fixes": [
@@ -1144,7 +1160,7 @@ class MultiAgentOrchestrator:
                 user_task=run.original_task,
                 plan=run.planner_output,
                 git_diff=git_diff,
-                test_output=verifier_result.get("output"),
+                test_output=review_output(source_evidence["verification"]),
                 changes=changes,
                 analysis_artifacts=self._analysis_artifacts_for_review(run_id),
                 review_evidence=source_evidence,
@@ -1286,6 +1302,20 @@ class MultiAgentOrchestrator:
             {"integration_worktree": str(integration_path)},
         )
         verify = verifier.verify
+        # A recovered terminal invocation must match the original integration tree.
+        verified_state = repository.repository_state_sha256()
+        previous_state = run.metadata.get("integration_verification_source")
+        if previous_state is None:
+            self.state_store.update_run_details(
+                run_id,
+                metadata_updates={"integration_verification_source": verified_state},
+                event_type="integration_verification_source_bound",
+            )
+        elif previous_state != verified_state:
+            files = repository.changed_files_between(base_commit)
+            return self._fail_final_source_identity(
+                run_id, files, repository.change_set(files), stage="before_integration_reuse",
+            )
         with build_managed_tool_runtime(
             workspace=self.workspace,
             worktree=integration_path,
@@ -1323,7 +1353,12 @@ class MultiAgentOrchestrator:
         changes = repository.change_set(changed_files)
         integration_commit = repository.head_commit(short=False)
         integration_state_sha256 = repository.repository_state_sha256()
+        if integration_state_sha256 != verified_state:
+            return self._fail_final_source_identity(
+                run_id, changed_files, changes, stage="during_integration_verification",
+            )
         source_evidence = {
+            "verification": review_verification(verifier_result, integration_state_sha256),
             "schema_version": 1,
             "diff_scope": "cumulative_run",
             "execution_mode": "parallel_integration",
@@ -1341,10 +1376,10 @@ class MultiAgentOrchestrator:
             source_evidence=source_evidence,
         )
         parallel = {**parallel, "integration_commit": integration_commit}
-        if not verifier_result.get("passed"):
+        if verifier_result.get("passed") is not True:
             self.state_store.update_run_details(
                 run_id,
-                verifier_status="failed",
+                verifier_status=verifier_result.get("status") or "failed",
                 reviewer_status="not_run",
                 changed_files=changed_files,
                 metadata_updates={
@@ -1356,6 +1391,7 @@ class MultiAgentOrchestrator:
                     "final_review": {
                         "required": True,
                         "status": "blocked_by_verification",
+                        "review_evidence": source_evidence,
                         "summary": "Integrated final verification failed.",
                         "issues": [],
                         "required_fixes": [
@@ -1402,7 +1438,7 @@ class MultiAgentOrchestrator:
                 user_task=run.original_task,
                 plan=run.planner_output,
                 git_diff=git_diff,
-                test_output=verifier_result.get("output"),
+                test_output=review_output(source_evidence["verification"]),
                 changes=changes,
                 reviewer=reviewer,
                 review_evidence=source_evidence,
@@ -1725,6 +1761,12 @@ class MultiAgentOrchestrator:
         return self.get_durable_report(run_id)
 
     def _verify_final(self, run_id: str) -> dict[str, Any]:
+        try:
+            return self._verify_final_candidate(run_id)
+        except VerifierContinuationError as exc:
+            return {"passed": False, "status": "unavailable", "reason": str(exc)}
+
+    def _verify_final_candidate(self, run_id: str) -> dict[str, Any]:
         verify = self.verifier.verify
         task_id = self._final_tool_task_id(run_id)
         invocation_key = "final-run"
@@ -1788,30 +1830,51 @@ class MultiAgentOrchestrator:
             for attempt in reversed(
                 self.state_store.list_attempts(run_id, task.task_id)
             ):
-                evidence = attempt.metadata.get("verification_evidence")
-                if not isinstance(evidence, dict) or evidence.get("status") != "passed":
+                if attempt.status != AttemptStatus.SUCCEEDED:
                     continue
-                task_id = evidence.get("task_id")
-                invocation_key = evidence.get("invocation_key")
-                command_sha256 = evidence.get("command_sha256")
-                source_snapshot = evidence.get("source_snapshot")
+                evidence = attempt.metadata.get("verification_evidence")
+                key = f"attempt-{attempt.attempt_number}"
+                expected_id = verifier_invocation_id(run_id, task.task_id, key)
+                invalid = VerifierContinuationError(
+                    "Managed verification evidence is incomplete or inconsistent."
+                )
+                if not isinstance(evidence, dict) or not evidence.get("invocation_id"):
+                    # Custom executors may have no managed invocation. Never fall
+                    # through to a second execution if its evidence went missing.
+                    try:
+                        self.state_store.get_tool_invocation(run_id, expected_id)
+                    except ToolInvocationNotFoundError:
+                        return None
+                    raise invalid
+                proof = evidence.get("verification")
+                if not isinstance(proof, dict):
+                    raise invalid
+                try:
+                    record = self.state_store.get_tool_invocation(run_id, expected_id)
+                except StateStoreError as exc:
+                    raise invalid from exc
                 if (
-                    task_id == task.task_id
-                    and isinstance(invocation_key, str)
-                    and invocation_key
-                    and isinstance(command_sha256, str)
-                    and len(command_sha256) == 64
-                    and isinstance(source_snapshot, dict)
+                    evidence.get("status") != "passed"
+                    or evidence.get("task_id") != task.task_id
+                    or evidence.get("attempt_id") != attempt.attempt_id
+                    or evidence.get("invocation_key") != key
+                    or evidence.get("invocation_id") != expected_id
+                    or evidence.get("invocation_revision") != record.invocation_revision
+                    or record.status != ToolInvocationStatus.SUCCEEDED
+                    or record.safe_result is None
+                    or proof.get("result_sha256") != sha256_json(
+                        record.safe_result.model_dump(mode="json")
+                    )
+                    or proof.get("invocation_id") != expected_id
+                    or proof.get("invocation_revision") != record.invocation_revision
+                    or proof.get("candidate_identity_sha256") != evidence.get("candidate_identity_sha256")
+                    or proof.get("outcome") != "passed"
+                    or proof.get("command_sha256") != evidence.get("command_sha256")
+                    or not isinstance(evidence.get("command_sha256"), str)
+                    or not isinstance(evidence.get("source_snapshot"), dict)
                 ):
-                    return {
-                        "task_id": task_id,
-                        "invocation_key": invocation_key,
-                        "command_sha256": command_sha256,
-                        "source_snapshot": {
-                            str(path): str(identity)
-                            for path, identity in source_snapshot.items()
-                        },
-                    }
+                    raise invalid
+                return evidence
         return None
 
     def _requires_final_verification(self, run_id: str) -> bool:

@@ -499,6 +499,10 @@ def test_independent_tasks_overlap_and_dependency_waits_for_integration(tmp_path
     assert completed.final_branch == "feature/parallel-result"
     assert final_verifier.calls == 1
     assert final_reviewer.calls == 1
+    evidence = store.get_run("parallel-run").metadata["final_review"]["review_evidence"]
+    assert evidence["verification"]["candidate_identity_sha256"] == evidence["candidate_state_sha256"]
+    assert evidence["verification"]["command"] == ["fake", "verify"]
+    assert evidence["verification"]["outcome"] == "passed"
     assert "module_a.py" in final_reviewer.diff
     assert "module_b.py" in final_reviewer.diff
     assert (

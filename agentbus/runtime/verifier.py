@@ -1,5 +1,7 @@
 from contextlib import nullcontext
 import hashlib
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +10,9 @@ from agentbus.execution.cancellation import CancellationToken
 from agentbus.execution.models import FailureCategory
 from agentbus.execution.retry import TaskExecutionError
 from agentbus.repo.test_detection import TestCommandDetector
+from agentbus.security.redaction import redact_diagnostic_text
 from agentbus.tools.command import CommandTools
+from agentbus.tools.dispatcher import ToolDispatchResponse
 from agentbus.tools.protocol import (
     ToolCapabilityName,
     ToolInvocationStatus,
@@ -16,10 +20,147 @@ from agentbus.tools.protocol import (
     sha256_json,
 )
 from agentbus.tools.records import (
+    VerificationSummary,
     approval_request_scope_sha256,
     policy_decision_sha256,
 )
 from agentbus.tools.runtime import ManagedToolRuntime
+
+
+def _display_command(command: list[str]) -> tuple[list[str], bool]:
+    """Redact display arguments only. Exact execution uses the original argv."""
+    safe = []
+    hide_next = False
+    truncated = len(command) > 24
+    for arg in command[:24]:
+        flag, separator, _ = arg.partition("=")
+        sensitive = re.fullmatch(
+            r"(?i)--?(?:.*[-_])?(?:password|token|secret|key|authorization|credential|cookie)",
+            flag,
+        )
+        if hide_next or (sensitive and separator):
+            safe.append("[REDACTED]")
+        else:
+            safe.append(redact_diagnostic_text(arg, max_chars=256) or "")
+        truncated |= len(arg) > 256
+        hide_next = bool(sensitive and not separator) or arg == "-c"
+    return safe, truncated
+
+
+def _managed_evidence(
+    response: ToolDispatchResponse, command: list[str],
+) -> dict[str, Any]:
+    """Use the same allowlisted facts on initial dispatch and after restart."""
+    record = response.record
+    saved = record.safe_result
+    result = response.result
+    invocation = response.invocation
+    # An approval continuation can replay a request but execute it for the first time.
+    reused = response.replayed and response.audit is None and saved is not None
+    facts = None
+    if saved is not None and saved.structured_output.get("persisted_summary") is True:
+        try:
+            facts = VerificationSummary.model_validate(
+                saved.structured_output.get("verification"), strict=True,
+            )
+        except ValueError:
+            # Older hash-only summaries cannot establish a positive result.
+            pass
+    counts = {}
+    executable = Path(command[0]).stem.lower()
+    if facts and (
+        executable == "pytest"
+        or (executable in {"python", "python3"} and (
+            command[1:3] == ["-m", "pytest"] or command[1:4] == ["-B", "-m", "pytest"]
+        ))
+    ):
+        counts = facts.test_counts
+    outcome = "unavailable"
+    if record.status in {
+        ToolInvocationStatus.FAILED, ToolInvocationStatus.TIMED_OUT,
+        ToolInvocationStatus.DENIED, ToolInvocationStatus.CANCELLED,
+    }:
+        outcome = "failed"
+    elif (
+        facts is not None and saved is not None and result is not None
+        and record.tool_name == "test.execute" and record.caller_role == "verifier"
+        and record.status == ToolInvocationStatus.SUCCEEDED
+        and not record.cancellation.requested
+        and all(
+            item.invocation_id == invocation.invocation_id
+            and item.invocation_revision == invocation.invocation_revision
+            for item in (record, saved, result)
+        )
+        and all(
+            item.status == ToolInvocationStatus.SUCCEEDED
+            and not item.cancellation.requested and not item.timed_out
+            and item.error is None and type(item.exit_code) is int
+            for item in (saved, result)
+        )
+    ):
+        if saved.exit_code != 0 or result.exit_code != 0 or facts.passed is False:
+            outcome = "failed"
+        elif facts.skipped or (counts.get("skipped") and not counts.get("passed")):
+            outcome = "skipped"
+        elif facts.passed is True and (
+            result == saved if reused else result.structured_output.get("passed") is True
+        ):
+            outcome = "passed"
+    display, truncated = _display_command(command)
+    summary = ", ".join(f"{value} {key}" for key, value in counts.items())
+    return {
+        "command": display,
+        "command_truncated": truncated,
+        "command_sha256": sha256_json(command),
+        "invocation_id": record.invocation_id,
+        "invocation_revision": record.invocation_revision,
+        "result_sha256": sha256_json(saved.model_dump(mode="json")) if saved else None,
+        "execution_status": record.status.value,
+        "exit_code": result.exit_code if result else None,
+        "outcome": outcome,
+        "reused": reused,
+        "test_counts": counts,
+        "summary": summary or f"Verification {outcome}. No reliable test counts available.",
+        "stdout_truncated": facts.stdout_truncated if facts else None,
+        "stderr_truncated": facts.stderr_truncated if facts else None,
+        "raw_output_omitted": True,
+    }
+
+
+def review_verification(
+    result: dict[str, Any], candidate_identity: str | None,
+) -> dict[str, Any]:
+    """Attach the reviewed source identity without copying process streams."""
+    facts = result.get("verification")
+    if not isinstance(facts, dict):
+        # Analysis-only runs and injected verifiers have no managed invocation.
+        command, truncated = _display_command(result.get("command") or [])
+        if result.get("skipped"):
+            outcome = "skipped"
+        elif result.get("status") == "unavailable" or "passed" not in result:
+            outcome = "unavailable"
+        else:
+            outcome = "passed" if result.get("passed") is True else "failed"
+        facts = {
+            "command": command,
+            "command_truncated": truncated,
+            "exit_code": result.get("exit_code"),
+            "outcome": outcome,
+            "execution_status": result.get("status") or outcome,
+            "summary": redact_diagnostic_text(result.get("reason"), max_chars=512),
+        }
+    return {**facts, "candidate_identity_sha256": candidate_identity}
+
+
+def review_output(proof: dict[str, Any]) -> str:
+    return json.dumps(proof, sort_keys=True, ensure_ascii=False)
+
+
+def verifier_invocation_id(run_id: str, task_id: str, key: str) -> str:
+    digest = hashlib.sha256(
+        f"{run_id}\0{task_id}\0verifier:{key}".encode("utf-8")
+    ).hexdigest()[:40]
+    return f"tool-{digest}"
 
 
 class VerifierContinuationError(TaskExecutionError):
@@ -80,8 +221,10 @@ class Verifier:
         if command is None:
             return {
                 "command": [],
-                "exit_code": 1 if require_command else 0,
-                "passed": not require_command,
+                "exit_code": None,
+                "passed": False,
+                "status": "unavailable",
+                "skipped": False,
                 "stdout": "No tests detected.",
                 "stderr": "",
                 "output": "No tests detected.",
@@ -209,9 +352,6 @@ class Verifier:
             idempotency_key=idempotency_key,
             resource_budget=resource_budget,
         )
-        digest = hashlib.sha256(
-            f"{run_id}\0{task_id}\0{idempotency_key}".encode("utf-8")
-        ).hexdigest()[:40]
         response = tool_runtime.invoke(
             call,
             run_id=run_id,
@@ -220,9 +360,10 @@ class Verifier:
             workspace_trusted=workspace_trusted,
             provider_consented=provider_consented,
             resource_budget=resource_budget,
-            invocation_id=f"tool-{digest}",
+            invocation_id=verifier_invocation_id(run_id, task_id, invocation_key),
         )
         result = response.result
+        evidence = _managed_evidence(response, command)
         tool_approval: dict[str, Any] | None = None
         if response.awaiting_approval:
             request = response.approval_request
@@ -256,7 +397,7 @@ class Verifier:
             stderr = ""
             exit_code = None
             passed = False
-            status = "in_progress"
+            status = "in_progress" if response.in_progress else "unavailable"
         else:
             stdout = result.stdout
             stderr = result.stderr
@@ -264,15 +405,15 @@ class Verifier:
             if stderr:
                 output = f"{output}\n{stderr}" if output else stderr
             exit_code = result.exit_code
-            passed = (
-                result.status == ToolInvocationStatus.SUCCEEDED
-                and result.exit_code in {None, 0}
-                and bool(result.structured_output.get("passed", True))
-            )
-            status = "passed" if passed else "failed"
+            status = evidence["outcome"]
+            passed = status == "passed"
+            if not output:
+                output = evidence["summary"]
         self._checkpoint("after-command")
         return {
-            "command": command,
+            "command": evidence["command"],
+            "verification": evidence,
+            "skipped": status == "skipped",
             "exit_code": exit_code,
             "passed": passed,
             "status": status,

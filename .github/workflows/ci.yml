@@ -336,6 +336,8 @@ jobs:
           & $runtime -I -c "import sys, agentbus; from pathlib import Path; assert Path(agentbus.__file__).is_relative_to(sys.prefix)"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $runtime -I -m pytest --import-mode=importlib (Join-Path $env:GITHUB_WORKSPACE 'tests/test_durable_retry_feedback.py')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $runtime -I -X utf8=0 -m pytest --import-mode=importlib (Join-Path $env:GITHUB_WORKSPACE 'tests/test_final_verification_evidence.py')
           exit $LASTEXITCODE
       - name: Check patch whitespace
         run: git diff --check
