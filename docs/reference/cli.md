@@ -58,6 +58,24 @@ of ordinary CI timing variance.
 `--commit` is opt-in. `--open-pr` additionally requires a successful commit,
 final review, a configured remote, and `gh`. Reviewer rejection prevents both.
 
+### Durable run reports
+
+`syndra run --workflow multi --durable`, `syndra resume <run-id>` and
+`syndra show-run <run-id>` show up to ten paths per change list. Tracked
+generated files that require review are flagged separately. Commit-eligible
+files appear when they differ from relevant changes. Review exclusions
+include generated artifacts even when Git ignores nothing.
+
+Add `--details` to any of these commands for the complete inventory. Each
+path appears once with all its recorded categories, which can overlap.
+To inspect a saved run without executing tasks or calling a model, use
+the same workspace or pass the original `--config` file.
+
+```powershell
+syndra show-run <run-id>
+syndra show-run <run-id> --details
+```
+
 ## Providers and daemon
 
 `providers` lists, explains, or checks configured routes. A network request

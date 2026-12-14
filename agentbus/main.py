@@ -114,6 +114,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Retain task and integration worktrees for diagnostics.",
     )
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="Show the full classified file inventory for a durable run.",
+    )
     operations = parser.add_mutually_exclusive_group()
     operations.add_argument("--resume", metavar="RUN_ID", help="Resume a durable run.")
     operations.add_argument(
@@ -214,6 +219,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             args.check_provider,
         ]
     )
+    if args.details and not (args.durable or args.show_run or args.resume):
+        parser.error("--details requires --durable, --show-run or --resume")
     if has_operation and args.task:
         parser.error("operations cannot be combined with a new task")
     if has_operation and args.durable:
@@ -329,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.durable:
             try:
                 run_id = orchestrator.create_durable_run(task)
-                print(f"Run ID: {run_id}")
+                print(f"Run ID: {run_id}", flush=True)
                 report = orchestrator.run_durable(run_id)
             except (
                 StateStoreError,
@@ -340,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
             ) as exc:
                 print(f"Error: {exc}")
                 return 1
-            print(render_execution_report(report))
+            print(render_execution_report(report, details=args.details))
             return _report_exit_code(report)
 
         try:
@@ -420,7 +427,8 @@ def _handle_durable_operation(
         return 0
 
     if args.show_run:
-        print(render_execution_report(inspection_engine.get_report(args.show_run)))
+        report = inspection_engine.get_report(args.show_run)
+        print(render_execution_report(report, details=args.details))
         return 0
 
     if args.show_scheduler:
@@ -513,7 +521,7 @@ def _handle_durable_operation(
             state_store=store,
         )
         report = orchestrator.resume_durable(args.resume)
-        print(render_execution_report(report))
+        print(render_execution_report(report, details=args.details))
         return _report_exit_code(report)
 
     return None
@@ -764,7 +772,71 @@ def _parse_run_task(value: str) -> tuple[str, str]:
     return run_id.strip(), task_id.strip()
 
 
-def render_execution_report(report: ExecutionReport) -> str:
+_FILE_PREVIEW_LIMIT = 10
+
+
+def _display_path(path: str) -> str:
+    # Keep control characters in repository filenames from forging terminal lines.
+    return path if path.isprintable() else repr(path)
+
+
+def _file_inventory(report: ExecutionReport, *, details: bool) -> list[str]:
+    relevant = set(report.relevant_changed_files)
+    eligible = set(report.commit_eligible_files)
+    tracked = set(report.tracked_generated_artifacts)
+    generated = set(report.generated_artifacts)
+    excluded = set(report.review_excluded_files)
+    ignored = set(report.ignored_files)
+    changed = set(report.changed_files)
+    if details:
+        categories = {
+            "changed": changed,
+            "relevant": relevant,
+            "commit-eligible": eligible,
+            "generated": generated,
+            "tracked generated requiring review": tracked,
+            "excluded from review": excluded,
+            "ignored by Git": ignored,
+        }
+        paths = set.union(*categories.values())
+        lines = [f"Full file inventory ({len(paths)} paths, categories may overlap):"]
+        for path in sorted(paths):
+            labels = ", ".join(k for k, files in categories.items() if path in files)
+            lines.append(f"  [{labels}] {_display_path(path)}")
+        return lines
+
+    lines = []
+
+    def preview(label: str, paths: set[str]) -> None:
+        lines.append(f"{label} ({len(paths)}):" if paths else f"{label} (0)")
+        for path in sorted(paths)[:_FILE_PREVIEW_LIMIT]:
+            lines.append(f"  {_display_path(path)}")
+        if len(paths) > _FILE_PREVIEW_LIMIT:
+            lines.append(f"  ... {len(paths) - _FILE_PREVIEW_LIMIT} more")
+
+    preview("Relevant changes", relevant)
+    if tracked:
+        preview("Tracked generated artifacts requiring review", tracked)
+    if eligible != relevant:
+        preview("Files eligible for commit", eligible)
+    # Older runs and parallel task commits may only record changed_files.
+    other = changed - relevant - eligible - tracked - generated - excluded - ignored
+    if other:
+        preview("Other recorded changes", other)
+    if excluded or generated or ignored:
+        lines.append(
+            f"Excluded from review: {len(excluded)} "
+            f"({len(excluded & generated)} generated)"
+        )
+        if generated - excluded:
+            lines.append(f"Generated artifacts in total: {len(generated)}")
+        lines.append(f"Ignored by Git: {len(ignored)}")
+    if changed or relevant or eligible or tracked or generated or excluded or ignored:
+        lines.append(f"Full file details: syndra show-run {report.run_id} --details")
+    return lines
+
+
+def render_execution_report(report: ExecutionReport, *, details: bool = False) -> str:
     progress = report.graph_progress
     lines = [
         f"Run ID: {report.run_id}",
@@ -840,32 +912,7 @@ def render_execution_report(report: ExecutionReport) -> str:
             f"{failure.get('task_id')} [{failure.get('category')}] "
             f"{failure.get('message')}"
         )
-    if report.changed_files:
-        lines.append("Changed files: " + ", ".join(report.changed_files))
-    lines.append(
-        "Relevant changed files: "
-        + (", ".join(report.relevant_changed_files) or "[none]")
-    )
-    lines.append(
-        "Generated artifacts detected: "
-        + (", ".join(report.generated_artifacts) or "[none]")
-    )
-    if report.tracked_generated_artifacts:
-        lines.append(
-            "Tracked generated artifacts requiring review: "
-            + ", ".join(report.tracked_generated_artifacts)
-        )
-    lines.append(
-        "Ignored files detected: " + (", ".join(report.ignored_files) or "[none]")
-    )
-    lines.append(
-        "Files eligible for commit: "
-        + (", ".join(report.commit_eligible_files) or "[none]")
-    )
-    lines.append(
-        "Files excluded from review: "
-        + (", ".join(report.review_excluded_files) or "[none]")
-    )
+    lines.extend(_file_inventory(report, details=details))
     lines.append(
         "Verifier artifact suppression: "
         + ("active" if report.verifier_artifact_suppression_active else "inactive")
