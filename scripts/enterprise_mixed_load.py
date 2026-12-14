@@ -342,6 +342,10 @@ async def run(
     *, profile: str = "mixed", arrival_rate: int | None = None, warmup_seconds: int = 0,
     target_deadline_ms: int = 4_630, fault_target: str = "load-west",
 ) -> dict:
+    soak = os.getenv("SYNDRA_QUALIFICATION_WORKER_SOAK") == "1"
+    if soak and (duration != 600 or profile != "degradation" or not METRICS_DSN
+                 or not re.fullmatch(r"syndra-enterprise-load-[0-9a-f]{8}", PROJECT)):
+        raise ValueError("Worker soak requires the disposable 600-second synchronous profile")
     if profile == "degradation" and not METRICS_DSN:
         raise ValueError("The degradation fixture needs an independent database read for the owned dispatch probes")
     names = (*TENANTS, "benchmark-gamma") if profile == "degradation" else TENANTS
@@ -592,13 +596,30 @@ async def run(
             } else "workload"
             client_headers[lane][min(60_000, elapsed_ms)] += 1
 
+    async def worker_recovery():
+        if not soak:
+            return
+        await asyncio.sleep(warmup_seconds + 150)
+        workers = sorted((await asyncio.to_thread(compose, "ps", "--status", "running", "-q", "worker")).splitlines())
+        if len(workers) != 2 or not all(re.fullmatch(r"[0-9a-f]{12,64}", item) for item in workers):
+            raise RuntimeError("Expected two owned worker replicas")
+        await asyncio.to_thread(command, "docker", "stop", "-t", "1", workers[0])
+        events.append({"peer": "worker", "event": "stopped", "elapsed_seconds": round(time.monotonic() - start, 3)})
+        try:
+            await asyncio.sleep(45)
+        finally:
+            await asyncio.to_thread(command, "docker", "start", workers[0])
+        events.append({"peer": "worker", "event": "started", "elapsed_seconds": round(time.monotonic() - start, 3)})
+
     async def renew_credentials():
         while not deadline.is_set():
             try:
-                await asyncio.wait_for(deadline.wait(), timeout=1500)
+                await asyncio.wait_for(deadline.wait(), timeout=240 if soak else 1500)
             except TimeoutError:
                 try:
                     tenants[:] = await asyncio.gather(*(asyncio.to_thread(setup, tenant.id, tenant) for tenant in tenants))
+                    if soak:
+                        events.append({"event": "renewed_credentials", "elapsed_seconds": round(time.monotonic() - start, 3)})
                 except (ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
                     failures.append("credential_refresh:" + type(exc).__name__)
 
@@ -708,6 +729,8 @@ async def run(
         event_hooks={"request": [request_started], "response": [response_started]} if METRICS_DSN else None,
     ) as http:
         tasks.extend(asyncio.create_task(item()) for item in (collect, supervise, renew_credentials))
+        if soak:
+            tasks.append(asyncio.create_task(worker_recovery()))
         tasks.append(asyncio.create_task(revoke_fixture_credential(http)))
         try:
             if arrival_rate is None:
