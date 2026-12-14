@@ -1,3 +1,4 @@
+import io
 import sys
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from agentbus.execution.models import (
     RunStatus,
 )
 from agentbus.execution.state_store import StateStore
+from syndra import cli
 
 
 def config(tmp_path):
@@ -59,7 +61,8 @@ def patch_config(monkeypatch, settings):
     )
 
 
-def test_cli_accepts_durable_new_run_and_prints_id_first(monkeypatch, capsys, tmp_path):
+@pytest.mark.parametrize("flags", [[], ["--details"]])
+def test_cli_accepts_durable_new_run_and_prints_id_first(monkeypatch, capsys, tmp_path, flags):
     settings = config(tmp_path)
     patch_config(monkeypatch, settings)
 
@@ -71,6 +74,7 @@ def test_cli_accepts_durable_new_run_and_prints_id_first(monkeypatch, capsys, tm
             return "durable-123"
 
         def run_durable(self, run_id):
+            assert "Run ID: durable-123" in capsys.readouterr().out
             return ExecutionReport(
                 run_id=run_id,
                 original_task="CLI task",
@@ -86,15 +90,11 @@ def test_cli_accepts_durable_new_run_and_prints_id_first(monkeypatch, capsys, tm
             )
 
     monkeypatch.setattr(main_module, "MultiAgentOrchestrator", FakeOrchestrator)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["agentbus.main", "--workflow", "multi", "--durable", "CLI task"],
-    )
-
-    assert main_module.main() == 0
+    assert cli.main(["run", "--workflow", "multi", "--durable", *flags, "CLI task"]) == 0
     output = capsys.readouterr().out
     assert output.index("Run ID: durable-123") < output.index("Status: succeeded")
+    assert ("Full file inventory (0 paths" in output) == bool(flags)
+    assert ("Relevant changes (0)" in output) == (not flags)
 
 
 def test_cli_list_runs_does_not_prompt_or_execute(monkeypatch, capsys, tmp_path):
@@ -112,7 +112,8 @@ def test_cli_list_runs_does_not_prompt_or_execute(monkeypatch, capsys, tmp_path)
     assert "pending" in output
 
 
-def test_cli_show_run_is_read_only_and_prints_status(monkeypatch, capsys, tmp_path):
+@pytest.mark.parametrize("flags", [[], ["--details"]])
+def test_cli_show_run_is_read_only_and_prints_status(monkeypatch, capsys, tmp_path, flags):
     settings = config(tmp_path)
     create_run(settings)
     patch_config(monkeypatch, settings)
@@ -122,14 +123,46 @@ def test_cli_show_run_is_read_only_and_prints_status(monkeypatch, capsys, tmp_pa
             pytest.fail("show-run must not construct the orchestrator")
 
     monkeypatch.setattr(main_module, "MultiAgentOrchestrator", MustNotConstruct)
-    monkeypatch.setattr(
-        sys, "argv", ["agentbus.main", "--show-run", "run-1"]
-    )
-
-    assert main_module.main() == 0
+    monkeypatch.setattr(main_module, "ModelRouter", MustNotConstruct)
+    monkeypatch.setattr(DurableExecutionEngine, "run_until_blocked", MustNotConstruct)
+    assert cli.main(["show-run", "run-1", *flags]) == 0
     output = capsys.readouterr().out
+    assert "Run ID: run-1" in output
+    assert ("Full file inventory" in output) == bool(flags)
     assert "Status: pending" in output
     assert "Tasks: 0/1 succeeded" in output
+
+
+def test_show_run_preserves_unicode_paths_on_legacy_console(monkeypatch, tmp_path):
+    settings = config(tmp_path)
+    patch_config(monkeypatch, settings)
+    path = "syndra_\u8ba1\U0001f9ea.py"
+    artifact = ".syndra/logs/\u0410.jsonl"
+    store = StateStore(settings.state_database_path)
+    engine = DurableExecutionEngine(store)
+    engine.create_run(
+        "CLI task", simple_plan(), model="fake-model", workspace=settings.workspace_dir,
+        run_id="unicode",
+        metadata={"artifact_hygiene": {
+            "relevant_changed_files": [path],
+            "commit_eligible_files": [path],
+            "generated_artifacts": [artifact],
+            "review_excluded_files": [artifact],
+        }},
+    )
+    before = engine.get_report("unicode")
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", console)
+    for flags in ([], ["--details"]):
+        raw.seek(0)
+        raw.truncate()
+        assert cli.main(["show-run", "unicode", *flags]) == 0
+        console.flush()
+        output = raw.getvalue().decode("cp1252")
+        assert r"syndra_\u8ba1\U0001f9ea.py" in output
+        assert (r".syndra/logs/\u0410.jsonl" in output) == bool(flags)
+    assert engine.get_report("unicode") == before
 
 
 def test_execution_report_renders_safe_durable_diagnostics():
@@ -194,11 +227,18 @@ def test_execution_report_renders_safe_durable_diagnostics():
     assert "Reviewer issue [high] (calculator.py): Missing edge case" in output
     assert "Required fix: Add the edge case" in output
     assert "Task failure: step-1 [reviewer_rejection]" in output
-    assert "Relevant changed files: calculator.py" in output
-    assert "Generated artifacts detected: __pycache__/calculator.pyc" in output
-    assert "Ignored files detected: .pytest_cache" in output
-    assert "Files eligible for commit: calculator.py" in output
-    assert "Files excluded from review: .pytest_cache, __pycache__/calculator.pyc" in output
+    assert "Status: failed" in output
+    assert main_module._report_exit_code(report) == 1
+    assert "Relevant changes (1):\n  calculator.py" in output
+    assert "Files eligible for commit" not in output
+    assert "Excluded from review: 2 (1 generated)" in output
+    assert "Ignored by Git: 1" in output
+    details = main_module.render_execution_report(report, details=True)
+    assert "[changed, relevant, commit-eligible] calculator.py" in details
+    assert "[generated, excluded from review] __pycache__/calculator.pyc" in details
+    assert "[excluded from review, ignored by Git] .pytest_cache" in details
+    assert "Status: failed" in details
+    assert "Required fix: Add the edge case" in details
     assert "Verifier artifact suppression: active" in output
     assert "Filesystem rollback: not performed" in output
     assert "Provider cancellation signalled" in output
@@ -245,6 +285,9 @@ def test_execution_report_distinguishes_task_and_tool_approvals():
 
     output = main_module.render_execution_report(report)
 
+    assert "Status: waiting_for_approval" in output
+    assert "2 awaiting approval" in output
+    assert main_module._report_exit_code(report) == 0
     assert "Tool invocation approval pending: task=step-1 attempt=1" in output
     assert "tool=test.execute approval=tool-approval-1" in output
     assert "capabilities=process.execute, test.execute" in output
@@ -253,7 +296,8 @@ def test_execution_report_distinguishes_task_and_tool_approvals():
     assert "arguments" not in output
 
 
-def test_cli_resume_uses_persisted_workspace_without_prompt(monkeypatch, capsys, tmp_path):
+@pytest.mark.parametrize("flags", [[], ["--details"]])
+def test_cli_resume_uses_persisted_workspace_without_prompt(monkeypatch, capsys, tmp_path, flags):
     settings = config(tmp_path)
     create_run(settings)
     patch_config(monkeypatch, settings)
@@ -271,11 +315,11 @@ def test_cli_resume_uses_persisted_workspace_without_prompt(monkeypatch, capsys,
     monkeypatch.setattr(
         "builtins.input", lambda prompt: pytest.fail("resume must not prompt")
     )
-    monkeypatch.setattr(sys, "argv", ["agentbus.main", "--resume", "run-1"])
-
-    assert main_module.main() == 0
+    assert cli.main(["resume", "run-1", *flags]) == 0
     assert seen["workspace"] == settings.workspace_dir
-    assert "Status: pending" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Status: pending" in output
+    assert ("Full file inventory" in output) == bool(flags)
 
 
 def test_cli_resume_restores_persisted_provider_and_role_routes(
@@ -397,3 +441,64 @@ def test_cli_rejects_durable_single_workflow(monkeypatch):
         main_module.parse_args()
 
     assert captured.value.code == 2
+
+
+def test_large_artifact_inventory_is_compact_and_lossless():
+    source = "tests/test_encoding.py"
+    artifacts = [f".syndra/trace-objects/{i:064x}" for i in range(2000)]
+    report = ExecutionReport(
+        run_id="big", original_task="test", status=RunStatus.SUCCEEDED,
+        graph_progress=GraphProgress(
+            total=1, succeeded=1, failed=0, blocked=0, waiting_for_approval=0, remaining=0
+        ),
+        verifier_status="passed",
+        reviewer_stage="final",
+        reviewer_status="approved",
+        reviewer_issues=[{"severity": "low", "message": "Good test coverage"}],
+        changed_files=[source, *artifacts, source],
+        relevant_changed_files=[source, source],
+        commit_eligible_files=[source],
+        generated_artifacts=[*artifacts, artifacts[0]],
+        review_excluded_files=[*artifacts, artifacts[1]],
+    )
+    before = report.model_dump()
+    summary = main_module.render_execution_report(report)
+    assert len(summary) < 700
+    assert "Relevant changes (1):\n  tests/test_encoding.py" in summary
+    assert "Excluded from review: 2000 (2000 generated)" in summary
+    assert "Ignored by Git: 0" in summary
+    assert "syndra show-run big --details" in summary
+    assert ".syndra" not in summary
+    assert "Verifier: passed" in summary
+    assert "Final reviewer: approved" in summary
+    assert "Final reviewer issue [low]: Good test coverage" in summary
+
+    details = main_module.render_execution_report(report, details=True)
+    assert "Full file inventory (2001 paths, categories may overlap)" in details
+    assert details.count(source) == 1
+    assert [line for line in details.splitlines() if ".syndra" in line] == [
+        f"  [changed, generated, excluded from review] {path}" for path in artifacts
+    ]
+    assert report.model_dump() == before
+
+
+def test_large_change_preview_and_unclassified_changes():
+    paths = [f"module{i:03}.py" for i in range(100)]
+    report = ExecutionReport(
+        run_id="many", original_task="edit", status=RunStatus.FAILED,
+        graph_progress=GraphProgress(
+            total=2, succeeded=0, failed=1, blocked=1, waiting_for_approval=0, remaining=0
+        ),
+        blocked_tasks=["dependent"],
+        changed_files=[*paths, "legacy\nfile"],
+        relevant_changed_files=paths,
+    )
+    summary = main_module.render_execution_report(report)
+    assert "Status: failed" in summary and "Blocked tasks: dependent" in summary
+    assert "Relevant changes (100)" in summary
+    assert "... 90 more" in summary and paths[-1] not in summary
+    assert "Files eligible for commit (0)" in summary
+    assert "legacy\\nfile" in summary
+    assert "syndra show-run many --details" in summary
+    details = main_module.render_execution_report(report, details=True)
+    assert all(path in details for path in paths)

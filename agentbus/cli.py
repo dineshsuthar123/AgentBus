@@ -245,8 +245,13 @@ def _single_id_operation(name: str, legacy_flag: str, arguments: list[str]) -> i
     parser = argparse.ArgumentParser(prog=f"syndra {name}")
     parser.add_argument("run_id")
     parser.add_argument("--config")
+    parser.add_argument(
+        "--details", action="store_true", help="Show the full classified file inventory."
+    )
     args = parser.parse_args(arguments)
     forwarded = [legacy_flag, args.run_id]
+    if args.details:
+        forwarded.append("--details")
     if args.config:
         forwarded.extend(["--config", args.config])
     return _legacy(forwarded)

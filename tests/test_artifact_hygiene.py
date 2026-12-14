@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from agentbus.config import AgentBusConfig
-from agentbus.execution.models import RunStatus
+from agentbus.execution.models import ExecutionReport, GraphProgress, RunStatus
 from agentbus.execution.state_store import StateStore
 from agentbus.git.repository import GitRepository, GitRepositoryError
 from agentbus.main import render_execution_report
@@ -142,6 +142,30 @@ def test_tracked_generated_file_is_reviewed_but_not_commit_eligible(tmp_path):
     assert changes.review_files == ["__pycache__/tracked.pyc"]
     assert "__pycache__/tracked.pyc" not in changes.commit_files
     assert "__pycache__/tracked.pyc" in repository.review_diff()
+
+
+def test_report_keeps_reviewable_tracked_and_untracked_paths(tmp_path):
+    workspace = init_repository(tmp_path / "repo")
+    for path in ("tracked.py", "coverage.xml"):
+        (workspace / path).write_text("before", encoding="utf-8")
+        run_git(workspace, "add", path)
+    run_git(workspace, "commit", "-m", "baseline")
+    for path in ("tracked.py", "coverage.xml", "my_syndra_module.py"):
+        (workspace / path).write_text("after", encoding="utf-8")
+    changes = GitRepository(str(workspace)).change_set()
+    report = ExecutionReport(
+        run_id="tracked", original_task="edit", status=RunStatus.PENDING,
+        graph_progress=GraphProgress(
+            total=1, succeeded=0, failed=0, blocked=0, waiting_for_approval=0, remaining=1
+        ),
+        **{key: paths for key, paths in changes.to_metadata().items()
+           if key in ExecutionReport.model_fields},
+    )
+    summary = render_execution_report(report)
+    assert "Relevant changes (3):\n  coverage.xml\n  my_syndra_module.py\n  tracked.py" in summary
+    assert "Tracked generated artifacts requiring review (1):\n  coverage.xml" in summary
+    assert "Files eligible for commit (2):\n  my_syndra_module.py\n  tracked.py" in summary
+    assert "Excluded from review: 0" in summary
 
 
 def test_commit_range_diff_keeps_tracked_generated_files_visible(tmp_path):
@@ -337,6 +361,8 @@ def test_durable_final_review_ignores_untracked_pycache_but_reports_it(tmp_path)
     assert "__pycache__" not in reviewer.final_inputs[0]["git_diff"]
     assert (workspace / "__pycache__" / "calculator.pyc").exists()
     rendered = render_execution_report(report)
-    assert "Generated artifacts detected: __pycache__/calculator.pyc" in rendered
-    assert "Files excluded from review: __pycache__/calculator.pyc" in rendered
+    assert "Excluded from review: 1 (1 generated)" in rendered
+    assert "__pycache__" not in rendered
+    details = render_execution_report(report, details=True)
+    assert "[changed, generated, excluded from review] __pycache__/calculator.pyc" in details
     assert "Verifier artifact suppression: active" in rendered

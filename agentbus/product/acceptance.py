@@ -698,8 +698,14 @@ class _CleanInstallRunner:
             "syndra_result.py",
             "test_syndra_result.py",
         )
-        if not all(value in output for value in required):
+        hint = f"syndra show-run {run_id} --details"
+        if not all(value in output for value in (*required, "Relevant changes", hint)):
             raise RuntimeError("The durable final report omitted required task evidence.")
+        details = self._agentbus_text(
+            "show-run", str(run_id), "--config", str(self.config_file), "--details"
+        )
+        if not all(value in details for value in (*required, "Full file inventory", "commit-eligible")):
+            raise RuntimeError("The detailed report omitted classified file evidence.")
         return "Inspected the persisted Syndra report, review, and scoped file evidence."
 
     def _managed_tool_approval(self) -> str:
