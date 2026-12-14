@@ -2,25 +2,7 @@ name: Enterprise preview checks
 
 on:
   pull_request:
-    paths:
-      - 'agentbus/enterprise/**'
-      - 'tests/enterprise/**'
-      - 'sdk/**'
-      - 'deploy/**'
-      - 'studio/**'
-      - 'protocol/syndra-enterprise-v1.openapi.json'
-      - 'pyproject.toml'
-      - 'MANIFEST.in'
-      - 'agentbus/repair/integration/testing.py'
-      - 'scripts/enterprise_*.py'
-      - 'scripts/verify_enterprise_candidate.py'
-      - 'scripts/install_smoke.py'
-      - 'scripts/audit_branding.py'
-      - 'tests/test_enterprise_*.py'
-      - 'tests/test_ci_release_gates.py'
-      - 'tests/test_disposable_postgres.py'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/enterprise-*.yml'
+    # All PRs share control, verification and packaging contracts.
   push:
     branches:
       - main
