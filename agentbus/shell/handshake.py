@@ -77,14 +77,21 @@ def _child() -> int:
             import fcntl
 
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return serve(
-            config=config,
-            registry_path=sys.argv[1],
-            daemon_id=sys.argv[2],
-            json_ready=True,
-            idle_timeout=0,
-            parent_detached=detached,
-        )
+        from .continuity import Handoff
+
+        try:
+            return serve(
+                config=config,
+                registry_path=sys.argv[1],
+                daemon_id=sys.argv[2],
+                json_ready=True,
+                idle_timeout=0,
+                parent_detached=detached,
+            )
+        finally:
+            Handoff(config.workspace_path, config.state_database_path).retire(
+                sys.argv[2]
+            )
 
 
 def check_owner(entry: DaemonRegistryEntry, process: subprocess.Popen[bytes]) -> None:
@@ -136,7 +143,7 @@ def launch(
     for entry in registry.list():
         if Path(entry.state_database).resolve() == database and process_matches(entry):
             raise ShellConnectionError(
-                "This state already has an active daemon. Return to its original session "
+                "This state already has an active daemon. Use attach, return to its original session "
                 "or stop it explicitly after checking for active work."
             )
     daemon_id = uuid.uuid4().hex

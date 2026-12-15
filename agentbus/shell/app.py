@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import copy
 from typing import ClassVar
 
 from textual import events
@@ -11,6 +12,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
 from textual.widgets import Button, Input, Static, TextArea
 
+from .catalogue import BY_NAME
 from .display import visible
 from .session import Session
 
@@ -105,6 +107,7 @@ class Workspace(App):
         theme="dark",
         palette_key="f2",
         reduced_motion=False,
+        density="auto",
     ):
         super().__init__()
         self.session = session
@@ -129,7 +132,10 @@ class Workspace(App):
         if reduced_motion or self.mono:
             self.animation_level = "none"
         self.rail = REMOTE if session.remote else LOCAL
+        self.density = density
         self.busy = False
+        self.reading = False
+        self.generation = 0
         self.previous = None
         self.operation = ""
         self.pending_line = None
@@ -180,18 +186,22 @@ class Workspace(App):
         self.refresh_context()
         self.show(
             "Start",
-            "A private workspace for supervised execution\n\nRun  trust  to load this repository and start a local daemon.\nCheck  about  to inspect your environment first.\n\nAfter connection use  cli quickstart  for a disposable offline task,\nor  runs  to inspect existing work.\n\nLive provider calls require explicit consent. MCP Tasks and hosted hostile-code execution are disabled.",
+            "A private workspace for supervised execution\n\nRun  trust  to start a local daemon or  attach  to recover one.\nCheck  about  to inspect your environment first.\n\nAfter connection use  cli quickstart  for a disposable offline task,\nor  runs  to inspect existing work.\n\nLive provider calls require explicit consent. MCP Tasks and hosted hostile-code execution are disabled.",
         )
         self.query_one("#palette").focus()
-        self.set_interval(1.2, self.poll)
+        self.set_interval(0.35, self.poll)
         if self.start_connected:
             self.request(
                 "reconnect" if self.session.remote else "trust", trusted_start=True
             )
 
     def on_resize(self, event: events.Resize):
-        self.screen.set_class(event.size.width < 97, "compact")
-        self.screen.set_class(event.size.height < 27, "short")
+        self.screen.set_class(
+            event.size.width < 97 or self.density == "compact", "compact"
+        )
+        self.screen.set_class(
+            event.size.height < 27 or self.density == "compact", "short"
+        )
 
     def refresh_context(self):
         self.query_one("#context", Static).update(self.session.context)
@@ -201,7 +211,11 @@ class Workspace(App):
             if not self.session.remote
             else "Enterprise human session\n\nUse help org to see operations. Server authorization applies."
         )
-        self.status("Ready")
+        self.status(
+            "Connected"
+            if self.session.attached and not self.session.client.stale
+            else "Command entry"
+        )
 
     def status(self, text):
         self.query_one("#footer", Static).update(
@@ -222,6 +236,7 @@ class Workspace(App):
     def action_compose_task(self):
         if self.busy or self.session.review or self.session.remote:
             return
+        self.generation += 1
         self.session.follow = False
         self.show(
             "Compose",
@@ -237,8 +252,9 @@ class Workspace(App):
 
     def action_inspect(self):
         panel = self.query_one("#inspector")
-        if self.size.width < 97:
+        if self.size.width < 97 or self.density == "compact":
             if not self.busy and not self.session.review:
+                self.generation += 1
                 self.session.follow = False
                 self.show("Inspector", self.session.facts)
         else:
@@ -266,7 +282,11 @@ class Workspace(App):
         self.query_one("#confirm").display = False
         self.query_one("#palette").display = True
         self.query_one("#palette").focus()
-        self.status("Ready")
+        self.status(
+            "Connected"
+            if self.session.attached and not self.session.client.stale
+            else "Command entry"
+        )
 
     def on_button_pressed(self, event: Button.Pressed):
         if self.busy or self.session.review:
@@ -279,6 +299,7 @@ class Workspace(App):
                 button.set_class(button is event.button, "selected")
             label, command = self.rail[int(key[3:])]
             if label == "Enterprise":
+                self.generation += 1
                 self.session.follow = False
                 self.show(
                     "Enterprise",
@@ -312,6 +333,13 @@ class Workspace(App):
     def on_input_submitted(self, event: Input.Submitted):
         if self.busy:
             return
+        if (
+            self.reading
+            and event.input.id == "palette"
+            and self._background(event.value)
+        ):
+            self.status("Read in progress. Cancel remains available")
+            return
         event.input.value = ""
         if event.input.id == "confirm":
             if self.session.review:
@@ -320,12 +348,85 @@ class Workspace(App):
             self.request(event.value)
 
     def poll(self):
-        if self.session.follow and not self.busy and not self.session.review:
+        if (
+            self.session.follow
+            and not self.busy
+            and not self.reading
+            and not self.session.review
+        ):
             self.request("timeline", poll=True)
+
+    def _background(self, line):
+        # Only pure dashboard queries. Resolution, connection changes, history
+        # paging and preparation of consequential actions stay serialized.
+        name = line.strip().partition(" ")[0]
+        item = BY_NAME.get(name)
+        return bool(
+            item
+            and item.risk == "read"
+            and (
+                item.capability in {"run", "index"}
+                or name
+                in {
+                    "timeline",
+                    "runs",
+                    "more",
+                    "verification",
+                    "invocation",
+                    "generated",
+                    "doctor",
+                    "tools",
+                    "policy",
+                    "providers",
+                    "mcp-servers",
+                    "open",
+                }
+                or name.startswith("org-")
+            )
+        )
+
+    async def read_view(self, line, poll, generation):
+        s = self.session
+        view = copy(s)
+        view.history = s.history.copy()
+        view.events = s.events.copy()
+        try:
+            message = await asyncio.to_thread(view.execute, line, poll=poll)
+            if s.stop.is_set():
+                return
+            # A control request invalidates this display, never its audit trail.
+            if generation != self.generation:
+                if s.run_id == view.run_id and line.strip() == "timeline":
+                    s.events = view.events
+                    if view.gap:
+                        s.gap = True
+                return
+            s.pages, s.facts, s.follow = view.pages, view.facts, view.follow
+            s.run_id, s.events, s.gap = view.run_id, view.events, view.gap
+            s.cursor, s.search, s.index_id = view.cursor, view.search, view.index_id
+            self.refresh_context()
+            if not poll:
+                self.composer(False)
+            self.show(line.strip().partition(" ")[0], message)
+        finally:
+            self.reading = False
 
     def request(self, line, *, confirmation=None, poll=False, trusted_start=False):
         if self.busy:
             return
+        if confirmation is None and self._background(line):
+            if self.reading:
+                self.status("Read in progress. Cancel remains available")
+                return
+            self.reading = True
+            self.generation += 1
+            if not poll:
+                self.session.follow = False
+                self.session.history.append(line.strip().partition(" ")[0])
+                self.status("Reading. Cancel remains available")
+            self.run_worker(self.read_view(line, poll, self.generation))
+            return
+        self.generation += 1
         self.busy = True
         if confirmation is None:
             self.operation = line.split(" ", 1)[0]

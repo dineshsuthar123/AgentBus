@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
 from scripts.qualification import __main__ as campaign
+from scripts.qualification.azure_budget import Ledger, persist
+from scripts.qualification.azure_preflight import ENDPOINT, proposal
 from scripts.qualification.corpus import CASES, benchmark, review_diff
 from scripts.qualification.evidence import CONTROL, VERDICT, selected_cases, validate
 from scripts.qualification.inventory import (
@@ -14,7 +17,7 @@ from scripts.qualification.inventory import (
     _routes,
     decision,
 )
-from scripts.qualification.live import Ledger
+from scripts.qualification.live_capture import files
 
 
 @pytest.mark.parametrize(
@@ -158,23 +161,52 @@ def test_resume_requires_artifact_and_identity(tmp_path, monkeypatch):
         campaign.run(args, {**inputs, "artifacts": {"wheel": "changed"}})
 
 
-def test_live_reservation_is_durable_bounded_and_destination_bound(tmp_path):
-    url = "https://example.openai.azure.com"
-    ledger = Ledger(tmp_path, url, "approved")
-    request = SimpleNamespace(
-        method="POST", url=url + "/openai/v1/responses", content=b'{"model":"other"}'
+def _active_budget(**values):
+    return proposal().model_copy(
+        update={"expires": datetime.max.replace(tzinfo=UTC), **values}
     )
-    with pytest.raises(ValueError):
-        ledger.reserve(request)
-    request.content = b'{"model":"approved"}'
+
+
+def _request(role, budget, **extra):
+    route = budget.routes[role]
+    body = {
+        "store": False,
+        "model": route.deployment,
+        "input": "hello",
+        "max_output_tokens": budget.generation_tokens,
+        **extra,
+    }
+    return SimpleNamespace(
+        method="POST",
+        url=ENDPOINT + "responses",
+        content=json.dumps(body).encode(),
+        extensions={},
+    )
+
+
+def test_live_reservation_is_durable_bounded_and_destination_bound(tmp_path):
+    budget = _active_budget()
+    ledger = Ledger(tmp_path, ENDPOINT, budget)
+    for fields in (
+        {"model": "other"},
+        {"max_output_tokens": 99999},
+        {"input": "x" * 44000},
+        {"tools": []},
+        {"previous_response_id": "external"},
+        {"instructions": "large" * 10000},
+        {"store": True},
+    ):
+        with pytest.raises(ValueError):
+            ledger.reserve(_request("coder", budget, **fields), "coder")
     for _ in range(8):
-        ledger.reserve(request)
+        ledger.reserve(_request("coder", budget), "coder")
     assert len(list(tmp_path.glob("*.json"))) == 8
-    assert ledger.summary()["reserved_usd"] == 2.56
+    assert ledger.summary()["reserved_nano_usd"] == 2_191_360_000
+    assert ledger.summary()["unreconciled"] == 8
     with pytest.raises(ValueError):
-        ledger.reserve(request)
+        Ledger(tmp_path, ENDPOINT, budget).reserve(_request("coder", budget), "coder")
     with pytest.raises(ValueError):
-        Ledger(tmp_path, "https://example.openai.azure.com.invalid", "approved")
+        Ledger(tmp_path, "https://example.openai.azure.com.invalid", budget)
 
 
 def test_oracles_reject_noop_irrelevant_and_weakened_candidates():
@@ -189,14 +221,48 @@ def test_oracles_reject_noop_irrelevant_and_weakened_candidates():
 
 
 def test_azure_requires_full_receipts_and_first_attempt_outcome(tmp_path, monkeypatch):
-    model = "demo"
+    budget = _active_budget(case="release-azure-calculator", source_sha="a" * 40)
+    monkeypatch.setattr(
+        "scripts.qualification.azure_budget.reviewed", lambda case: budget
+    )
+    model = budget.routes["default"].deployment
     monkeypatch.setenv("AZURE_OPENAI_DEFAULT_DEPLOYMENT", model)
-    usage = {"requests": 1, "reserved_usd": 0.32, "reserved_tokens": 16000}
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", ENDPOINT)
+    monkeypatch.setenv("SYNDRA_AZURE_REVIEWED_SHA256", "1" * 64)
+    path = tmp_path / "live"
+    path.mkdir()
+    ledger = Ledger(path, ENDPOINT, budget)
+    for role in ("planner", "coder", "reviewer"):
+        req = _request(role, budget)
+        ledger.reserve(req, role)
+        route = budget.routes[role]
+        ledger.record(
+            SimpleNamespace(
+                status_code=200,
+                read=lambda: None,
+                request=req,
+                json=lambda route=route: {
+                    "model": f"{route.model}-{route.version}",
+                    "status": "completed",
+                    "usage": {
+                        "input_tokens": 40,
+                        "output_tokens": 4,
+                        "total_tokens": 44,
+                    },
+                },
+            )
+        )
     report = {
         "status": "PASS",
         "provider": "azure",
         "deployment": model,
-        "reported_tokens": 44,
+        "reported_tokens": 132,
+        "wheel_sha256": budget.wheel_sha256,
+        "source_sha": "a" * 40,
+        "budget_sha256": "1" * 64,
+        "run_id": "test",
+        "trace": "PASS",
+        "replay": "PASS",
         "cases": [
             {
                 "id": "release-azure-calculator",
@@ -205,25 +271,44 @@ def test_azure_requires_full_receipts_and_first_attempt_outcome(tmp_path, monkey
                 "verifier": True,
             }
         ],
-        **usage,
+        **ledger.summary(),
     }
 
     def check(data):
         return validate("azure", json.dumps(data), tmp_path, "a" * 40)
 
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, FileNotFoundError)):
         check(report)
-    path = tmp_path / "live"
-    path.mkdir()
-    (path / "request-1.json").write_text(json.dumps(usage))
-    assert check(report)["requests"] == 1
+    persist(path / "outcome.json", report)
+    persist(
+        path / "history.json",
+        {
+            "run": {"run_id": "test", "status": "succeeded"},
+            "tasks": [1],
+            "attempts": [1],
+        },
+    )
+    persist(path / "invocations.json", [1])
+    persist(
+        path / "trace.json",
+        {"integrity": {"run_id": "test", "valid": True, "protocol_drift": []}},
+    )
+    persist(
+        path / "replay.json",
+        {"provider_calls": 0, "network_calls": 0, "status": "PASS"},
+    )
+    persist(path / "inventory.json", files(path))
+    assert check(report)["requests"] == 3
     for key, bad in (
         ("requests", True),
         ("cases", []),
         ("deployment", "other"),
         ("reported_tokens", 0),
         ("reserved_tokens", 15000),
-        ("reserved_usd", -1),
+        ("reserved_nano_usd", -1),
+        ("wire_reported_tokens", 133),
+        ("unreconciled", 1),
+        ("trace", "NOT_RUN"),
     ):
         with pytest.raises(ValueError):
             check({**report, key: bad})

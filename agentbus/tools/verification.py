@@ -83,9 +83,14 @@ def summarize_execution(
         return "node", counts
     # Maven prints per-class totals before the final aggregate. Never count
     # BUILD SUCCESS alone as proof that Surefire actually ran tests.
-    for line in reversed(lines[-32:]):
+    # Each module contributes one aggregate. Per-class lines include a
+    # duration/class suffix. A later skipped module cannot erase an earlier
+    # pass and a later pass cannot erase an earlier failure.
+    modules = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
+    found_module = False
+    for line in lines:
         row = re.fullmatch(
-            r"(?:\[INFO\] )?Tests run: ([0-9]{1,8}), Failures: ([0-9]{1,8}), "
+            r"(?:\[(?:INFO|WARNING|ERROR)\] )?Tests run: ([0-9]{1,8}), Failures: ([0-9]{1,8}), "
             r"Errors: ([0-9]{1,8}), Skipped: ([0-9]{1,8})", line.strip(),
         )
         if row:
@@ -93,8 +98,13 @@ def summarize_execution(
             passed = total - failures - errors - skipped
             if passed < 0:
                 return None, {}
-            return "surefire", {"passed": passed, "failed": failures, "errors": errors,
-                                "skipped": skipped}
+            found_module = True
+            for field, value in zip(modules, (passed, failures, errors, skipped)):
+                modules[field] += value
+                if modules[field] > 99_999_999:
+                    return None, {}
+    if found_module:
+        return "surefire", modules
     totals = {"passed": 0, "failed": 0, "skipped": 0}
     seen = False
     for line in lines:

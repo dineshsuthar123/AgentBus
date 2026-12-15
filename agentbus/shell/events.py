@@ -39,7 +39,11 @@ def _read(
     after: int,
 ) -> list[EventEnvelope]:
     batch: dict[int, EventEnvelope] = {}
-    with transport.response("GET", path, query={"after": after}, stream=True) as stream:
+    with transport.response(
+        "GET", path, query={"after": after, "page": 1}, stream=True
+    ) as stream:
+        finite = getattr(stream, "headers", {}).get("X-Syndra-Page") == "1"
+        complete = False
         deadline = time.monotonic() + 0.6
         fields: dict[str, bytes] = {}
         while len(batch) < _PAGE_SIZE + 1 and time.monotonic() < deadline:
@@ -52,6 +56,9 @@ def _read(
                     "Event stream interrupted. Reconnect to replay."
                 )
             line = line.rstrip(b"\r\n")
+            if line == b": page-end" and not fields:
+                complete = True
+                break
             if line.startswith(b":"):
                 continue
             if line:
@@ -81,6 +88,10 @@ def _read(
                 raise ShellConnectionError("Out-of-order event. Reconnect to replay.")
             batch[event.sequence] = event
             fields.clear()
+        if finite and not complete and len(batch) < _PAGE_SIZE + 1:
+            raise ShellConnectionError(
+                "Incomplete page. Reconnect to replay from the previous cursor."
+            )
     return list(batch.values())
 
 

@@ -150,10 +150,18 @@
       "profiles": [
         "native"
       ],
-      "requires": "--authorize-azure plus credentials and cost ceiling confirmation",
+      "requires": "Clean source, installed --dist, --authorize-azure and a reviewed single-use calculator budget",
       "command": [
-        "-m",
-        "scripts.qualification.live",
+        "-I",
+        "-X",
+        "utf8={utf8}",
+        "scripts/qualification/installed.py",
+        "--source",
+        "{sha}",
+        "--case",
+        "release-azure-calculator",
+        "--dist",
+        "{dist}",
         "--authorize-azure",
         "--output",
         "{out}/live"
@@ -162,12 +170,18 @@
     },
     "azure-padding": {
       "profiles": ["native"],
-      "requires": "Clean source, --dist with installed wheel, --authorize-azure and separate 8-request authorization",
+      "requires": "Clean source, installed --dist, --authorize-azure and a reviewed single-use padding budget",
       "command": [
         "-I",
+        "-X",
+        "utf8={utf8}",
         "scripts/qualification/installed.py",
+        "--source",
+        "{sha}",
+        "--case",
+        "padding",
         "--authorize-azure",
-        "--itsdangerous",
+        "--dist",
         "{dist}",
         "--output",
         "{out}/live"

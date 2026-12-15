@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from contextlib import ExitStack
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -555,3 +557,130 @@ raise AssertionError("Expected interruption")
     )
     assert business_api["calls"]["recovery"] == (0 if boundary == "before-dispatch" else 1)
     assert success(accounts.owner.get(action_path + "/receipt"))["sha256"]
+
+
+def _check_single_target_write(business, operation_id):
+    with sqlite3.connect(business["database"]) as target:
+        assert target.execute(
+            "SELECT operation_id, expected_revision, revision, result FROM operations WHERE invoice='lost'"
+        ).fetchall() == [(operation_id, 0, 1, "applied")]
+        assert target.execute(
+            "SELECT operation_id, revision, status FROM history WHERE invoice='lost'"
+        ).fetchall() == [(operation_id, 1, "approved")]
+    assert business["calls"]["lost"] == 1
+
+
+def _background_traffic(accounts, stop, counts):
+    while not stop.is_set():
+        success(accounts.owner.get("/v1/observability/summary"))
+        counts["summary"] += 1
+        result = success(accounts.workload.post("/v1/actions/evaluate", json=_form(
+            accounts.agent, "ordinary", "background-" + str(counts["summary"]),
+        )))
+        assert result["decision"] == "REQUIRE_APPROVAL"
+        counts["evaluated"] += 1
+        stop.wait(0.1)
+
+
+@pytest.mark.parametrize("fault", ["kill", "isolate"])
+def test_effect_recovery_under_authenticated_traffic(accounts, business_api, monkeypatch, tmp_path, fault):
+    """Kill or isolate the actual writer between lost commit response and independent observation."""
+    document = {"review": "verified-effect"}
+    definition = success(accounts.owner.put("/v1/runtime/workflow-definitions/recovery-load", json={
+        "expected_revision": 0, "name": "Observe an interrupted write",
+        "steps": [
+            {"id": "write", "kind": "action.connector.execute.v1", "approval_role": "approver", "max_attempts": 1},
+            {"id": "review", "kind": "digest.verify.v1", "depends_on": ["write"], "max_attempts": 1,
+             "payload": {"document": document, "expected_sha256": digest(document)}},
+        ],
+    }), 201)
+    action = accounts.create("lost", "recovery-write")
+    accounts.approve(action["id"])
+    run = success(accounts.workload.post("/v1/runtime/workflow-runs", json={
+        "definition_id": "recovery-load", "revision": definition["revision"], "idempotency_key": "recover-operation",
+        "attempt_budget": 2, "action_bindings": {
+            "write": {"action_id": action["id"], "fingerprint": action["fingerprint"]},
+        },
+    }), 202)
+    path = f"/v1/runtime/workflow-runs/{run['id']}"
+    step = next(item for item in run["steps"] if item["workflow_step"] == "write")
+    success(accounts.reviewer.post(path + "/steps/write/approval", json={
+        "fingerprint": step["approval_fingerprint"], "decision": "approve",
+    }))
+    marker = tmp_path / "barrier.json"
+    program = Path(__file__).with_name("effect_barrier_worker.py").read_text(encoding="utf-8")
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_EFFECT_CONNECTORS", str(accounts.catalog))
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_PREVIEW", "1")
+    env = {
+        **os.environ, "SYNDRA_ENTERPRISE_DSN": accounts.settings.dsn,
+        "SYNDRA_TEST_WORKFLOW_TENANT": accounts.tenant, "SYNDRA_TEST_BARRIER": str(marker),
+    }
+    env.pop("SYNDRA_ENTERPRISE_TEST_ADMIN_DSN", None)
+    counts = Counter()
+    stop = threading.Event()
+    began = time.monotonic()
+    with ThreadPoolExecutor(max_workers=1) as pool, subprocess.Popen(
+        [sys.executable, "-c", program], stdin=subprocess.PIPE, env=env,
+    ) as original:
+        traffic = pool.submit(_background_traffic, accounts, stop, counts)
+        try:
+            while not marker.exists():
+                assert original.poll() is None and time.monotonic() - began < 15
+                time.sleep(0.05)
+            boundary = json.loads(marker.read_bytes())
+            assert boundary["action_id"] == action["id"] and boundary["job_id"] == step["id"]
+            operation = boundary["operation_id"]
+            _check_single_target_write(business_api, operation)
+            observed_before = counts["evaluated"]
+            assert observed_before > 0
+            assert original.poll() is None
+            if fault == "kill":
+                original.kill()
+                assert original.wait(timeout=5) != 0
+            action_path = "/v1/actions/" + action["id"]
+            assert success(accounts.owner.get(action_path))["state"] == "DISPATCHED"
+            assert success(accounts.owner.get(path))["status"] == "running"
+
+            # Replacements get no writer credential. Allow both leases to expire
+            # naturally, with no direct edits to clocks, authority or job state.
+            monkeypatch.delenv(business_api["entry"]["writer_credential_env"])
+            with worker_process(accounts.settings.dsn, accounts.tenant, pool="verified-effects"), worker_process(
+                accounts.settings.dsn, accounts.tenant,
+            ):
+                deadline = time.monotonic() + 35
+                while (current := success(accounts.owner.get(path)))["status"] == "running":
+                    assert time.monotonic() < deadline
+                    time.sleep(0.1)
+            assert current["status"] == "succeeded"
+            settled = {item["workflow_step"]: item for item in current["steps"]}
+            assert settled["write"]["result"]["action_id"] == action["id"]
+            assert settled["write"]["result"]["verification_state"] == "VERIFIED_SUCCESS"
+            assert settled["review"]["result"]["match"] is True
+            with accounts.app.state.db.transaction(accounts.tenant) as conn:
+                outbox = conn.execute(
+                    "SELECT verification_fence, processed_at FROM action_reconciliation_outbox WHERE action_id=%s",
+                    (action["id"],),
+                ).fetchone()
+            assert outbox["processed_at"] and outbox["verification_fence"] > boundary["fence"]
+            receipt = success(accounts.owner.get(action_path + "/receipt"))
+            assert receipt["sha256"] == digest_json(receipt["receipt"])
+            assert receipt["receipt"]["observation"]["operation_id"] == operation
+            if fault == "isolate":
+                assert original.poll() is None
+                original.communicate(input=b"R", timeout=10)
+                assert original.returncode == 0
+                assert success(accounts.owner.get(path))["steps"] == current["steps"]
+                assert success(accounts.owner.get(action_path + "/receipt")) == receipt
+            _check_single_target_write(business_api, operation)
+            assert counts["evaluated"] > observed_before
+        finally:
+            stop.set()
+            if original.poll() is None:
+                original.kill()
+            traffic.result(timeout=15)
+    print("recovery-drill", json.dumps({
+        "fault": fault, "operation": operation, "target_calls": business_api["calls"]["lost"],
+        "revision_history_rows": 1, "fence": [boundary["fence"], outbox["verification_fence"]],
+        "traffic_before_fault": observed_before, "traffic": counts, "receipt_sha256": receipt["sha256"],
+        "elapsed_seconds": round(time.monotonic() - began, 3),
+    }))

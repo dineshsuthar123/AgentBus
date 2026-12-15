@@ -2,7 +2,7 @@
 
 A client with a fresh, authenticated connection to a schema 8 daemon may send
 an optional `submission_key` with `POST /api/v1/runs`. Generate one random UUID
-per intentional execution and retain the original request in memory. Keys
+per intentional execution and retain the original request securely. The shell uses a [private handoff vault](../shell-connections.md) before dispatch. Keys
 accept 16 to 128 ASCII letters, digits, underscores or hyphens. The daemon responds
 with HTTP 202 and the run ID, status, workspace and original creation time.
 Unkeyed requests retain their previous behavior and offer no deduplication.

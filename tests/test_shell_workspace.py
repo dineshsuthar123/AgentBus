@@ -154,6 +154,78 @@ def test_keyboard_review_resize_and_paste(tmp_path):
     asyncio.run(check())
 
 
+def _retain_shell_failure(session):
+    """Synthetic test fixture only. Never include arguments, paths or raw errors."""
+    import os
+    from pathlib import Path
+
+    from agentbus.execution.state_store import StateStore
+
+    folder = os.environ.get("SYNDRA_TEST_DIAGNOSTICS")
+    if not folder:
+        return
+    data = {
+        "schema": 1,
+        "utf8": sys.flags.utf8_mode,
+        "python": list(sys.version_info[:3]),
+        "accepted": bool(session.run_id),
+    }
+    if session.run_id and session.client:
+        store = StateStore(Path(session.client._entry.state_database))
+        rid = session.run_id
+        data["tasks"] = [
+            t.model_dump(
+                mode="json",
+                include={
+                    "position",
+                    "attempts",
+                    "status",
+                    "verifier_status",
+                    "reviewer_status",
+                    "failure_category",
+                },
+            )
+            for t in store.list_tasks(rid)[:32]
+        ]
+        data["attempts"] = [
+            a.model_dump(
+                mode="json",
+                include={
+                    "attempt_number",
+                    "status",
+                    "started_at",
+                    "completed_at",
+                    "error_category",
+                },
+            )
+            for a in store.list_attempts(rid)[:64]
+        ]
+        data["tools"] = [
+            t.model_dump(
+                mode="json",
+                include={
+                    "invocation_sequence",
+                    "status",
+                    "requested_at",
+                    "started_at",
+                    "completed_at",
+                    "error_category",
+                },
+            )
+            for t in store.list_tool_invocations(rid, limit=64)
+        ]
+        data["events"] = [
+            (row["event_id"], str(row["created_at"]), row["event_type"][:80])
+            for row in store.list_events(rid, limit=256)
+        ]
+    directory = Path(folder)
+    directory.mkdir(exist_ok=True, parents=True)
+    with (directory / f"calculator-{sys.flags.utf8_mode}.json").open(
+        "x", encoding="utf8"
+    ) as out:
+        json.dump(data, out)
+
+
 def test_real_daemon_and_installed_cli(tmp_path, monkeypatch):
     from agentbus.control.acceptance import _initialize_repository
 
@@ -218,6 +290,9 @@ def test_real_daemon_and_installed_cli(tmp_path, monkeypatch):
         assert s.run_id in s.execute("report")
         assert "generated count" in s.execute("changes")
         assert "Shutdown" in accept("shutdown")
+    except BaseException:
+        _retain_shell_failure(s)
+        raise
     finally:
         s.close()
 

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import hashlib
 import json
 import math
-from pathlib import Path
 import re
+from collections import Counter
+from pathlib import Path
 
 # Keep this outcome classification aligned with enterprise_mixed_load's sampled refusals.
 REFUSALS = frozenset({
@@ -156,6 +156,12 @@ def _observed(raw, trial, plan, profile):
             or sum((Counter(item["journey_accounting"]) for item in segments), Counter())
             != Counter(raw["journey_accounting"])):
         raise ValueError(f"{trial['name']} segments do not reconcile with the report")
+    diagnostics = raw.get("diagnostics", {})
+    timeline = None
+    if diagnostics.get("enabled"):
+        from scripts.enterprise_load_diagnostics import reconcile_offers
+        timeline = reconcile_offers(diagnostics["offers"], segments, measurement["journey_deadline_ms"],
+                                    trial["seconds"], trial["rate"])
     success = _latency(raw, "success", totals["timely_correct"] + totals["late_correct"])
     refusal = _latency(raw, "refusal", totals["explicit_refusal"])
     successful_rate = raw["outcomes"].get("ok", 0) / elapsed
@@ -184,6 +190,7 @@ def _observed(raw, trial, plan, profile):
         "schedule_delay_percentiles_ms": raw["schedule_delay_percentiles_ms"],
         "control_timings": raw["control_timings"], "control_observations": raw.get("control_observations", {}),
         "network_events": raw["network_events"],
+        "offer_seconds": timeline, "timed_checkpoints": raw.get("timed_checkpoints"),
         "resources": _resources(raw["samples"]), "lock_waits": raw["lock_waits"],
         "telemetry": raw["telemetry"], "sampling_errors": raw["sampling_errors"],
         "primary": raw["primary"], "synchronous_standby": raw["synchronous_standby"],

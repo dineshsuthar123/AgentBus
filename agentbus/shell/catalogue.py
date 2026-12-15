@@ -141,6 +141,13 @@ def _commands():
             "write",
         ),
         (
+            "attach",
+            "",
+            "Trust this workspace and authenticate to its active private daemon",
+            "write",
+        ),
+        ("revoke-attach", "", "Retire the owner's private terminal handoff", "write"),
+        (
             "options",
             "[JSON]",
             "Inspect or replace task routing, budget and workflow options",

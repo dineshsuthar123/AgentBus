@@ -9,7 +9,9 @@ from agentbus.models.types import ModelResult
 
 
 class EvaluationBudget:
-    """Enforces request, estimated-token, and wall-clock limits before calls."""
+    """Logical call and estimate limits. Billable wire limits belong at the transport."""
+
+    DEFAULT_OUTPUT_RESERVATION = 512
 
     def __init__(
         self,
@@ -36,7 +38,7 @@ class EvaluationBudget:
         self.actual_tokens = 0
         self._lock = Lock()
 
-    def reserve(self, prompt: str, *, maximum_output_tokens: int = 512) -> None:
+    def reserve(self, prompt: str, *, maximum_output_tokens: int = DEFAULT_OUTPUT_RESERVATION) -> None:
         estimated_input = max(1, math.ceil(len(prompt) / 4))
         estimated_total = estimated_input + maximum_output_tokens
         with self._lock:

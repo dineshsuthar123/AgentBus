@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
+from .requirements import ASSERTIONS, operation
+
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ("native",)
 SERVER = ("self-hosted", "saas")
@@ -121,6 +123,12 @@ def inventory(source, results, gates):
         }
         capabilities.append(
             {
+                **operation(
+                    interface,
+                    profiles,
+                    boundary,
+                    metadata.get("catalogue", {}).get("risk"),
+                ),
                 "interface": interface,
                 "implementation": origin,
                 "permission": boundary,
@@ -192,7 +200,7 @@ def inventory(source, results, gates):
             else "Schema read",
             refs,
         )
-    for profiles, interface, operation, permission in _routes():
+    for profiles, interface, operation_id, permission in _routes():
         route = interface.split(" ", 1)[1]
         prefix = route.partition("{")[0]
         refs = [path for path, text in corpus.items() if prefix in text]
@@ -200,7 +208,7 @@ def inventory(source, results, gates):
         add(
             profiles,
             interface,
-            f"agentbus.{app}.app:create_app#{operation}",
+            f"agentbus.{app}.app:create_app#{operation_id}",
             permission,
             refs,
         )
@@ -234,7 +242,11 @@ def inventory(source, results, gates):
         ),
     ):
         add(NATIVE, surface, entry, "Authenticated local daemon, " + LOCAL, tests)
+    if len({row["operation_id"] for row in capabilities}) != len(capabilities):
+        raise ValueError("Duplicate operation in the interface inventory")
     return {
+        "schema_version": "inventory-v2",
+        "assertions": ASSERTIONS,
         "source": source,
         "gates": results,
         "capabilities": capabilities,
@@ -252,7 +264,10 @@ def inventory(source, results, gates):
             }
             for p in (*NATIVE, *SERVER)
         },
-        "coverage_note": "References are candidate tests by literal match. Result is profile readiness, not branch coverage.",
+        "coverage_note": (
+            "tests lists discovery pointers only. result is the legacy profile summary. "
+            "acceptance requires independently reviewed case evidence for this operation."
+        ),
         "profiles": {
             p: decision(
                 results.get(name, "NOT_RUN")

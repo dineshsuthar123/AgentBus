@@ -1,0 +1,15 @@
+{
+  "version": "syndra-staging-v1",
+  "release": "exercise",
+  "namespace": "syndra-exercise",
+  "domain": "staging.example.invalid",
+  "zones": ["zone-a", "zone-b", "zone-c"],
+  "tenants": ["test-east", "test-west"],
+  "service_image": "registry.example.invalid/syndra@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "databases": "10.74.30.0/24",
+  "applications": "10.74.31.0/24",
+  "identity": "10.74.32.1/32",
+  "ingress_class": "private",
+  "ingress_namespace": "private-ingress",
+  "ingress_label": "gateway"
+}

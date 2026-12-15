@@ -2,21 +2,29 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from functools import cache
 from hashlib import sha256
 from importlib.resources import files
 from importlib.resources.abc import Traversable
-from typing import Iterator
+from time import monotonic
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from .admission import control_traffic
-from .durability import LOCAL, SYNCHRONOUS, DurabilityUnavailable, check_primary, configured_durability, durable_transaction
+from .durability import (
+    LOCAL,
+    SYNCHRONOUS,
+    DurabilityUnavailable,
+    check_primary,
+    configured_durability,
+    durable_transaction,
+)
 from .recovery_gate import RecoveryGate
-from .telemetry import measure_phase, profile_enabled
+from .telemetry import measure_phase, profile_enabled, transaction_phases
 
 SCHEMA = "syndra_enterprise"
 SERVICE_ROLE = "syndra_enterprise_service"
@@ -112,8 +120,13 @@ class Database:
             lane = "control" if self.control_pool is not None and control_traffic.get() else "execution"
             with measure_phase(f"db.{lane}.connection_acquisition"):
                 connection = stack.enter_context(self._request_pool().connection())
-            with measure_phase("db.transaction"), self._scoped(connection, tenant_id):
+            with (
+                measure_phase("db.transaction"), transaction_phases() as timings,
+                self._scoped(connection, tenant_id),
+            ):
                 yield connection
+                if timings is not None:
+                    timings["db.precommit"] = monotonic()
 
     @contextmanager
     def _scoped(self, connection: psycopg.Connection, tenant_id: str) -> Iterator[psycopg.Connection]:

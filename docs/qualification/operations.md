@@ -45,6 +45,8 @@ Cost planning for an isolated staging window assumes five 4-vCPU Linux hosts for
 
 ## Production drills
 
+Use the [staging handoff](staging.md) for offline deployment rendering, the disposable three-voter injector, required independent host observations, fleet procedures and evidence custody.
+
 1. Freeze signed images, SBOM, dependency and config hashes, runner identity, ingress policy and every identity mapping. Apply reviewed migrations under a distinct administrator. Start in quarantine. Follow [recovery incarnation](../enterprise/recovery-incarnation.md) for operator binding and [synchronous dispatch](../enterprise/postgresql-dispatch-ha.md) for strict remote application and eligible promotion. Never activate a stale binary or writer before fencing.
 2. Probe positive and negative paths from two real identities and independent observers. Exercise revocation, role changes, exact revision conflicts, lockdown and exhausted budgets. For a lost response after commit, preserve the operation identifier, stop the old writer, independently read target history and reconcile before any retry. Check for forbidden writes even after an expected refusal. Capacity rejection alone leaves authorization unproved.
 3. Inject one authorized staging fault at a time. Kill a worker after dispatch, restart a stale worker, isolate primary, partition DCS, lose quorum, promote the eligible standby only after fencing, lose a node and approach disk limits on isolated storage. Preserve acknowledged history, observer receipts and outage intervals. Stop immediately for unexpected effect, wrong tenant, unconfirmed fence, missing mandatory audit or exposure of a credential.

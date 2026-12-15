@@ -80,6 +80,7 @@ def test_unpadded(value):
     encoded = base64_encode(value)
     assert encoded == padded.rstrip(b"=")
     assert base64_decode(encoded) == raw
+    assert base64_decode(padded.decode("ascii")) == raw
 """.strip()
     + "\n"
 )
@@ -176,7 +177,9 @@ def case(name, root, out):
         report["baseline"] = python_tests(root, out / "baseline.xml")
         if name == "padding":
             path.write_text(PADDING, encoding="utf-8")
-            report["targeted"] = python_tests(root, out / "targeted.xml", str(path))
+            from .padding import grade
+
+            report.update(grade(root, out, report["baseline"]))
             encoder = root / "src/itsdangerous/encoding.py"
             original = encoder.read_bytes()
             try:
