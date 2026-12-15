@@ -18,16 +18,29 @@ from opentelemetry.trace import SpanKind
 
 from ..actions import ActionService
 from ..auth import IDENTIFIER_PATTERN
-from ..db import Database, TENANT_PATTERN
+from ..db import TENANT_PATTERN, Database
 from ..effects import load_effect_connectors
 from ..model_broker import load_model_providers
 from ..model_broker.store import ModelBroker
-from ..telemetry import configure_telemetry, measure_phase, record_queue_age, trace_context
+from ..telemetry import (
+    configure_telemetry,
+    load_claim_timing,
+    measure_phase,
+    record_queue_age,
+    trace_context,
+)
 from .model_steps import load_model_prompts, model_workflows_enabled
 from .models import digest
 from .notifications import workflow_notifications
 from .store import RuntimeStore
-from .workflow_models import COUNTER_HANDLER, DEFAULT_POOL, DIGEST_HANDLERS, MODEL_HANDLER, MODEL_POOL, VERIFIED_EFFECT_HANDLER
+from .workflow_models import (
+    COUNTER_HANDLER,
+    DEFAULT_POOL,
+    DIGEST_HANDLERS,
+    MODEL_HANDLER,
+    MODEL_POOL,
+    VERIFIED_EFFECT_HANDLER,
+)
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("syndra.enterprise.runtime")
@@ -43,8 +56,12 @@ def work_once(
         supported_kinds = (*supported_kinds, VERIFIED_EFFECT_HANDLER)
     if pool == MODEL_POOL and model_broker is not None and model_prompts:
         supported_kinds = (*supported_kinds, MODEL_HANDLER)
-    with measure_phase("workflow.claim"):
+    with load_claim_timing() as timing, measure_phase("workflow.claim"):
         claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool, supported_kinds=supported_kinds)
+        if timing is not None:
+            timing["claimed"] = claim is not None
+            if claim is not None:
+                timing["queue_age_ms"] = round(claim.queue_age * 1000, 3)
     if claim is None:
         return False
     carrier = {"traceparent": claim.traceparent} if claim.traceparent else {}

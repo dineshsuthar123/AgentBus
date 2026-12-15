@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
+from collections import Counter, defaultdict
+from pathlib import Path
 from uuid import uuid4
 
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from agentbus.enterprise.db import migrate
+from scripts.enterprise_load_diagnostics import checkpoint_starts, statement_metrics
 from scripts.enterprise_mixed_load import latency_summary
 from scripts.enterprise_patroni_acceptance import NODES, ROOT, laboratory
 
@@ -31,7 +32,7 @@ INGRESS = r'''
         default 0;
         "~^[0-9a-f]{32}$" 1;
     }
-    log_format isolated_load escape=json '{"id":"$http_x_syndra_bench_id","status":$status,'
+    log_format isolated_load escape=json '{"id":"$http_x_syndra_bench_id","status":$status,"epoch":"$msec",'
         '"lane":"$syndra_control_request","total_seconds":"$request_time",'
         '"connect_seconds":"$upstream_connect_time","header_seconds":"$upstream_header_time",'
         '"upstream_seconds":"$upstream_response_time"}';
@@ -63,6 +64,8 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
     by_id = {phase["request_id"]: phase for phase in controls.values()}
     malformed = 0
     loop_samples = []
+    sampled_requests = []
+    ingress_seconds: dict = defaultdict(Counter)
     for line in ingress.splitlines():
         if not line.startswith('{"id":'):
             continue
@@ -71,6 +74,8 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
             by_id[item["id"]].setdefault("ingress", []).append(item)
         lane = "control" if item["lane"] == "1" else "execution"
         outcome = "refused" if item["status"] == 429 else "success" if 200 <= item["status"] < 300 else "other"
+        if "epoch" in item:
+            ingress_seconds[int(float(item["epoch"])), lane, outcome][round(float(item["total_seconds"]) * 1000)] += 1
         for key in ("total_seconds", "connect_seconds", "header_seconds", "upstream_seconds"):
             times = re.findall(r"\d+(?:\.\d+)?", item[key])
             if times:
@@ -88,7 +93,10 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
             continue
         if item["id"] in by_id:
             by_id[item["id"]].setdefault("application", []).append(item)
-        outcome = "success" if 200 <= item.get("status", 0) < 300 else "other"
+        status = item.get("status", 0)
+        outcome = "refused" if status == 429 else "success" if 200 <= status < 300 else "other"
+        if len(sampled_requests) < 10_000:
+            sampled_requests.append(item)
         for key in ("admission_ms", "headers_ms", "occupied_ms"):
             if key in item:
                 groups[item["lane"], outcome, key][min(60_000, round(item[key]))] += 1
@@ -101,10 +109,15 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
         "window": "Proxy and API observations cover warmup, measurement and drain. Driver header histograms cover post-warmup responses.",
         "sampling": "Proxy includes every request with a synthetic ID. API includes control routes and approximately 1/16 of execution traffic.",
         "malformed_application_lines": malformed,
-        "event_loop_windows": loop_samples,
+        "schema_version": 2, "event_loop_windows": loop_samples, "sampled_requests": sampled_requests,
+        "proxy_seconds": [
+            {"epoch": epoch, "lane": lane, "outcome": outcome, "count": sum(hist.values()),
+             "percentiles_ms": latency_summary(hist)}
+            for (epoch, lane, outcome), hist in sorted(ingress_seconds.items())
+        ],
         "segments": [
             {"lane": lane, "outcome": outcome, "phase": phase, "count": sum(hist.values()),
-             "percentiles_ms": latency_summary(hist)}
+             ("percentiles_count" if phase.startswith("occupancy_on_") else "percentiles_ms"): latency_summary(hist)}
             for (lane, outcome, phase), hist in sorted(groups.items())
         ],
     }
@@ -166,7 +179,7 @@ def run(args) -> None:
                    *(entry for path in OVERRIDES for entry in ("-f", str(path))), "--profile", "telemetry")
 
         def shell(*command, timeout=90, check=True):
-            result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
+            result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, check=False,
                                     encoding="utf-8", errors="replace", timeout=timeout)
             if check and result.returncode:
                 safe = result.stderr[-4000:]
@@ -237,17 +250,17 @@ def run(args) -> None:
                 ingress = shell(*compose, "logs", "--since", start, "--no-color", "--no-log-prefix", "studio")
                 api = shell(*compose, "logs", "--since", start, "--no-color", "--no-log-prefix", "api")
                 report["timing"] = summarise_timings(ingress, api, report["control_timings"])
-                primary_log = lab.command("logs", "--since", start, "--no-color", primary, timeout=25)
+                worker = shell(*compose, "logs", "--since", start, "--no-color", "--no-log-prefix", "worker")
+                claims = [json.loads(line.partition("syndra-load-claim ")[2])
+                          for line in worker.splitlines() if "syndra-load-claim {" in line]
+                report["timing"]["claims"] = claims[:40_000]
+                report["timing"]["claims_truncated"] = len(claims) > 40_000
+                primary_log = lab.command("logs", "--since", start, "--timestamps", "--no-color", primary, timeout=25)
+                report["timed_checkpoints"] = checkpoint_starts(primary_log, report["measurement"])
                 lock_waits = [float(value) for value in re.findall(r"acquired [^\n]+ after ([0-9.]+) ms", primary_log)]
                 report["lock_waits"] = {"completed_waits_above_150ms": len(lock_waits), "max_ms": max(lock_waits, default=0)}
                 with lab.connect(node=primary, database=database) as conn:
-                    statements = conn.execute("""
-                        SELECT calls, total_exec_time, rows, wal_bytes::bigint AS wal_bytes
-                        FROM pg_stat_statements
-                        WHERE dbid = (SELECT oid FROM pg_database WHERE datname=current_database())
-                          AND userid = 'syndra_enterprise_service'::regrole
-                        ORDER BY total_exec_time DESC LIMIT 24
-                    """).fetchall()
+                    statements = statement_metrics(conn)
                 report["top_restricted_role_statements"] = statements
                 report.update(config=trial, primary=primary, synchronous_standby=standby)
                 write_json(case, report)

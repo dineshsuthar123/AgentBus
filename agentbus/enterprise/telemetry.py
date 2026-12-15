@@ -4,7 +4,8 @@ import os
 import re
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from time import monotonic
+from pathlib import Path
+from time import monotonic, time
 
 import anyio
 from opentelemetry import metrics, trace
@@ -57,6 +58,29 @@ def measure_phase(phase: str):
         raise
     finally:
         record_phase(phase, start, outcome=outcome)
+        if phase in {"db.organization_lock", "db.audit_head_lock"} and outcome == "ok":
+            acquired = _acquired.get()
+            if acquired is not None:
+                acquired.setdefault(phase, monotonic())
+
+
+_acquired: ContextVar[dict | None] = ContextVar("load_lock_start", default=None)
+
+
+@contextmanager
+def transaction_phases():
+    """Measure through context exit, including validation and commit confirmation."""
+    if _phases.get() is None:
+        yield None
+        return
+    acquired: dict = {}
+    token = _acquired.set(acquired)
+    try:
+        yield acquired
+    finally:
+        _acquired.reset(token)
+        for phase, start in acquired.items():
+            record_phase(phase + ".to_transaction_exit", start)
 
 
 @contextmanager
@@ -66,7 +90,7 @@ def load_request_timing(headers: list[tuple[bytes, bytes]], *, control: bool):
             or (not control and request_ids[0][-1:] != b"0")):
         yield None
         return
-    record = {"id": request_ids[0].decode("ascii"), "lane": "control" if control else "execution"}
+    record = {"id": request_ids[0].decode("ascii"), "lane": "control" if control else "execution", "epoch_s": time()}
     phases: dict = {}
     marker = _phases.set(phases)
     start = monotonic()
@@ -80,6 +104,31 @@ def load_request_timing(headers: list[tuple[bytes, bytes]], *, control: bool):
 
 def record_queue_age(kind: str, seconds: float) -> None:
     _queue_age.record(max(0, seconds), {"syndra.runtime.kind": kind})
+
+
+def _cpu_accounting() -> dict[str, int]:
+    try:
+        values = Path("/sys/fs/cgroup/cpu.stat").read_text("ascii")
+        return {k: int(v) for k, v in (s.split() for s in values.splitlines())
+                if k in {"usage_usec", "nr_periods", "nr_throttled", "throttled_usec"}}
+    except (OSError, ValueError):
+        return {}
+
+
+@contextmanager
+def load_claim_timing():
+    """Collect worker phases only when the isolated load fixture enables timing."""
+    if not _request_timings:
+        yield None
+        return
+    phases: dict = {}
+    token = _phases.set(phases)
+    observation = {"epoch_s": time(), "phases": phases, "claimed": None}
+    try:
+        yield observation
+    finally:
+        _phases.reset(token)
+        _load_log.info("syndra-load-claim %s", json.dumps(observation, separators=(",", ":")))
 
 
 @asynccontextmanager
@@ -99,6 +148,7 @@ async def monitor_event_loop():
                 observations.append(round(delay * 1000, 3))
                 if len(observations) >= 100:
                     _load_log.info("syndra-load-loop %s", json.dumps({
+                        "epoch_s": time(), "cpu": _cpu_accounting(),
                         "samples": len(observations), "max_ms": max(observations),
                         "p95_ms": sorted(observations)[94],
                     }, separators=(",", ":")))
@@ -117,8 +167,10 @@ def configure_telemetry(service_name: str = "syndra-enterprise") -> None:
         "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
     )):
         return
+    from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
+        OTLPMetricExporter,
+    )
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-    from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
     from opentelemetry.sdk.resources import Resource
