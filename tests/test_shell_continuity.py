@@ -198,3 +198,53 @@ def test_incomplete_finite_page_never_authorizes_cursor_advance(tmp_path):
     with pytest.raises(ShellConnectionError, match="Incomplete page"):
         cursor.page(LostPage(), "/events", "run")
     assert not cursor.path.exists()
+
+
+def test_cancel_review_preempts_read_and_late_result_does_not_replace_it(tmp_path):
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    from agentbus.shell.app import Workspace
+
+    async def exercise():
+        release = threading.Event()
+        stalled = threading.Event()
+        calls = []
+        run = SimpleNamespace(version=1)
+
+        def tasks(rid):
+            stalled.set()
+            assert release.wait(5)
+            return "late dashboard"
+
+        s = Session(tmp_path)
+        s.attached = True
+        s.run_id = "run"
+        s.client = SimpleNamespace(
+            stale=False,
+            tasks=tasks,
+            run=lambda rid: run,
+            cancel=lambda rid, why: calls.append((rid, why)) or "requested",
+        )
+        app = Workspace(s, reduced_motion=True)
+        async with app.run_test(size=(132, 34)) as pilot:
+            app.request("tasks")
+            try:
+                assert await asyncio.to_thread(stalled.wait, 2)
+                app.request("cancel operator")
+                for _ in range(100):
+                    if s.review and not app.busy:
+                        break
+                    await asyncio.sleep(0.01)
+                assert s.review and not calls
+                code = s.review.code
+            finally:
+                release.set()
+            await app.workers.wait_for_complete()
+            assert s.review.code == code and app.focused.id == "confirm"
+            await pilot.press(*code, "enter")
+            await app.workers.wait_for_complete()
+            assert calls == [("run", "operator")] and s.pages == "requested"
+
+    asyncio.run(exercise())
