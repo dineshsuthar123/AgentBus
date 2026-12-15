@@ -2,8 +2,8 @@
 
 import logging
 import os
-import signal
 import sys
+import threading
 import time
 
 import psycopg
@@ -30,8 +30,11 @@ def wait_for_schema() -> int:
 
 
 if __name__ == "__main__":
-    # Bound even a stalled query on the Linux service image. Never log connection details.
-    signal.alarm(150)
+    # Linux PID 1 ignores the default SIGALRM action. Bound stalled driver calls
+    # independently of the main thread, without logging connection details.
+    watchdog = threading.Timer(150, os._exit, args=(1,))
+    watchdog.daemon = True
+    watchdog.start()
     logging.disable(logging.CRITICAL)
     try:
         status = wait_for_schema()

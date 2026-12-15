@@ -1,7 +1,10 @@
 """The Helm worker init must honor the service schema and recovery checks."""
 
 import logging
+import os
 import runpy
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import call, patch
 
@@ -21,7 +24,7 @@ def run_check(monkeypatch, capsys, *, startup=None, check=None):
     with (
         patch("agentbus.enterprise.db.Database", autospec=True) as database,
         patch("time.sleep") as sleep,
-        patch("signal.alarm", create=True) as alarm,
+        patch("threading.Timer") as timer,
         pytest.raises(SystemExit) as exit_status,
     ):
         db = database.return_value
@@ -31,7 +34,9 @@ def run_check(monkeypatch, capsys, *, startup=None, check=None):
             runpy.run_path(str(CHECK), run_name="__main__")
         finally:
             logging.disable(previous_level)
-    alarm.assert_called_once_with(150)
+    timer.assert_called_once_with(150, os._exit, args=(1,))
+    assert timer.return_value.daemon is True
+    timer.return_value.start.assert_called_once_with()
     out, err = capsys.readouterr()
     assert not out
     assert err == (
@@ -67,6 +72,34 @@ def test_invalid_dsn_does_not_leak_or_approve_startup(monkeypatch, capsys):
     status, calls = run_check(monkeypatch, capsys, startup=ValueError(DSN))
     assert status == 1
     assert calls == [call.open(), call.close()]
+
+
+def test_watchdog_terminates_a_stalled_probe():
+    # Exercise the real forced exit in a child process with an accelerated clock.
+    child = """
+import os, runpy, sys, threading, time
+from unittest.mock import patch
+
+timer = threading.Timer
+os.environ["SYNDRA_ENTERPRISE_DSN"] = "synthetic"
+with patch("agentbus.enterprise.db.Database") as db:
+    def stalled():
+        print("checking", flush=True)
+        time.sleep(30)
+    db.return_value.check.side_effect = stalled
+    threading.Timer = lambda seconds, *a, **kw: timer(seconds / 300, *a, **kw)
+    runpy.run_path(sys.argv[1], run_name="__main__")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", child, str(CHECK)],
+        cwd=CHART.parents[2],
+        check=False,
+        capture_output=True,
+        timeout=20,
+    )
+    assert result.returncode == 1
+    assert result.stdout.strip() == b"checking"
+    assert not result.stderr
 
 
 def test_all_worker_pools_use_restricted_init():
