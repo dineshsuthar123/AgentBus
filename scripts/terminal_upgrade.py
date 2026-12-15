@@ -31,8 +31,10 @@ def inspect_origin(expected: str) -> dict:
     import syndra
 
     for package in (agentbus, syndra):
+        location = package.__file__
         require(
-            Path(package.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()),
+            location is not None
+            and Path(location).resolve().is_relative_to(Path(sys.prefix).resolve()),
             "Imported from outside the isolated installation",
         )
     dist = metadata.distribution("syndra")
@@ -106,7 +108,7 @@ def invalid_schemas(parent: Path) -> list[str]:
 
 
 def probe(phase: str, expected: str) -> dict:
-    from agentbus.execution.models import RunRecord
+    from agentbus.execution.models import RunRecord, RunStatus
     from agentbus.execution.state_store import StateStore
     from agentbus.intelligence.migrations import apply_migrations
     from agentbus.intelligence.schema import LATEST_SCHEMA_VERSION
@@ -136,7 +138,7 @@ def probe(phase: str, expected: str) -> dict:
                 original_task="Review 日本語",
                 model="deterministic",
                 workspace=str(root),
-                status="succeeded",
+                status=RunStatus.SUCCEEDED,
                 reviewer_status="approved",
             )
         )

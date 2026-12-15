@@ -163,7 +163,10 @@ def drill(parent: Path, workspace: Path | None = None):
         and (workspace / "module.py").read_text().strip() == "VALUE = 2",
         "Independent marker or candidate mismatch",
     )
-    restored.acknowledge_restore(restored.restore_review_id())
+    review_id = restored.restore_review_id()
+    if not review_id:
+        raise RuntimeError("Restored snapshot has no quarantine review identity")
+    restored.acknowledge_restore(review_id)
     cli("resume", run_id, "--config", str(config))
     terminal = checkpoint(restored, parent / "terminal", run_id)
     record = terminal.get_run(run_id)

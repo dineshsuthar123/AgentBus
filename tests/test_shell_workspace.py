@@ -130,6 +130,8 @@ def test_keyboard_review_resize_and_paste(tmp_path):
         async with app.run_test(size=(134, 38)) as pilot:
             await pilot.pause()
             assert app.query_one("#rail").display
+            for field in ("#palette", "#confirm", "#task"):
+                assert not app.query_one(field).cursor_blink
             await pilot.press(*"tru", "f5", "enter")
             await pilot.pause()
             assert s.review and app.focused.id == "confirm"

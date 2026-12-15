@@ -52,7 +52,7 @@ class SafeInput(Input):
 
 
 class Composer(TextArea):
-    def _on_paste(self, event: events.Paste) -> None:
+    async def _on_paste(self, event: events.Paste) -> None:
         event.prevent_default()
         event.stop()
         self.insert(visible(event.text))
@@ -171,6 +171,10 @@ class Workspace(App):
 
     def on_mount(self):
         self.screen.set_class(self.mono, "mono")
+        if self.animation_level == "none":
+            for field in self.query("Input, TextArea"):
+                if isinstance(field, (Input, TextArea)):
+                    field.cursor_blink = False
         self.query_one("#confirm").display = False
         self.composer(False)
         self.refresh_context()
