@@ -21,6 +21,7 @@ TESTS = (
     "test_external_effects.py::test_effect_recovery_under_authenticated_traffic",
     "test_runtime.py",
     "test_authority_kernel.py",
+    "test_admission.py",
     "test_workflow_counter.py",
     "test_workflows.py",
     "test_action_recovery.py",
