@@ -68,12 +68,14 @@ class IdleShutdownMonitor:
         *,
         poll_seconds: float = 1.0,
         has_active_work: Callable[[], bool] | None = None,
+        parent_detached: threading.Event | None = None,
     ):
         self.server = server
         self.app = app
         self.timeout_seconds = timeout_seconds
         self.poll_seconds = poll_seconds
         self.has_active_work = has_active_work or (lambda: False)
+        self.parent_detached = parent_detached
         self._stop = threading.Event()
         self._thread = threading.Thread(
             target=self._run,
@@ -82,7 +84,7 @@ class IdleShutdownMonitor:
         )
 
     def start(self) -> None:
-        if self.timeout_seconds > 0:
+        if self.timeout_seconds > 0 or self.parent_detached is not None:
             self._thread.start()
 
     def stop(self) -> None:
@@ -98,6 +100,10 @@ class IdleShutdownMonitor:
 
     def should_shutdown(self) -> bool:
         if self.has_active_work():
+            return False
+        if self.parent_detached is not None and self.parent_detached.is_set():
+            return True
+        if self.timeout_seconds <= 0:
             return False
         last_activity = float(getattr(self.app.state, "last_activity", 0.0))
         return time.monotonic() - last_activity >= self.timeout_seconds

@@ -44,7 +44,8 @@ class _NoDispatchSupervisor:
         self.cancellations: list[object] = []
         self.resumptions: list[object] = []
 
-    def submit(self, request):
+    def submit(self, request, *, authorize):
+        authorize()
         self.submissions.append(request)
         raise AssertionError("invalid fuzz requests must not reach run submission")
 
@@ -52,7 +53,8 @@ class _NoDispatchSupervisor:
         self.cancellations.append((run_id, reason))
         raise AssertionError("invalid fuzz requests must not reach cancellation")
 
-    def resume(self, run_id):
+    def resume(self, run_id, *, authorize):
+        authorize()
         self.resumptions.append(run_id)
         raise AssertionError("invalid fuzz requests must not reach resume")
 

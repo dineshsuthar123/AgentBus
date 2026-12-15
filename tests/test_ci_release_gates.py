@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from fnmatch import fnmatchcase
 import re
 from pathlib import Path
 
@@ -77,7 +76,7 @@ def test_windows_full_suite_has_bounded_budget_without_skipping_checks() -> None
     assert "fail-fast: false" in windows_job
     assert "python -X utf8=0 -m pytest tests/test_unicode_encoding_matrix.py" in windows_job
     assert "run: python -m pytest\n" in windows_job
-    assert 'python -m pip install -e ".[dev,ide,enterprise]"' in windows_job
+    assert 'python -m pip install -e ".[dev,ide,enterprise,shell]"' in windows_job
     assert "python -m compileall -q syndra agentbus" in windows_job
     assert "--suite core-offline --variant durable-parallel-fake" in windows_job
     assert "git diff --check" in windows_job
@@ -191,18 +190,7 @@ def test_enterprise_push_workflows_and_provenance_use_the_same_branches() -> Non
 def test_enterprise_pr_paths_include_verification_and_acceptance_changes() -> None:
     preview = WORKFLOW.with_name("enterprise-preview.yml").read_text(encoding="utf-8")
     pr_trigger = preview.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0]
-    patterns = re.findall(r"(?m)^\s+- '([^']+)'$", pr_trigger)
-    changed = (
-        "scripts/verify_enterprise_candidate.py",
-        "scripts/install_smoke.py",
-        "scripts/enterprise_invoice_artifact.py",
-        "scripts/enterprise_mediation_acceptance.py",
-        "scripts/enterprise_patroni_acceptance.py",
-        "tests/enterprise/test_downloaded_invoice_artifact.py",
-        "tests/test_enterprise_candidate_verification.py",
-        "tests/test_ci_release_gates.py",
-        ".github/workflows/ci.yml",
-        ".github/workflows/enterprise-preview.yml",
-        ".github/workflows/enterprise-delivery-observation.yml",
-    )
-    assert all(any(fnmatchcase(path, pattern) for pattern in patterns) for path in changed)
+    assert not any(line.strip() and not line.strip().startswith("#")
+                   for line in pr_trigger.splitlines()), "Enterprise checks must start on every PR"
+    assert "agentbus/runtime" not in pr_trigger
+    assert "Terminal wheel /" in WORKFLOW.read_text(encoding="utf-8")

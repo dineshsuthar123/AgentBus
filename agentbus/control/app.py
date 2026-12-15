@@ -127,7 +127,9 @@ from agentbus.control.studio import BrowserSessions, launch_browser_exchange, lo
 from agentbus.control.admission import ControlAdmission, ControlAdmissionMiddleware
 from agentbus.execution.engine import DurableExecutionEngine
 from agentbus.execution.models import ApprovalOutcome
-from agentbus.execution.state_store import InvalidRunHistoryError, StateStoreBusyError, StateStoreError
+from agentbus.execution.state_store import (
+    InvalidRunHistoryError, StateStoreBusyError, StateStoreError, SubmissionContextError,
+)
 from agentbus.git.repository import GitRepositoryError
 from agentbus.mcp.server import AgentBusMcpServer
 from agentbus.replay.session import ReplaySessionStatus
@@ -235,6 +237,20 @@ def create_app(
     async def repair_error_handler(_request: Request, exc: RepairError):
         return _error_json(JSONResponse, code=exc.code, message=str(exc), status_code=exc.status)
 
+    def authenticate_local(request: Request) -> str:
+        if request.headers.get("authorization") or not request.cookies.get("syndra_session"):
+            authenticator.authenticate(request.headers)
+            return "bearer"
+        if request.headers.get("host") != urlsplit(browser_sessions.origin).netloc:
+            raise ControlPlaneForbiddenError("Studio host does not match this daemon.")
+        browser_sessions.authenticate(
+            request.cookies.get("syndra_session"),
+            origin=request.headers.get("origin"),
+            fetch_site=request.headers.get("sec-fetch-site"),
+            mutation=request.method not in {"GET", "HEAD", "OPTIONS"},
+        )
+        return "studio"
+
     @app.middleware("http")
     async def secure_local_request(request: Request, call_next):
         app.state.last_activity = time.monotonic()
@@ -253,17 +269,7 @@ def create_app(
             )
             public_exchange = request.url.path == "/studio/session/exchange"
             if request.url.path != "/health" and not public_studio and not public_exchange:
-                if request.headers.get("authorization") or not request.cookies.get("syndra_session"):
-                    authenticator.authenticate(request.headers)
-                else:
-                    if request.headers.get("host") != urlsplit(browser_sessions.origin).netloc:
-                        raise ControlPlaneForbiddenError("Studio host does not match this daemon.")
-                    browser_sessions.authenticate(
-                        request.cookies.get("syndra_session"),
-                        origin=request.headers.get("origin"),
-                        fetch_site=request.headers.get("sec-fetch-site"),
-                        mutation=request.method not in {"GET", "HEAD", "OPTIONS"},
-                    )
+                authenticate_local(request)
             body_is_bounded = await _buffer_bounded_request_body(request)
         except (ControlPlaneError, ValueError) as exc:
             status_code = getattr(exc, "status_code", 400)
@@ -318,6 +324,10 @@ def create_app(
             status_code=exc.status_code,
             headers=exc.headers,
         )
+
+    @app.exception_handler(SubmissionContextError)
+    async def submission_context_error(_request: Request, exc: SubmissionContextError):
+        return _error_json(JSONResponse, code="forbidden", message=str(exc), status_code=403)
 
     @app.exception_handler(StateStoreError)
     @app.exception_handler(GitRepositoryError)
@@ -711,8 +721,13 @@ def create_app(
         return query_service.check_mcp_server(server_id)
 
     @app.post(f"{API_PREFIX}/runs", response_model=RunAcceptedResponse, status_code=202)
-    def create_run(request: RunCreateRequest) -> RunAcceptedResponse:
-        return supervisor.submit(request)
+    def create_run(request: RunCreateRequest, http: Request) -> RunAcceptedResponse:
+        return supervisor.submit(request, authorize=lambda: authenticate_local(http))
+
+    @app.post(f"{API_PREFIX}/run-requests/resolve", response_model=RunAcceptedResponse)
+    def resolve_run_request(request: RunCreateRequest, http: Request) -> RunAcceptedResponse:
+        """Look up the complete original keyed request without admitting work."""
+        return supervisor.resolve_submission(request, authorize=lambda: authenticate_local(http))
 
     @app.get(f"{API_PREFIX}/runs", response_model=RunListResponse)
     def list_runs(
@@ -900,10 +915,10 @@ def create_app(
         return query_service.capture_regression_fixture(run_id, request)
 
     @app.post(f"{API_PREFIX}/runs/{{run_id}}/resume", response_model=ResumeResponse)
-    def resume_run(run_id: str) -> ResumeResponse:
+    def resume_run(run_id: str, http: Request) -> ResumeResponse:
         if query_service.get_run(run_id).workflow_type == "customer_repair":
             raise RepairError("Use Customer repair to reconcile this plan. Coding resume cannot dispatch customer corrections.", status=409)
-        return supervisor.resume(run_id)
+        return supervisor.resume(run_id, authorize=lambda: authenticate_local(http))
 
     @app.post(f"{API_PREFIX}/runs/{{run_id}}/cancel", response_model=CancelResponse)
     def cancel_run(

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import Field, StrictBool
 
+from agentbus.tools import verification
 from agentbus.tools.protocol import (
-    ToolArtifact,
     ToolApprovalRequest,
+    ToolArtifact,
     ToolAuditRecord,
     ToolCancellationSnapshot,
     ToolCapability,
@@ -26,9 +26,13 @@ from agentbus.tools.protocol import (
     ToolVersion,
     capability_fingerprint,
     idempotency_key_sha256,
-    sha256_json,
     safe_protocol_dict,
+    sha256_json,
 )
+from agentbus.tools.verification import SummaryFormat, summarize_execution
+
+# Keep the historical parser import path for existing verification clients.
+_pytest_counts = verification._pytest_counts
 
 
 class ToolInvocationRecord(ToolProtocolModel):
@@ -168,30 +172,9 @@ def invocation_record_values(
     }
 
 
-# Accept only a complete pytest terminal summary. Never retain a line of
-# subprocess text or interpret diagnostic text as an authorization to pass.
-_PYTEST_COUNT = re.compile(
-    r"([0-9]{1,8}) (passed|failed|skipped|xfailed|xpassed|errors?|warnings?|deselected)"
-)
-
-
-def _pytest_counts(stdout: str) -> dict[str, int]:
-    last = stdout.rstrip().rsplit("\n", 1)[-1].strip("= ")
-    if len(last) > 512:
-        return {}
-    counts, _, duration = last.partition(" in ")
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?s(?: \([0-9:]+\))?", duration):
-        return {}
-    parsed = {}
-    for item in counts.split(", "):
-        match = _PYTEST_COUNT.fullmatch(item)
-        if not match or match[2] in parsed:
-            return {}
-        parsed[match[2]] = int(match[1])
-    return parsed
-
-
 class VerificationSummary(ToolProtocolModel):
+    # Prior records only parsed pytest. No missing or empty counts can pass.
+    summary_format: SummaryFormat | None = "pytest"
     passed: StrictBool | None
     skipped: StrictBool
     stdout_truncated: StrictBool
@@ -229,12 +212,17 @@ def safe_persisted_tool_result(
     }
     if verification:
         passed = structured_output.get("passed")
+        summary_format, counts = summarize_execution(
+            result.stdout, result.stderr,
+            truncated=result.stdout_truncated or result.stderr_truncated,
+        )
         summary["verification"] = VerificationSummary(
+            summary_format=summary_format,
             passed=passed if type(passed) is bool else None,
             skipped=structured_output.get("skipped") is True,
             stdout_truncated=result.stdout_truncated,
             stderr_truncated=result.stderr_truncated,
-            test_counts={} if result.stdout_truncated else _pytest_counts(result.stdout),
+            test_counts=counts,
         ).model_dump()
     return ToolResult(
         invocation_id=result.invocation_id,

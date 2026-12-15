@@ -30,6 +30,8 @@ spec:
         {{- include "syndra.podSecurity" . | nindent 8 }}
         runAsUser: 10001
         runAsGroup: 10001
+      initContainers:
+        {{- include "syndra.schemaInit" (dict "root" . "component" "siem" "resources" .Values.siem.resources) | nindent 8 }}
       containers:
         - name: siem
           image: {{ required "api.image must specify an enterprise service image" .Values.api.image | quote }}
@@ -37,10 +39,7 @@ spec:
           securityContext:
             {{- include "syndra.containerSecurity" . | nindent 12 }}
           env:
-            - name: SYNDRA_ENTERPRISE_DSN
-              {{- include "syndra.secret" (dict "name" .Values.api.existingSecret "key" .Values.api.dsnKey) | nindent 14 }}
-            - name: SYNDRA_ENTERPRISE_DB_DURABILITY
-              value: {{ .Values.databaseDurability | quote }}
+            {{- include "syndra.databaseEnv" . | nindent 12 }}
             - name: SYNDRA_ENTERPRISE_SIEM_TENANTS
               value: {{ required "siem.tenants must explicitly list permitted organizations" .Values.siem.tenants | quote }}
             - name: SYNDRA_ENTERPRISE_SIEM_COLLECTORS_FILE

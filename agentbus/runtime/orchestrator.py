@@ -1853,8 +1853,22 @@ class MultiAgentOrchestrator:
                     record = self.state_store.get_tool_invocation(run_id, expected_id)
                 except StateStoreError as exc:
                     raise invalid from exc
+                persisted = (
+                    record.safe_result.structured_output.get("verification")
+                    if record.safe_result is not None else None
+                )
                 if (
                     evidence.get("status") != "passed"
+                    or not isinstance(persisted, dict)
+                    or persisted.get("passed") is not True
+                    or persisted.get("skipped") is not False
+                    or proof.get("summary_format") != persisted.get("summary_format")
+                    or not isinstance(proof.get("test_counts"), dict)
+                    or sha256_json(proof["test_counts"]) != sha256_json(persisted.get("test_counts"))
+                    or proof.get("execution_status") != ToolInvocationStatus.SUCCEEDED.value
+                    or type(proof.get("exit_code")) is not int or proof["exit_code"] != 0
+                    or not isinstance(evidence.get("candidate_identity_sha256"), str)
+                    or len(evidence["candidate_identity_sha256"]) != 64
                     or evidence.get("task_id") != task.task_id
                     or evidence.get("attempt_id") != attempt.attempt_id
                     or evidence.get("invocation_key") != key

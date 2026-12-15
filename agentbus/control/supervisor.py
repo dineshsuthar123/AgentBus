@@ -14,6 +14,7 @@ from agentbus.config import AgentBusConfig
 from agentbus.control.authentication import safe_error_message
 from agentbus.control.errors import (
     ControlPlaneConflictError,
+    ControlPlaneForbiddenError,
     ControlPlaneNotFoundError,
     ControlPlaneUnavailableError,
 )
@@ -24,6 +25,9 @@ from agentbus.control.models import (
     RunCreateRequest,
 )
 from agentbus.control.services import WorkspaceService, cancellation_lifecycle
+from agentbus.control.submissions import (
+    Authorize, accepted, context_digest, embedded_caller, submission_identity,
+)
 from agentbus.execution.cancellation import (
     CancellationRequested,
     CancellationState,
@@ -39,7 +43,9 @@ from agentbus.execution.models import (
     TaskStatus,
     utc_now,
 )
-from agentbus.execution.state_store import RunNotFoundError, StateStore, StateStoreError
+from agentbus.execution.state_store import (
+    RunNotFoundError, StateStore, StateStoreError, SubmissionIdentity,
+)
 from agentbus.git.repository import GitRepository, GitRepositoryError
 from agentbus.memory.run_log import RunLogger
 from agentbus.models.errors import ModelCancellationError
@@ -91,7 +97,7 @@ class AgentBusRunBackend:
         self.cancellations = CancellationRegistry(self.store)
         self.reconciled_submissions = (
             tuple(self._reconcile_interrupted_submissions())
-            if reconcile_interrupted
+            if reconcile_interrupted and self.store.restore_review_id() is None
             else ()
         )
 
@@ -103,32 +109,49 @@ class AgentBusRunBackend:
         request: RunCreateRequest,
         run_id: str,
     ) -> None:
+        if request.submission_key is not None:
+            raise ControlPlaneConflictError("A keyed submission requires an atomic reservation.")
         self.prepare(run_id)
-        if not request.durable:
-            return
-        config = self._config_for(request)
-        self.store.create_run(
-            RunRecord(
-                run_id=run_id,
-                original_task=request.task,
-                workflow_type=request.workflow,
-                model=config.resolve_model("coder"),
-                workspace=str(config.workspace_path),
-                graph_data={"version": 1, "tasks": []},
-                metadata={
-                    "control_request": request.model_dump(
-                        mode="json",
-                        exclude={"metadata"},
-                    ),
-                    "model_routing": config.safe_model_summary(),
-                    "control_submission": {
-                        "durable": True,
-                        "state": "planning",
-                    },
-                },
-            )
+        if request.durable:
+            self.store.create_run(self._provisional_run(request, run_id))
+            self.cancellations.synchronize(run_id)
+
+    def control_context(self, authorize: Authorize, run_id: str | None = None) -> str:
+        digest = context_digest(self.base_config, self.store.database_path, authorize())
+        self.store.check_control_context(digest, run_id)
+        return digest
+
+    def reserve(self, request: RunCreateRequest, run_id: str,
+                identity: SubmissionIdentity) -> tuple[RunRecord, bool]:
+        run, created = self.store.reserve_submission(
+            identity, self._provisional_run(request, run_id)
         )
-        self.cancellations.synchronize(run_id)
+        if created:
+            self.prepare(run_id)
+            self.cancellations.synchronize(run_id)
+        return run, created
+
+    def _provisional_run(self, request: RunCreateRequest, run_id: str) -> RunRecord:
+        config = self._config_for(request)
+        return RunRecord(
+            run_id=run_id,
+            original_task=request.task,
+            workflow_type=request.workflow,
+            model=config.resolve_model("coder"),
+            workspace=str(config.workspace_path),
+            graph_data={"version": 1, "tasks": []},
+            metadata={
+                "control_request": request.model_dump(
+                    mode="json",
+                    exclude={"metadata", "submission_key"},
+                ),
+                "model_routing": config.safe_model_summary(),
+                "control_submission": {
+                    "durable": request.durable,
+                    "state": "planning",
+                },
+            },
+        )
 
     def execute_new(self, request: RunCreateRequest, run_id: str) -> None:
         config = self._config_for(request)
@@ -348,7 +371,7 @@ class AgentBusRunBackend:
             metadata={
                 "control_request": request.model_dump(
                     mode="json",
-                    exclude={"metadata"},
+                    exclude={"metadata", "submission_key"},
                 ),
                 "model_routing": config.safe_model_summary(),
                 "tool_runtime": {
@@ -358,7 +381,10 @@ class AgentBusRunBackend:
                 },
             },
         )
-        self.store.create_run_with_tasks(run, [task])
+        if request.submission_key is None:
+            self.store.create_run_with_tasks(run, [task])
+        else:
+            self.store.finalize_provisional_run(run, [task])
         self.cancellations.synchronize(run_id)
         cancellation = self.cancellations.get(run_id)
         if cancellation.is_requested:
@@ -533,7 +559,7 @@ class AgentBusRunBackend:
             metadata={
                 "control_request": request.model_dump(
                     mode="json",
-                    exclude={"metadata"},
+                    exclude={"metadata", "submission_key"},
                 ),
                 "model_routing": config.safe_model_summary(),
                 "cancelled_before_planning_completed": True,
@@ -544,18 +570,22 @@ class AgentBusRunBackend:
 
     def _reconcile_interrupted_submissions(self) -> list[str]:
         reconciled: list[str] = []
-        for run in self.store.list_runs(status=RunStatus.PENDING, limit=1_000):
-            submission = run.metadata.get("control_submission")
-            if (
-                isinstance(submission, dict)
-                and submission.get("state") == "planning"
-            ):
-                self._fail_planning_submission(
-                    run.run_id,
-                    "Planning was interrupted by a daemon restart and was not rerun.",
-                    event_type="durable_planning_restart_reconciled",
-                )
-                reconciled.append(run.run_id)
+        cursor = None
+        while True:
+            page, cursor = self.store.page_runs(
+                status=RunStatus.PENDING.value, limit=100, cursor=cursor,
+            )
+            for run in page:
+                submission = run.metadata.get("control_submission")
+                if isinstance(submission, dict) and submission.get("state") == "planning":
+                    self._fail_planning_submission(
+                        run.run_id,
+                        "Planning was interrupted by a daemon restart and was not rerun.",
+                        event_type="durable_planning_restart_reconciled",
+                    )
+                    reconciled.append(run.run_id)
+            if cursor is None:
+                break
         return reconciled
 
     def _fail_planning_submission(
@@ -617,7 +647,40 @@ class BackgroundRunSupervisor:
         self._closed = False
         self._max_background_runs = max_background_runs
 
-    def submit(self, request: RunCreateRequest) -> RunAcceptedResponse:
+    def submit(self, request: RunCreateRequest, *,
+               authorize: Authorize = embedded_caller) -> RunAcceptedResponse:
+        return self._submit(request, authorize, resolve_only=False)
+
+    def resolve_submission(self, request: RunCreateRequest, *,
+                           authorize: Authorize = embedded_caller) -> RunAcceptedResponse:
+        if request.submission_key is None:
+            raise ControlPlaneConflictError("Submission reconciliation requires a key.")
+        return self._submit(request, authorize, resolve_only=True)
+
+    def _authorize(self, authorize: Authorize, run_id: str | None = None) -> str:
+        if isinstance(self.backend, AgentBusRunBackend):
+            return self.backend.control_context(authorize, run_id)
+        return authorize()
+
+    def _dispatch(self, run_id: str, request: RunCreateRequest | None,
+                  authorize: Authorize, context: str) -> None:
+        try:
+            if self._authorize(authorize, run_id) != context:
+                raise ControlPlaneForbiddenError("Submission authority changed before dispatch.")
+        except Exception:
+            if request is not None and isinstance(self.backend, AgentBusRunBackend):
+                self.backend._fail_planning_submission(
+                    run_id, "Dispatch authorization could not be confirmed.",
+                    event_type="control_dispatch_blocked",
+                )
+            raise
+        if request is None:
+            self.backend.resume(run_id)
+        else:
+            self.backend.execute_new(request, run_id)
+
+    def _submit(self, request: RunCreateRequest, authorize: Authorize, *,
+                resolve_only: bool) -> RunAcceptedResponse:
         with self._lock:
             self._ensure_open()
         workspace = self.workspace_service.validate(
@@ -630,10 +693,26 @@ class BackgroundRunSupervisor:
         run_id = uuid.uuid4().hex
         created_at = utc_now()
         prepared_request = request.model_copy(
-            update={"workspace": workspace.workspace}
+            update={"workspace": workspace.workspace}, deep=True,
         )
         with self._lock:
             self._ensure_open()
+            context = self._authorize(authorize)
+            identity = None
+            if prepared_request.submission_key is not None:
+                if not isinstance(self.backend, AgentBusRunBackend):
+                    raise ControlPlaneUnavailableError("Persistent submissions are unavailable.")
+                identity = submission_identity(
+                    prepared_request, self.backend._config_for(prepared_request), context,
+                )
+                # A retry must work even while the original owns the last slot.
+                existing = self.backend.store.resolve_submission(identity)
+                if existing is not None:
+                    if self._authorize(authorize, existing.run_id) != context:
+                        raise ControlPlaneForbiddenError("Submission authority changed.")
+                    return accepted(existing)
+            if resolve_only:
+                raise ControlPlaneNotFoundError("No matching submission is recorded.")
             self._ensure_capacity()
             self._claim_workspace(run_id, workspace.workspace)
             try:
@@ -643,17 +722,28 @@ class BackgroundRunSupervisor:
                     None,
                 )
                 prepare = getattr(self.backend, "prepare", None)
-                if prepare_submission is not None:
+                if identity is not None and isinstance(self.backend, AgentBusRunBackend):
+                    run, created = self.backend.reserve(prepared_request, run_id, identity)
+                    if not created:
+                        self._release(run_id, workspace.workspace)
+                        if self._authorize(authorize, run.run_id) != context:
+                            raise ControlPlaneForbiddenError("Submission authority changed.")
+                        return accepted(run)
+                    created_at = run.created_at
+                elif prepare_submission is not None:
                     prepare_submission(prepared_request, run_id)
                 elif prepare is not None:
                     prepare(run_id)
                 future = self._executor.submit(
-                    self.backend.execute_new,
-                    prepared_request,
-                    run_id,
+                    self._dispatch, run_id, prepared_request, authorize, context,
                 )
             except Exception:
                 self._release(run_id, workspace.workspace)
+                if identity is not None and isinstance(self.backend, AgentBusRunBackend):
+                    self.backend._fail_planning_submission(
+                        run_id, "Run admission was interrupted before dispatch.",
+                        event_type="control_dispatch_interrupted",
+                    )
                 raise
             active = ActiveRun(
                 run_id=run_id,
@@ -673,7 +763,8 @@ class BackgroundRunSupervisor:
             created_at=created_at,
         )
 
-    def resume(self, run_id: str) -> ResumeResponse:
+    def resume(self, run_id: str, *, authorize: Authorize = embedded_caller) -> ResumeResponse:
+        context = self._authorize(authorize, run_id)
         try:
             workspace = str(Path(self.backend.workspace_for(run_id)).resolve())
         except RunNotFoundError as exc:
@@ -685,7 +776,7 @@ class BackgroundRunSupervisor:
             self._ensure_capacity()
             self._claim_workspace(run_id, workspace)
             try:
-                future = self._executor.submit(self.backend.resume, run_id)
+                future = self._executor.submit(self._dispatch, run_id, None, authorize, context)
             except Exception:
                 self._release(run_id, workspace)
                 raise

@@ -45,6 +45,13 @@ weights, VS Code, or system packages.
 
 [Installation guide](docs/getting-started/install.md)
 
+## Terminal workspace
+
+Install from the candidate checkout with `python -m pip install -e ".[shell]"`.
+Open `syndra shell --workspace .` and inspect the directory before using `trust`.
+For a linear interface, add `--plain`. See [the walkthrough](docs/terminal.md),
+[connection security](docs/shell-connections.md) and [release gates](docs/qualification/README.md).
+
 ## Five-Minute Quickstart
 
 Prove the full local workflow without credentials or network access:

@@ -6,9 +6,11 @@ import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from agentbus._failure_injection import FailureProbe
@@ -246,6 +248,21 @@ def _domain_decode(description: str) -> Callable:
     return decorate
 
 
+@dataclass(frozen=True)
+class SubmissionIdentity:
+    key_digest: str
+    context_digest: str
+    request_digest: str
+
+
+class SubmissionContextError(StateStoreError):
+    """The caller or policy differs from the scope that admitted this run."""
+
+
+class SubmissionConflictError(StateStoreError):
+    """The key is reserved for another request or a retired run."""
+
+
 class StateStore:
     """SQLite repository for durable runs.
 
@@ -377,12 +394,24 @@ class StateStore:
             raise StateStoreError("State database backup must use a different path.")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            with self._connection() as source:
-                backup = sqlite3.connect(target)
+            # Never publish a readable snapshot between the online backup and
+            # the quarantine commit, or pair it with stale WAL/rollback files.
+            if any(Path(str(target) + suffix).exists() for suffix in ("", "-wal", "-shm", "-journal")):
+                raise StateStoreError("Choose a new backup destination without SQLite sidecars.")
+            with TemporaryDirectory(dir=target.parent) as staging, self._connection() as source:
+                snapshot = Path(staging) / "snapshot.db"
+                backup = sqlite3.connect(snapshot)
                 try:
                     source.backup(backup)
+                    backup.execute("PRAGMA journal_mode = DELETE")
+                    with backup:
+                        backup.execute(
+                            "INSERT OR REPLACE INTO schema_metadata(key, value) VALUES (?, ?)",
+                            ("control_restore_quarantine", uuid.uuid4().hex),
+                        )
                 finally:
                     backup.close()
+                snapshot.rename(target)
         except (OSError, sqlite3.Error) as exc:
             raise StateStoreError(f"Unable to back up state database to '{target}'.") from exc
         return target
@@ -444,6 +473,85 @@ class StateStore:
             except sqlite3.Error as exc:
                 connection.rollback()
                 raise StateStoreError("Unable to update durable state.") from exc
+
+    def restore_review_id(self) -> str | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT value FROM schema_metadata WHERE key = 'control_restore_quarantine'"
+            ).fetchone()
+            return row[0] if row is not None else None
+
+    def acknowledge_restore(self, review_id: str) -> None:
+        """Offline operator action after independently reconciling external effects."""
+        with self._write_transaction() as connection:
+            deleted = connection.execute(
+                "DELETE FROM schema_metadata WHERE key = 'control_restore_quarantine' AND value = ?",
+                (review_id,),
+            )
+            if not review_id or deleted.rowcount != 1:
+                raise StateStoreError("Restore review identity is missing or stale.")
+
+    @staticmethod
+    def _check_control_context(connection: sqlite3.Connection, context_digest: str,
+                               run_id: str | None = None) -> None:
+        if connection.execute(
+            "SELECT 1 FROM schema_metadata WHERE key = 'control_restore_quarantine'"
+        ).fetchone():
+            raise SubmissionContextError("Local restore requires independent review.")
+        if run_id is not None:
+            row = connection.execute(
+                "SELECT context_digest FROM control_submissions WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is not None and row[0] != context_digest:
+                raise SubmissionContextError("The current context cannot access this submission.")
+
+    def check_control_context(self, context_digest: str, run_id: str | None = None) -> None:
+        with self._connection() as connection:
+            self._check_control_context(connection, context_digest, run_id)
+
+    def _lookup_submission(self, connection: sqlite3.Connection,
+                           identity: SubmissionIdentity) -> RunRecord | None:
+        self._check_control_context(connection, identity.context_digest)
+        row = connection.execute(
+            "SELECT * FROM control_submissions WHERE key_digest = ?", (identity.key_digest,)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["context_digest"] != identity.context_digest:
+            raise SubmissionContextError("The current context cannot access this submission.")
+        if row["request_digest"] != identity.request_digest:
+            raise SubmissionConflictError("The submission key is bound to a different request.")
+        run = connection.execute(
+            "SELECT * FROM runs WHERE run_id = ? AND created_at = ?",
+            (row["run_id"], row["created_at"]),
+        ).fetchone()
+        if run is None:
+            raise SubmissionConflictError("The original run is unavailable. The key remains reserved.")
+        return self._run_from_row(run)
+
+    def resolve_submission(self, identity: SubmissionIdentity) -> RunRecord | None:
+        with self._connection() as connection:
+            return self._lookup_submission(connection, identity)
+
+    def reserve_submission(self, identity: SubmissionIdentity, run: RunRecord) -> tuple[RunRecord, bool]:
+        """Serialize claimants across processes and publish the run and identity together."""
+        with self._write_transaction() as connection:
+            existing = self._lookup_submission(connection, identity)
+            if existing is not None:
+                return existing, False
+            self._insert_run(connection, run)
+            connection.execute(
+                """INSERT INTO control_submissions(
+                    key_digest, context_digest, request_digest, run_id, created_at
+                ) VALUES (?, ?, ?, ?, ?)""",
+                (identity.key_digest, identity.context_digest, identity.request_digest,
+                 run.run_id, _timestamp(run.created_at)),
+            )
+            self._insert_event(
+                connection, run.run_id, None, "durable_run_created",
+                {"workflow_type": run.workflow_type, "status": run.status.value},
+            )
+        return run, True
 
     def create_run(self, run: RunRecord) -> RunRecord:
         with self._write_transaction() as connection:

@@ -26,7 +26,8 @@ TOKEN = "multi-root-control-token-with-thirty-two-bytes"
 
 
 class _Supervisor:
-    def submit(self, request):
+    def submit(self, request, *, authorize):
+        authorize()
         return RunAcceptedResponse(
             run_id="unused",
             status="pending",
@@ -34,7 +35,8 @@ class _Supervisor:
             created_at=datetime.now(timezone.utc),
         )
 
-    def resume(self, run_id):
+    def resume(self, run_id, *, authorize):
+        authorize()
         return ResumeResponse(run_id=run_id, status="running", resumed=True)
 
     def cancel(self, run_id, reason=None):

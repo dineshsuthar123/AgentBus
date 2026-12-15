@@ -1,7 +1,7 @@
 /* Generated from protocol/agentbus-v1.schema.json. Do not edit. */
 
 export const CONTROL_PROTOCOL_VERSION = "1.0" as const;
-export const STATE_SCHEMA_VERSION = 7 as const;
+export const STATE_SCHEMA_VERSION = 8 as const;
 
 export interface AccessVerification {
   "operation_id": string;
@@ -1236,6 +1236,7 @@ export interface RunActionRequest {
 }
 
 export interface RunCreateRequest {
+  "submission_key"?: string | null;
   "task": string;
   "workspace": string;
   "provider"?: "ollama" | "azure" | "deterministic";

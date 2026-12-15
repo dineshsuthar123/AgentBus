@@ -27,6 +27,8 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+      initContainers:
+        {{- include "syndra.schemaInit" (dict "root" . "component" "api" "resources" .Values.api.resources) | nindent 8 }}
       containers:
         - name: api
           image: {{ required "api.image must specify an enterprise service image" .Values.api.image | quote }}
