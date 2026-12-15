@@ -189,6 +189,8 @@ jobs:
       - name: Compile package
         run: python -m compileall -q syndra agentbus
       - name: Run full test suite
+        env:
+          PYTEST_ADDOPTS: "-rs"
         run: python -m pytest
       - name: Check patch whitespace
         run: git diff --check
@@ -236,6 +238,8 @@ jobs:
       - name: Verify subprocess Unicode with UTF-8 mode disabled
         run: python -X utf8=0 -m pytest tests/test_unicode_encoding_matrix.py
       - name: Run full test suite
+        env:
+          PYTEST_ADDOPTS: "-rs"
         run: python -m pytest
       - name: Run deterministic core evaluation
         if: matrix.python == '3.12'
