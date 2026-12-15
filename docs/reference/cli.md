@@ -7,6 +7,7 @@ Run `syndra --help` for the current command list and
 
 | Command | Purpose |
 | --- | --- |
+| `shell` | [Terminal workspace](../terminal.md), private local daemon or Enterprise session |
 | `version` | Package, Python, protocol, schema, and extension compatibility |
 | `setup` | Offline-first user or workspace setup |
 | `quickstart` | Disposable deterministic first task |

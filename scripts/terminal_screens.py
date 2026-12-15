@@ -59,6 +59,13 @@ async def capture(out):
                 await pilot.press("f2", *"help index", "enter")
                 await pilot.pause(0.4)
                 app.save_screenshot(filename="compact.svg", path=str(out))
+                for name in ("timeline.svg", "composer.svg", "compact.svg"):
+                    path = out / name
+                    svg = path.read_text(encoding="utf-8")
+                    path.write_text(
+                        "\n".join(line.rstrip() for line in svg.splitlines()) + "\n",
+                        encoding="utf-8",
+                    )
         finally:
             if session.client:
                 session.client.shutdown()
