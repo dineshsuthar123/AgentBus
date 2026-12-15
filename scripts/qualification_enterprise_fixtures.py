@@ -65,10 +65,18 @@ def identity(out, state, images):
     (out / "started.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
     config = out / "images.json"
     services = {n: {"image": images["service"]} for n in ["api", "migrate", "worker"]}
-    services["db"] = {"ports": ["127.0.0.1::5432"]}
+    # Keep the product data network internal. Docker needs a dedicated
+    # gateway network for the admin fixture's numeric loopback mapping.
+    services["db"] = {
+        "ports": ["127.0.0.1::5432"],
+        "networks": {"data": {}, "fixture_admin": {"gw_priority": 1}},
+    }
     services["studio"] = {"image": images["studio"]}
     services["identity"] = {"image": KEYCLOAK}
-    config.write_text(json.dumps({"services": services}, indent=2), encoding="utf-8")
+    config.write_text(
+        json.dumps({"services": services, "networks": {"fixture_admin": {}}}, indent=2),
+        encoding="utf-8",
+    )
     compose = [
         "docker",
         "compose",
