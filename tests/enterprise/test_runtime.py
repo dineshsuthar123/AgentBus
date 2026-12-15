@@ -257,3 +257,49 @@ def test_runtime_trace_crosses_postgres_and_independent_otlp_worker(enterprise_r
     received, = [span for scope in resources.scope_spans for span in scope.spans if span.name == "syndra.runtime.execute"]
     assert received.trace_id.hex() == shared_trace
     assert received.parent_span_id == api_span
+
+
+def test_idle_claim_avoids_organization_lock_and_next_poll_sees_new_work(enterprise_runtime):
+    client = enterprise_runtime.client
+    tenant, owner = enterprise_runtime.create_tenant()
+    foreign, outsider = enterprise_runtime.create_tenant()
+    foreign_job = submit(client, outsider, "other-tenant-work")
+    store = RuntimeStore(client.app.state.db)
+    # This independent writer holds the organization row until claim returns.
+    # An idle claim that still locks it will hit the actual database lock timeout.
+    with store.db.transaction(tenant) as connection:
+        assert connection.execute(
+            "SELECT id FROM organizations WHERE id=%s FOR UPDATE", (tenant,),
+        ).fetchone()
+        assert store.claim(tenant, "empty", 10) is None
+    job = submit(client, owner, "queued-after-idle")
+    claimed = store.claim(tenant, "active", 10)
+    assert claimed and claimed.job_id == job["id"]
+    assert store.finish(claimed)
+    assert store.claim(tenant, "empty-after-finish", 10) is None
+    other = store.claim(foreign, "foreign-worker", 10)
+    assert other and other.job_id == foreign_job["id"]
+
+
+def test_positive_availability_is_never_authority(enterprise_runtime, monkeypatch):
+    from agentbus.enterprise.runtime import store as runtime
+
+    client = enterprise_runtime.client
+    tenant, owner = enterprise_runtime.create_tenant()
+    job = submit(client, owner, "cancel-after-hint")
+    store = RuntimeStore(client.app.state.db)
+    lock = runtime.lock_organization
+    cancelled = []
+
+    def cancel_before_lock(connection, tenant_id):
+        # Cancel in another transaction between the read-only hint and lock.
+        monkeypatch.setattr(runtime, "lock_organization", lock)
+        result = client.post(f"/v1/runtime/jobs/{job['id']}/cancel", headers=owner)
+        assert result.status_code == 200
+        cancelled.append(result.json()["status"])
+        return lock(connection, tenant_id)
+
+    monkeypatch.setattr(runtime, "lock_organization", cancel_before_lock)
+    assert store.claim(tenant, "claim-after-cancel", 10) is None
+    assert cancelled == ["cancelled"]
+    assert client.get(f"/v1/runtime/jobs/{job['id']}", headers=owner).json()["attempts"] == []

@@ -57,3 +57,62 @@ def test_per_offer_exclusive_accounting_detects_missing_duplicate_and_changed_re
     for bad in (changed, offers[1:], offers[1:] + [offers[-1]]):
         with pytest.raises(ValueError):
             reconcile_offers(bad, segments, 4630, 3, 2)
+
+
+def test_calibration_is_separate_and_balanced():
+    from scripts.enterprise_observer_calibration import protocol
+    from scripts.qualification_enterprise import plan
+
+    comparison = protocol()
+    assert comparison["experiment"] == "observer-calibration-v1"
+    assert [item["observer"] for item in comparison["trials"]] == [False, True, True, False]
+    assert {item["rate"] for item in comparison["trials"]} == {25}
+    assert "experiment" not in plan("sustained")
+
+
+def test_renewal_requires_original_identity_and_new_agent_credential(monkeypatch):
+    import httpx
+
+    from scripts import enterprise_mixed_load as driver
+
+    tenant = driver.Tenant("lab", "owner", "workload", "first", 1)
+    client = httpx.Client
+    issued = {"token": "fresh"}
+    identity = {"agent_id": "workload"}
+
+    def respond(request):
+        if request.method == "POST":
+            assert request.url.path == "/v1/agents/workload/credentials"
+            assert request.headers["authorization"] == "Bearer owner"
+            assert json.loads(request.content) == {"ttl_seconds": 3600}
+            return httpx.Response(201, json=issued)
+        assert request.url.path == "/v1/me"
+        assert request.headers["authorization"] == "Bearer " + issued["token"]
+        return httpx.Response(200, json=identity)
+
+    monkeypatch.setattr(driver.httpx, "Client", lambda **kw: client(**kw, transport=httpx.MockTransport(respond)))
+    assert driver.renew_agent(tenant) == driver.Tenant("lab", "owner", "workload", "fresh", 1)
+    issued["token"] = tenant.agent_token
+    with pytest.raises(ValueError, match="identity"):
+        driver.renew_agent(tenant)
+    issued["token"] = "fresh"
+    identity["agent_id"] = "other"
+    with pytest.raises(ValueError, match="identity"):
+        driver.renew_agent(tenant)
+
+
+def test_forensics_refuses_unbound_reports_and_keeps_latency_classes_separate(tmp_path):
+    from scripts.enterprise_load_forensics import investigate, summarize_window
+
+    file = tmp_path / "trial.json"
+    file.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="digest"):
+        investigate(file, "f" * 64)
+    result = summarize_window([
+        [0, "t", "operation", "tenant_admission", 1, False, 0],
+        [1, "t", "operation", "ok", 6000, False, 0],
+        [2, "t", "operation", "http_503", 16, False, 0],
+    ], 4630)
+    assert result["latency"]["success"]["percentiles_ms"]["p99"] == 6000
+    assert result["latency"]["explicit_refusal"]["percentiles_ms"]["p99"] == 1
+    assert result["latency"]["other_failure"]["percentiles_ms"]["p99"] == 16

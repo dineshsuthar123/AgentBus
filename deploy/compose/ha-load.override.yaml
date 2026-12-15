@@ -20,8 +20,8 @@ services:
     environment:
       SYNDRA_ENTERPRISE_DSN: ${SYNDRA_LOAD_HA_SERVICE_DSN:?Set the disposable cluster service connection}
       SYNDRA_ENTERPRISE_DB_DURABILITY: remote_apply
-      SYNDRA_ENTERPRISE_PROFILE: "1"
-      SYNDRA_ENTERPRISE_LOAD_TIMINGS: "1"
+      SYNDRA_ENTERPRISE_PROFILE: "${SYNDRA_LOAD_WORKER_SAMPLE:-1}"
+      SYNDRA_ENTERPRISE_LOAD_TIMINGS: "${SYNDRA_LOAD_WORKER_SAMPLE:-1}"
       SYNDRA_ENTERPRISE_WORKER_TENANTS: benchmark-alpha,benchmark-beta,benchmark-gamma
     networks:
       qualification-ha: {}

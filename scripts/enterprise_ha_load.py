@@ -234,6 +234,15 @@ def run(args) -> None:
                     SYNDRA_LOAD_HA_EAST_STREAM_MS=str(trial["stream_ms"]),
                     SYNDRA_ENTERPRISE_LOAD_SLOW_STREAM="1" if trial["stream_ms"] else "0",
                 )
+                if plan.get("experiment") == "observer-calibration-v1":
+                    # Independent non-qualifying comparison. Preserve the original
+                    # API profile in both arms and measure the additional sampler.
+                    if trial["seconds"] != 35 or trial["rate"] != 25 or trial["mode"] != "fixed":
+                        raise ValueError("Invalid observer calibration plan")
+                    enabled = "1" if trial["observer"] else "0"
+                    env.update(SYNDRA_QUALIFICATION_DIAGNOSTICS=enabled,
+                               SYNDRA_LOAD_OBSERVER_CALIBRATION="1",
+                               SYNDRA_LOAD_WORKER_SAMPLE=enabled)
                 shell(*compose, "up", "-d", "--no-build", "--wait", "--scale", "api=2", "--scale", "worker=2",
                       "migrate", "api", "studio", "worker", "telemetry", timeout=150)
                 start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

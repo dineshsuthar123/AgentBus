@@ -251,6 +251,22 @@ class RuntimeStore:
         if not 1 <= lease_seconds <= 300:
             raise ValueError("lease duration must be between 1 and 300 seconds")
         with self.db.transaction(tenant_id) as conn:
+            # Negative hint only. Even a paused workflow or a different pool's
+            # expired lease may need settlement. A concurrent enqueue after this
+            # snapshot is discovered on notification or the next bounded poll.
+            pending = conn.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM runtime_jobs WHERE tenant_id = %s AND status IN ('queued', 'running')
+                ) OR EXISTS (
+                    SELECT 1 FROM runtime_workflow_runs
+                    WHERE tenant_id = %s AND status = 'running' AND NOT cancel_requested
+                ) AS pending
+                """,
+                (tenant_id, tenant_id),
+            ).fetchone()
+            if not pending["pending"]:
+                return None
             organization = lock_organization(conn, tenant_id)
             if organization is None:
                 return None

@@ -43,6 +43,7 @@ def observe_database(dsn, stop, start, rows, errors):
             db.execute("SET statement_timeout = '1500ms'")
             while not stop.is_set() and len(rows) < 1_440:
                 now = time.monotonic()
+                began = time.perf_counter()
                 active = db.execute(query).fetchall()
                 # The PIDs allow reconstructing the sampled blocking graph, not a
                 # claim of exact lock durations or a causal attribution per offer.
@@ -50,7 +51,7 @@ def observe_database(dsn, stop, start, rows, errors):
                 blockers = {pid for r in waiting for pid in r["blockers"]}
                 rows.append({
                     "at_s": round(now - start, 3), "active": len(active),
-                    "observed_ms": round((time.monotonic() - now) * 1_000, 3),
+                    "observed_ms": round((time.perf_counter() - began) * 1_000, 3),
                     "chain": [r for r in active if r in waiting or r["pid"] in blockers],
                 })
                 stop.wait(0.5)

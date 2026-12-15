@@ -130,6 +130,30 @@ def setup(tenant: str, previous: Tenant | None = None) -> Tenant:
     return Tenant(tenant, owner, agent_id, token, revision)
 
 
+def renew_agent(previous: Tenant) -> Tenant:
+    """Use the unexpired owner authorization and existing public agent-credential API."""
+    with httpx.Client(base_url=ORIGIN, headers=auth(previous.owner), timeout=12, trust_env=False) as http:
+        token = http.post(f"/v1/agents/{previous.agent}/credentials", json={
+            "ttl_seconds": 3600,
+        }).raise_for_status().json()["token"]
+        identity = http.get("/v1/me", headers=auth(token)).raise_for_status().json()
+        if identity.get("agent_id") != previous.agent or token == previous.agent_token:
+            raise ValueError("Renewed workload identity mismatch")
+    return Tenant(previous.id, previous.owner, previous.agent, token, previous.revision)
+
+
+async def measure_renewal(tenants, mode):
+    if mode not in {"api", "bootstrap"}:
+        raise ValueError("Invalid renewal fixture")
+    started = time.perf_counter()
+    refreshed = await asyncio.gather(*(
+        asyncio.to_thread(renew_agent, tenant) if mode == "api"
+        else asyncio.to_thread(setup, tenant.id, tenant) for tenant in tenants
+    ))
+    tenants[:] = refreshed
+    return {"duration_ms": round((time.perf_counter() - started) * 1000, 3), "fixture": mode}
+
+
 class Classification(Exception):
     """An observable response class without response bodies or credentials."""
 
@@ -374,6 +398,13 @@ async def run(
                     raise RuntimeError("The isolated control probe requires two previously authorized actions")
                 control_actions.append({"tenant": controller.id, "action_id": action_id, "resource": resource,
                                         "idempotency_key": key})
+    calibration = os.getenv("SYNDRA_LOAD_OBSERVER_CALIBRATION") == "1"
+    renewals = []
+    if calibration:
+        if profile != "degradation" or duration != 35 or soak:
+            raise ValueError("Renewal calibration requires the separate healthy profile")
+        for mode in ("bootstrap", "api", "api", "bootstrap"):
+            renewals.append(await measure_renewal(tenants, mode))
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
     failures: list[str] = []
@@ -401,11 +432,6 @@ async def run(
     end = start + duration
     deadline = asyncio.Event()
     mix = PROFILES[profile]
-
-    if diagnostics and METRICS_DSN:
-        tasks.append(asyncio.create_task(asyncio.to_thread(
-            observe_database, METRICS_DSN, stop_sampler, start, wait_samples, failures,
-        )))
 
     def save_progress():
         snapshot = {
@@ -632,12 +658,10 @@ async def run(
                 await asyncio.wait_for(deadline.wait(), timeout=240 if soak else 1500)
             except TimeoutError:
                 try:
-                    began = time.monotonic()
-                    tenants[:] = await asyncio.gather(*(asyncio.to_thread(setup, tenant.id, tenant) for tenant in tenants))
+                    renewal = await measure_renewal(tenants, "bootstrap")
                     if soak:
                         events.append({"event": "renewed_credentials", "elapsed_seconds": round(time.monotonic() - start, 3),
-                                       "duration_ms": round((time.monotonic() - began) * 1000, 3),
-                                       "fixture": "bootstrap"})
+                                       **renewal})
                 except (ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
                     failures.append("credential_refresh:" + type(exc).__name__)
 
@@ -752,6 +776,10 @@ async def run(
         limits=httpx.Limits(max_connections=clients, max_keepalive_connections=min(clients, 128)),
         event_hooks={"request": [request_started], "response": [response_started]} if METRICS_DSN else None,
     ) as http:
+        if diagnostics and METRICS_DSN:
+            tasks.append(asyncio.create_task(asyncio.to_thread(
+                observe_database, METRICS_DSN, stop_sampler, start, wait_samples, failures,
+            )))
         tasks.extend(asyncio.create_task(item()) for item in (collect, supervise, renew_credentials))
         if soak:
             tasks.append(asyncio.create_task(worker_recovery()))
@@ -788,6 +816,7 @@ async def run(
         "outcomes": dict(counters), "journeys_per_second": round(sum(counters.values()) / elapsed, 3),
         "diagnostics": {
             "version": 2, "enabled": diagnostics, "database_wait_samples": wait_samples,
+            "renewal_calibration": renewals,
             "offer_columns": ["scheduled_us", "tenant", "operation", "outcome", "latency_ms", "unresolved", "delay_ms"],
             "offers": offers,
         },
