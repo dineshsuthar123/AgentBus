@@ -30,6 +30,7 @@ def parser():
         action="store_true",
         help="Linear text interface; redirected I/O prints discovery only",
     )
+    p.add_argument("--density", choices=("auto", "compact"), default="auto")
     p.add_argument("--theme", choices=("dark", "light", "mono"), default="dark")
     p.add_argument("--no-animation", "--reduced-motion", action="store_true")
     p.add_argument("--no-mouse", action="store_true")
@@ -121,6 +122,7 @@ def main(argv=None) -> int:
             theme="mono" if "NO_COLOR" in os.environ else args.theme,
             palette_key=args.palette_key,
             reduced_motion=args.no_animation,
+            density=args.density,
         )
         app.run(mouse=not args.no_mouse)
         return app.return_code or 0

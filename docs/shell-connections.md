@@ -27,29 +27,23 @@ operator coordination. Never start competing servers on the same state.
   current request again and the daemon checks its revision and authority.
 - **Cancel** requests backend cancellation. Inspect final state and retained
   changes. Already issued operations can complete after the request.
-- **Quit or terminal close** forgets session credentials. Parent EOF tells the
-  private daemon to exit once active runs and replays finish. `shutdown` also
-  waits briefly for this to happen. Neither kills active work. A pending
-  approval can remain durable after its worker stops. Open a new shell on the
-  same state to inspect and explicitly resume eligible work.
-- **Lost response** requires reconciliation. Use `resolve` in the same shell
-  with the original in-memory [request](reference/local-run-requests.md).
-  It never dispatches. After losing the whole terminal, check `runs`, audit
-  history and existing effects before any new request.
+- **Quit or terminal close** releases the parent pipe. The daemon exits after active work finishes. A second client does not extend that lifetime.
+- **Fresh terminal** on the same computer and account, installed version and resolved workspace can use `attach`. Inspect the exact trust request before typing the code. This only connects to a live matching owner. If it retired, start a new owner with `trust`. No alternate daemon is launched by attach. Use `runs` then `open RUN` to inspect accepted work.
+- **Interrupted request** is written before dispatch into a private, single-outstanding-request vault. The vault preserves the full original intent and operation key until a positive receipt or definitive rejection. After reconnect use `resolve` to perform the authenticated, policy-bound lookup. Unknown, corrupt, quarantined or changed state requires operator reconciliation of history, audit and independent effects. Do not clear the vault or send another request to guess the outcome. Contact the state owner if no receipt can be recovered. See [request receipts](reference/local-run-requests.md).
 
-Credentials are session-only. A different terminal cannot take over a running
-private daemon. Return to the original session or wait for it to exit after
-its work finishes. Use `syndra daemon status` to inspect registrations. Verify
-active work independently before any explicit administrative stop.
+### Credential custody
 
-Each event refresh reads at most 100 new events. A private local cursor under
-`~/.syndra/shell/cursors` contains only a sequence number and an event hash.
-The filename hashes database path and run ID. Replay includes the anchor, so
-interleaved global IDs from unrelated runs do not imply event loss. A changed,
-missing or corrupt anchor triggers a history-gap warning and a fresh retained
-page. The current run and approvals come from authenticated snapshots. The
-cursor is a presentation hint, never a durable audit record. Use `timeline`
-again for more new events and inspect `audit` and `report` for retained facts.
+Only trust repositories, extensions and processes you would allow to act as your user. The security boundary is the OS account. Host administrators, malware and other processes running as that account can impersonate the user. Keep home and state directories local, access-controlled and outside repositories and sync services.
+
+The application vault under `~/.syndra-handoff` is separate from registry, history, logs, cursor and source. On Windows the private records use [current-user DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) with UI disabled under the private user profile. On Linux contents are unencrypted under owner-only directories (0700) and files (0600). Protect disks and backups accordingly. Private records can contain the original task. Never include the vault in a support bundle. Atomic replacement, OS locking and durable writes prevent concurrent reuse of the outstanding slot. Credentials are keyed to an individual daemon. PID, executable and process start, workspace, database, loopback address, registry, version and protocol must match before authentication. A fresh authenticated info response pins that identity again. Discovery alone never authorizes a request.
+
+The owner can review `revoke-attach` to remove the lease and block cooperating peers on subsequent requests. In-flight work can finish. This cannot recall a copied token from a compromised process. Shut down the owner, fence other writers and confirm retirement to invalidate the underlying bearer. Each new daemon generates a new one. Graceful exit removes the lease. An abrupt daemon crash may leave an orphan that cannot match a replacement process. Remove an orphan only after verifying retirement. Preserve any pending request across restart.
+
+### Live timeline and controls
+
+A dashboard read runs in a separate presentation copy. A slow response cannot replace a newer cancellation review. Only one read is active, and consequential operations remain serialized. Use `cancel REASON`, check the exact run revision and enter the confirmation code. Acknowledgment records a request. Follow `timeline` to termination, then reconcile `changes`, `diff`, `invocations` and target receipts.
+
+An authenticated timeline takes a finite SSE page every 350 ms when following, with one request in flight. A page has up to 100 new events plus a verified anchor. The server signals the end of a finite page. Legacy streaming clients retain continuous SSE. The display groups the latest 80 events, shows cursor, newest event age and a catch-up warning for full pages. Private per-view cursors store a sequence and event digest only. A missing or changed anchor causes a visible gap and a fresh retained page. Interleaved IDs from unrelated runs are valid. Use `audit` and `report` for retained records. A cursor grants no authority.
 
 ## Enterprise human access
 

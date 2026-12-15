@@ -3,21 +3,34 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import platform
+import re
+import secrets
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import unicodedata
+from importlib import metadata
 from pathlib import Path
 
 import psutil
 
 
 class Terminal:
-    def __init__(self, root, plain):
+    def __init__(self, root, plain, metrics):
+        start = time.perf_counter()
+        import pyte
+
+        self.condition = threading.Condition()
+        self.position = 0
+        self.screen = pyte.Screen(132, 34)
+        self.stream = pyte.Stream(self.screen)
+        self.error = False
         command = [
             sys.executable,
             "-I",
@@ -32,10 +45,17 @@ class Terminal:
             command.append("--plain")
         self.data = ""
         self.closed = False
-        env = {**os.environ, "TERM": "xterm-256color", "NO_COLOR": "1"}
+        env = {
+            **os.environ,
+            "HOME": root,
+            "USERPROFILE": root,
+            "TERM": "xterm-256color",
+            "NO_COLOR": "1",
+        }
         if sys.platform == "win32":
             from winpty import Backend, PtyProcess
 
+            self.launch = time.perf_counter()
             self.child = PtyProcess.spawn(
                 command, cwd=root, env=env, dimensions=(34, 132), backend=Backend.ConPTY
             )
@@ -58,6 +78,7 @@ class Terminal:
                 )
 
             size(34, 132)
+            self.launch = time.perf_counter()
             self.child = subprocess.Popen(
                 command,
                 stdin=slave,
@@ -68,28 +89,69 @@ class Terminal:
                 start_new_session=True,
             )
             os.close(slave)
-            self.read = lambda: os.read(master, 8192).decode("utf-8", "replace")
+            decoder = codecs.getincrementaldecoder("utf-8")()
+
+            def read():
+                while True:
+                    raw = os.read(master, 8192)
+                    text = decoder.decode(raw, final=not raw)
+                    if text or not raw:
+                        return text
+
+            self.read = read
             self.write = lambda text: os.write(master, text.encode())
             self.resize = lambda: size(26, 80)
             self.kill = self.child.kill
+        metrics["driver_ms"] = round((self.launch - start) * 1000, 2)
+        metrics["create_ms"] = round((time.perf_counter() - self.launch) * 1000, 2)
         self.process = psutil.Process(self.child.pid)
         threading.Thread(target=self.reader, daemon=True).start()
 
     def reader(self):
         try:
             while data := self.read():
-                self.data = (self.data + data)[-131072:]
+                with self.condition:
+                    self.position += len(data)
+                    self.data = (self.data + data)[-131072:]
+                    self.stream.feed(data)
+                    self.condition.notify_all()
         except (EOFError, OSError):
             pass
+        except (UnicodeError, ValueError, IndexError):
+            self.error = True
         finally:
-            self.closed = True
+            with self.condition:
+                self.closed = True
+                self.condition.notify_all()
 
-    def see(self, marker):
-        end = time.monotonic() + 10
-        while marker not in self.data:
-            if self.closed or time.monotonic() > end:
-                raise RuntimeError(f"missing terminal signal {marker!r}")
-            time.sleep(0.001)
+    def expect(self, predicate, label, send="", timeout=10):
+        with self.condition:
+            after = self.position if send else -1
+            if send:
+                self.write(send)
+
+            def done():
+                return self.closed or (
+                    self.position > after and predicate(self.screen.display)
+                )
+
+            if (
+                not self.condition.wait_for(done, timeout)
+                or self.error
+                or (self.closed and not predicate(self.screen.display))
+            ):
+                raise RuntimeError("missing rendered " + label)
+            return self.screen.display
+
+    def field(self, expected, send):
+        self.expect(
+            lambda rows: (
+                unicodedata.normalize("NFC", rows[-3].strip("\u258a\u258e "))
+                == expected
+            ),
+            "command field",
+            send,
+        )
 
     def finish(self):
         try:
@@ -107,16 +169,52 @@ class Terminal:
 
 def trial(root, plain, metrics):
     start = time.perf_counter()
-    terminal = Terminal(str(root), plain)
+    terminal = Terminal(str(root), plain, metrics)
     try:
-        terminal.see("compose" if plain else "Commands")
-        metrics["launch_ms"] = round((time.perf_counter() - start) * 1000, 1)
+
+        def elapsed():
+            return round((time.perf_counter() - terminal.launch) * 1000, 2)
+
+        marker = "compose" if plain else "Commands"
+        terminal.expect(lambda rows: marker in terminal.data, "legacy marker")
+        metrics["launch_ms"] = round((time.perf_counter() - start) * 1000, 2)
+        terminal.expect(
+            lambda rows: (
+                any(row.strip() == ">" for row in rows)
+                if plain
+                else "Command   /" in rows[-3]
+            ),
+            "entry",
+        )
+        metrics["entry_ms"] = elapsed()
+        terminal.expect(
+            lambda rows: any("interpreter" in row for row in rows),
+            "about receipt",
+            "about\r",
+        )
+        metrics["accepted_ms"] = elapsed()
         if plain:
-            terminal.write("about\r")
-            terminal.see("interpreter")
-            terminal.write("quit\r")
-            terminal.see("Detached")
+            terminal.expect(
+                lambda rows: any("Detached" in row for row in rows),
+                "plain quit",
+                "quit\r",
+            )
             return
+        pattern = r"Type ([a-f0-9]{6}) to confirm"
+        rows = terminal.expect(
+            lambda rows: re.search(pattern, rows[-3]), "trust review", "trust\r"
+        )
+        code = re.search(pattern, rows[-3])[1]
+        terminal.expect(
+            lambda rows: (
+                "CONNECTED" in "".join(rows[:3])
+                and any("Authenticated" in row for row in rows)
+            ),
+            "authenticated workspace",
+            code + "\r",
+            timeout=25,
+        )
+        metrics["authenticated_ms"] = elapsed()
         procs = [terminal.process, *terminal.process.children(recursive=True)]
 
         def cpu():
@@ -129,28 +227,58 @@ def trial(root, plain, metrics):
             100 * (cpu() - baseline) / (time.perf_counter() - then), 2
         )
         timings = []
-        for char in "ZYXWVUTSRQPONMLKJIHGFEDCBA9876":
-            terminal.data = ""
+        token = secrets.token_hex(15)
+        for i, char in enumerate(token, 1):
             start = time.perf_counter()
-            terminal.write(char)
-            terminal.see(char)
+            terminal.field(token[:i], char)
             timings.append(round((time.perf_counter() - start) * 1000, 2))
         metrics["echo_ms"] = timings
         metrics["p95_ms"] = sorted(timings)[28]
-        terminal.resize()
+        with terminal.condition:
+            terminal.screen.resize(lines=26, columns=80)
+            terminal.resize()
         time.sleep(0.25)
-        terminal.write("\x1b[200~中界\x1b[201~")
-        terminal.see("中")
-        terminal.write("\x11")
+        terminal.field(
+            token + "\u4e2d\u754c\u00e9", "\x1b[200~\u4e2d\u754ce\u0301\x1b[201~"
+        )
+        metrics["paste_resize"] = True
     finally:
+        descendants = []
+        if not plain and not terminal.closed:
+            descendants = terminal.process.children(recursive=True)
+            terminal.write("\x11")
         terminal.finish()
+        _, alive = psutil.wait_procs(descendants, timeout=6)
+        if alive:
+            raise RuntimeError("unexpected surviving child")
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--sample", choices=("first", "warm", "plain"))
     args = p.parse_args()
+    initialized = time.perf_counter()
+    import pyte
+
+    if os.name == "nt":
+        import winpty
+
+        del winpty
+    pyte.Screen(132, 34)
+    init_ms = (time.perf_counter() - initialized) * 1000
     report = {
+        "schema": 2,
+        "harness_ms": round(init_ms, 2),
+        "sample": args.sample,
+        "cpu_count": os.cpu_count(),
+        "ac": battery.power_plugged if (battery := psutil.sensors_battery()) else None,
+        "load_percent": psutil.cpu_percent(interval=0.5),
+        "wheel": json.loads(
+            metadata.distribution("syndra").read_text("direct_url.json") or "{}"
+        )
+        .get("archive_info", {})
+        .get("hashes"),
         "platform": platform.platform(),
         "python": platform.python_version(),
         "driver": "ConPTY" if os.name == "nt" else "PTY",
@@ -160,17 +288,24 @@ def main():
         args.output.open("x", encoding="utf-8") as output,
         tempfile.TemporaryDirectory() as root,
     ):
-        for index in range(4):
+        for index in (
+            range(4) if not args.sample else [3 if args.sample == "plain" else 0]
+        ):
             metrics = {"mode": "plain" if index == 3 else "screen"}
             report["trials"].append(metrics)
             try:
                 trial(Path(root), index == 3, metrics)
+                metrics["historical_comparator_ms"] = round(
+                    metrics["launch_ms"]
+                    + (init_ms if not report["trials"][:-1] else 0),
+                    2,
+                )
                 metrics["result"] = (
                     "PASS"
                     if index == 3
                     or (
                         metrics["p95_ms"] < 100
-                        and metrics["launch_ms"] < 2000
+                        and metrics["entry_ms"] < 2000
                         and metrics["idle_core_percent"] < 2
                     )
                     else "FAIL"

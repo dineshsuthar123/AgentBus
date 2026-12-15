@@ -5,8 +5,6 @@ import re
 import unicodedata
 from dataclasses import asdict, is_dataclass
 
-from pydantic import BaseModel
-
 from agentbus.security.redaction import is_sensitive_key, redact_text
 
 _JSON_SECRET = re.compile(
@@ -31,6 +29,8 @@ def visible(text: str, *, multiline: bool = True) -> str:
 
 
 def protected(value):
+    from pydantic import BaseModel
+
     if isinstance(value, BaseModel):
         value = value.model_dump(mode="json")
     if is_dataclass(value):

@@ -7,13 +7,17 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
+from uuid import uuid4
 
 from pydantic import ValidationError
 
+from agentbus import __version__
 from agentbus.config import AgentBusConfig
 from agentbus.control import models as m
-from agentbus.control.version import API_PREFIX
+from agentbus.control.registry import DaemonRegistry, process_matches
+from agentbus.control.version import API_PREFIX, CONTROL_PROTOCOL_VERSION
 
+from .continuity import Handoff
 from .events import Cursor, RunSnapshot
 from .handshake import check_owner, launch
 from .transport import ShellConnectionError, Transport, segment
@@ -27,7 +31,7 @@ class LocalClient:
         workspace: Path,
         entry: m.DaemonRegistryEntry,
         transport: Transport,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[bytes] | None,
         cursor_dir: Path,
     ):
         self._workspace = workspace
@@ -35,6 +39,7 @@ class LocalClient:
         self._transport = transport
         self._process = process
         self._cursor_dir = cursor_dir
+        self.handoff: Handoff | None = None
         self._approval_lock = threading.Lock()
         self._event_lock = threading.Lock()
         self._closed = False
@@ -48,6 +53,7 @@ class LocalClient:
         registry_path: str | Path | None = None,
         cursor_dir: Path | None = None,
         startup_timeout: float = 20,
+        share: bool = False,
     ) -> LocalClient:
         """Use the already resolved configuration without reading the workspace again."""
         entry, transport, process = launch(config, registry_path, startup_timeout)
@@ -60,10 +66,63 @@ class LocalClient:
         )
         try:
             client.reconnect()
+            if share:
+                client.handoff = Handoff(
+                    config.workspace_path, config.state_database_path
+                )
+                client.handoff.grant(entry, transport._token.get_secret_value())
         except BaseException:
             client.close()
             raise
         return client
+
+    @classmethod
+    def attach(
+        cls, config: AgentBusConfig, *, registry_path: str | Path | None = None
+    ) -> LocalClient:
+        registry = DaemonRegistry(registry_path)
+        database = config.state_database_path
+        candidates = [
+            e
+            for e in registry.list()
+            if e.state_database == str(database) and process_matches(e)
+        ]
+        if len(candidates) != 1:
+            raise ShellConnectionError(
+                "No unique active daemon. Check daemon status. If retired, use trust then resolve."
+            )
+        entry = candidates[0]
+        if (
+            entry.registry_path != str(registry.path)
+            or entry.host != "127.0.0.1"
+            or not entry.port
+            or entry.protocol_version != CONTROL_PROTOCOL_VERSION
+            or entry.agentbus_version != __version__
+        ):
+            raise ShellConnectionError("Incompatible daemon identity.")
+        handoff = Handoff(config.workspace_path, database)
+        transport = Transport(entry.host, entry.port, handoff.credential(entry))
+        client = cls(
+            config.workspace_path,
+            entry,
+            transport,
+            None,
+            Path.home() / ".syndra" / "shell" / "cursors" / uuid4().hex,
+        )
+        client.handoff = handoff
+        try:
+            client.reconnect()
+        except BaseException:
+            client.close()
+            raise
+        return client
+
+    def revoke_handoff(self) -> None:
+        if self._process is None or self.handoff is None:
+            raise ShellConnectionError(
+                "Only the owning terminal can retire its handoff."
+            )
+        self.handoff.revoke(self._entry)
 
     def detach(self) -> None:
         self.stale = True
@@ -74,11 +133,19 @@ class LocalClient:
             self.detach()
             self._transport.close()
             # This is *not* a cancellation signal. The daemon exits once idle.
+            if self._process is None:
+                return
             if self._process.stdin is not None:
                 self._process.stdin.close()
             threading.Thread(target=self._process.wait, daemon=True).start()
 
     def shutdown(self) -> None:
+        if self._process is None:
+            raise ShellConnectionError(
+                "Only the owning terminal can shut down this daemon."
+            )
+        if self.handoff:
+            self.revoke_handoff()
         self.close()
         try:
             self._process.wait(timeout=10)
@@ -100,7 +167,17 @@ class LocalClient:
         if self._closed or (self.stale and not reconnecting):
             raise ShellConnectionError("Detached or stale session. Reconnect first.")
         try:
-            check_owner(self._entry, self._process)
+            if self._process is not None:
+                check_owner(self._entry, self._process)
+            elif (
+                not process_matches(self._entry)
+                or not self.handoff
+                or self.handoff.credential(self._entry)
+                != self._transport._token.get_secret_value()
+            ):
+                raise ShellConnectionError(
+                    "Private handoff expired. Reconcile before retrying."
+                )
             result = self._transport.json(
                 "POST" if post or body is not None else "GET",
                 API_PREFIX + path,
