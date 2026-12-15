@@ -1,4 +1,4 @@
-"""The Helm worker init must honor the service schema and recovery checks."""
+"""The Helm database init must honor the service schema and recovery checks."""
 
 import logging
 import os
@@ -14,12 +14,13 @@ import pytest
 from agentbus.enterprise.recovery_gate import RecoveryBlocked
 
 CHART = Path(__file__).resolve().parents[2] / "deploy/helm/syndra-enterprise"
-CHECK = CHART / "files/worker_readiness.py"
+CHECK = CHART / "files/database_readiness.py"
 DSN = "postgresql://syndra_enterprise_service:never-print-this@database/syndra"
 
 
-def run_check(monkeypatch, capsys, *, startup=None, check=None):
+def run_check(monkeypatch, capsys, *, component="worker", startup=None, check=None):
     monkeypatch.setenv("SYNDRA_ENTERPRISE_DSN", DSN)
+    monkeypatch.setattr(sys, "argv", [str(CHECK), component])
     previous_level = logging.root.manager.disable
     with (
         patch("agentbus.enterprise.db.Database", autospec=True) as database,
@@ -40,7 +41,9 @@ def run_check(monkeypatch, capsys, *, startup=None, check=None):
     out, err = capsys.readouterr()
     assert not out
     assert err == (
-        "Worker database readiness check failed.\n" if exit_status.value.code else ""
+        "Enterprise database readiness check failed.\n"
+        if exit_status.value.code
+        else ""
     )
     assert database.call_args_list == [call(DSN, max_size=1)] * database.call_count
     assert sleep.call_args_list == [call(2)] * (database.call_count - 1)
@@ -61,9 +64,12 @@ def test_worker_waits_for_connection_tables_and_migration_digests(monkeypatch, c
     )
 
 
+@pytest.mark.parametrize("component", ["worker", "siem"])
 @pytest.mark.parametrize("error", [RuntimeError(DSN), RecoveryBlocked(DSN)])
-def test_worker_never_starts_with_unready_or_quarantined_db(monkeypatch, capsys, error):
-    status, calls = run_check(monkeypatch, capsys, check=error)
+def test_worker_never_starts_with_unready_or_quarantined_db(
+    monkeypatch, capsys, component, error
+):
+    status, calls = run_check(monkeypatch, capsys, component=component, check=error)
     assert status == 1
     assert calls == [call.open(), call.check(), call.close()] * 60
 
@@ -88,7 +94,8 @@ with patch("agentbus.enterprise.db.Database") as db:
         time.sleep(30)
     db.return_value.check.side_effect = stalled
     threading.Timer = lambda seconds, *a, **kw: timer(seconds / 300, *a, **kw)
-    runpy.run_path(sys.argv[1], run_name="__main__")
+    sys.argv = [sys.argv[1], "worker"]
+    runpy.run_path(sys.argv[0], run_name="__main__")
 """
     result = subprocess.run(
         [sys.executable, "-c", child, str(CHECK)],
@@ -102,17 +109,40 @@ with patch("agentbus.enterprise.db.Database") as db:
     assert not result.stderr
 
 
-def test_all_worker_pools_use_restricted_init():
-    chart = (CHART / "templates/worker.yaml").read_text(encoding="utf-8")
-    assert chart.count('include "syndra.workerDeployment"') == 2
-    deployment = chart.split('define "syndra.workerDeployment"', 1)[1]
-    init = deployment.split("initContainers:", 1)[1].split("containers:", 1)[0]
+def test_api_waits_for_schema_but_preserves_operator_recovery(monkeypatch, capsys):
+    status, calls = run_check(
+        monkeypatch,
+        capsys,
+        component="api",
+        check=[psycopg.errors.UndefinedTable(DSN), RuntimeError(DSN), None],
+    )
+    assert status == 0
+    assert calls == [call.open(), call.check(allow_quarantine=True), call.close()] * 3
+
+
+def test_unrecognized_mode_cannot_request_quarantine_access(monkeypatch, capsys):
+    status, calls = run_check(monkeypatch, capsys, component="API")
+    assert status == 1
+    assert not calls
+
+
+def test_all_database_clients_use_restricted_init():
+    helpers = (CHART / "templates/_helpers.tpl").read_text(encoding="utf-8")
+    init = helpers.split('define "syndra.schemaInit"', 1)[1].split("{{- end -}}", 1)[0]
     assert (
-        'required "Missing worker schema check" (.root.Files.Get "files/worker_readiness.py")'
+        'required "Missing database schema check" (.root.Files.Get "files/database_readiness.py")'
         in init
     )
     assert 'include "syndra.containerSecurity"' in init
-    assert 'include "syndra.workerDatabaseEnv"' in init
-    assert deployment.count('include "syndra.workerDatabaseEnv"') == 2
-    assert ".Values.api.existingSecret" in chart and ".Values.api.dsnKey" in chart
-    assert "ADMIN_DSN" not in chart and "Values.migration" not in chart
+    assert 'include "syndra.databaseEnv"' in init
+    assert "envFrom:" not in init and "volumeMounts:" not in init
+    env = helpers.split('define "syndra.databaseEnv"', 1)[1].split("{{- end -}}", 1)[0]
+    assert ".Values.api.existingSecret" in env and ".Values.api.dsnKey" in env
+    assert "ADMIN_DSN" not in env and "Values.migration" not in env
+    for component in ("worker", "siem", "api"):
+        chart = (CHART / f"templates/{component}.yaml").read_text(encoding="utf-8")
+        if component == "worker":
+            assert chart.count('include "syndra.workerDeployment"') == 2
+        deployment = chart.split("initContainers:", 1)[1].split("containers:", 1)[0]
+        assert 'include "syndra.schemaInit"' in deployment
+        assert f'"component" "{component}"' in deployment

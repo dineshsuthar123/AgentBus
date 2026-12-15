@@ -29,13 +29,6 @@ syndra.dev/worker-group: {{ .pool | quote }}
 {{- end }}
 {{- end -}}
 
-{{- define "syndra.workerDatabaseEnv" -}}
-- name: SYNDRA_ENTERPRISE_DSN
-  {{- include "syndra.secret" (dict "name" .root.Values.api.existingSecret "key" .root.Values.api.dsnKey) | nindent 2 }}
-- name: SYNDRA_ENTERPRISE_DB_DURABILITY
-  value: {{ .root.Values.databaseDurability | quote }}
-{{- end -}}
-
 {{- define "syndra.workerDeployment" }}
 {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" .pool) }}
 {{- fail "worker.pool must be a valid runtime identifier" }}
@@ -79,18 +72,7 @@ spec:
               {{- include "syndra.workerLabels" . | nindent 14 }}
       {{- end }}
       initContainers:
-        - name: wait-for-schema
-          image: {{ required "api.image must specify an enterprise service image" .root.Values.api.image | quote }}
-          command: ["python", "-I", "-B", "-c"]
-          args:
-            - |-
-              {{- required "Missing worker schema check" (.root.Files.Get "files/worker_readiness.py") | nindent 14 }}
-          securityContext:
-            {{- include "syndra.containerSecurity" .root | nindent 12 }}
-          env:
-            {{- include "syndra.workerDatabaseEnv" . | nindent 12 }}
-          resources:
-            {{- default .root.Values.worker.resources .config.resources | toYaml | nindent 12 }}
+        {{- include "syndra.schemaInit" (dict "root" .root "component" "worker" "resources" (default .root.Values.worker.resources .config.resources)) | nindent 8 }}
       containers:
         - name: worker
           image: {{ required "api.image must specify an enterprise service image" .root.Values.api.image | quote }}
@@ -98,7 +80,7 @@ spec:
           securityContext:
             {{- include "syndra.containerSecurity" .root | nindent 12 }}
           env:
-            {{- include "syndra.workerDatabaseEnv" . | nindent 12 }}
+            {{- include "syndra.databaseEnv" .root | nindent 12 }}
             - name: SYNDRA_ENTERPRISE_WORKER_TENANTS
               value: {{ required "Each worker pool must explicitly list permitted organizations" .config.tenants | quote }}
             - name: SYNDRA_ENTERPRISE_WORKER_POOL

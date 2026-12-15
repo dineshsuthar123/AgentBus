@@ -1,4 +1,4 @@
-"""Wait for the service image's complete schema before launching a worker."""
+"""Wait for the service image's complete schema before starting an API or worker."""
 
 import logging
 import os
@@ -11,7 +11,9 @@ import psycopg
 from agentbus.enterprise.db import Database
 
 
-def wait_for_schema() -> int:
+def wait_for_schema(component: str) -> int:
+    if component not in {"api", "worker", "siem"}:
+        return 1
     # Use a fresh restricted connection even after a failed pool startup.
     for attempt in range(60):
         if attempt:
@@ -19,7 +21,11 @@ def wait_for_schema() -> int:
         db = Database(os.environ["SYNDRA_ENTERPRISE_DSN"], max_size=1)
         try:
             db.open()
-            db.check()
+            # Only the API serves operator recovery routes during quarantine.
+            if component == "api":
+                db.check(allow_quarantine=True)
+            else:
+                db.check()
             return 0
         except (psycopg.Error, RuntimeError):
             # The migration Job may still be creating tables or granting access.
@@ -37,9 +43,10 @@ if __name__ == "__main__":
     watchdog.start()
     logging.disable(logging.CRITICAL)
     try:
-        status = wait_for_schema()
+        (component,) = sys.argv[1:]
+        status = wait_for_schema(component)
     except (KeyError, OSError, ValueError, RuntimeError, psycopg.Error):
         status = 1
     if status:
-        print("Worker database readiness check failed.", file=sys.stderr)
+        print("Enterprise database readiness check failed.", file=sys.stderr)
     raise SystemExit(status)
