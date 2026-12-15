@@ -1,0 +1,410 @@
+{
+  "schema": 1,
+  "profiles": {
+    "native": "Trusted single-user Windows or Linux, CPython 3.11-3.14",
+    "self-hosted": "Customer-operated Linux, synchronous HA in three failure domains",
+    "saas": "Operator-hosted multi-cell with tenant lifecycle and transfer"
+  },
+  "gates": {
+    "regressions": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "dev, ide, mcp; no skip",
+      "command": [
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_unicode_encoding_matrix.py",
+        "tests/test_durable_retry_feedback.py",
+        "tests/test_durable_cli.py",
+        "tests/test_final_verification_evidence.py",
+        "tests/test_azure_openai.py",
+        "tests/test_evaluation_failure_injection.py",
+        "--junitxml={out}/tests.xml"
+      ],
+      "timeout_seconds": 1200
+    },
+    "evaluation": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "offline deterministic",
+      "command": [
+        "-m",
+        "syndra.eval",
+        "--results-dir",
+        "{out}/eval",
+        "run",
+        "--suite",
+        "core-offline",
+        "--variant",
+        "durable-parallel-fake",
+        "--json"
+      ],
+      "timeout_seconds": 1200
+    },
+    "corpus": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "git, GitHub read, pytest, freezegun, node >=20",
+      "command": [
+        "-m",
+        "scripts.qualification.corpus",
+        "--output",
+        "{out}/corpus"
+      ],
+      "timeout_seconds": 1200
+    },
+    "product": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "build prerequisites and wheel dependency cache",
+      "command": [
+        "-m",
+        "syndra.product_acceptance",
+        "--json",
+        "--repeat",
+        "2"
+      ],
+      "timeout_seconds": 3600
+    },
+    "rc": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "build prerequisites and wheel dependency cache",
+      "command": [
+        "-m",
+        "syndra.rc_acceptance",
+        "--json"
+      ],
+      "timeout_seconds": 3600
+    },
+    "beta": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "build prerequisites and wheel dependency cache",
+      "command": [
+        "-m",
+        "syndra.beta_acceptance",
+        "--json"
+      ],
+      "timeout_seconds": 3600
+    },
+    "release": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "clean checkout and release toolchain",
+      "command": [
+        "-m",
+        "syndra.cli",
+        "release-check",
+        "--fast",
+        "--json"
+      ],
+      "timeout_seconds": 3600
+    },
+    "control": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "dev, ide, mcp, git, loopback",
+      "command": [
+        "-m",
+        "syndra.control.acceptance"
+      ],
+      "timeout_seconds": 1200
+    },
+    "distribution": {
+      "profiles": [
+        "native",
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--dist immutable wheel/sdist directory",
+      "command": [
+        "scripts/verify_distribution.py",
+        "{dist}"
+      ],
+      "timeout_seconds": 1200
+    },
+    "wheel": {
+      "profiles": [
+        "native",
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--dist immutable wheel/sdist directory",
+      "command": [
+        "scripts/install_smoke.py",
+        "{dist}"
+      ],
+      "timeout_seconds": 1200
+    },
+    "azure": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "--authorize-azure plus credentials and cost ceiling confirmation",
+      "command": [
+        "-m",
+        "scripts.qualification.live",
+        "--authorize-azure",
+        "--output",
+        "{out}/live"
+      ],
+      "timeout_seconds": 240
+    },
+    "azure-padding": {
+      "profiles": ["native"],
+      "requires": "Clean source, --dist with installed wheel, --authorize-azure and separate 8-request authorization",
+      "command": [
+        "-I",
+        "scripts/qualification/installed.py",
+        "--authorize-azure",
+        "--itsdangerous",
+        "{dist}",
+        "--output",
+        "{out}/live"
+      ],
+      "timeout_seconds": 960
+    },
+    "identity": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, loopback identity lab with Playwright, scoped synthetic credentials",
+      "command": [
+        "-m",
+        "scripts.enterprise_identity_acceptance",
+        "--saml",
+        "--output",
+        "{out}/evidence.json"
+      ],
+      "timeout_seconds": 1200
+    },
+    "mediation": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, Docker, pinned images and Playwright",
+      "command": [
+        "-m",
+        "scripts.enterprise_mediation_acceptance",
+        "--service-image",
+        "{service}",
+        "--studio-image",
+        "{studio}",
+        "--output",
+        "{out}/journey"
+      ],
+      "timeout_seconds": 1200
+    },
+    "patroni": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, isolated Docker engine",
+      "command": [
+        "-m",
+        "scripts.enterprise_patroni_acceptance",
+        "--output",
+        "{out}/evidence.json",
+        "--junit",
+        "{out}/tests.xml"
+      ],
+      "timeout_seconds": 1200
+    },
+    "kubernetes": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, dedicated local Kubernetes fixture and Helm",
+      "command": [
+        "-m",
+        "scripts.enterprise_kubernetes_acceptance",
+        "--helm",
+        "{helm}",
+        "--revision",
+        "{sha}",
+        "--output",
+        "{out}/evidence.json"
+      ],
+      "timeout_seconds": 1200
+    },
+    "cells": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, Docker and pinned images",
+      "command": [
+        "-m",
+        "scripts.enterprise_cell_acceptance",
+        "--service-image",
+        "{service}",
+        "--studio-image",
+        "{studio}",
+        "--output",
+        "{out}/evidence.json"
+      ],
+      "timeout_seconds": 1200
+    },
+    "enterprise-preflight": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, dedicated Docker host, candidate image inputs",
+      "command": [
+        "-m",
+        "scripts.qualification_enterprise",
+        "--candidate",
+        "{sha}",
+        "--stage",
+        "preflight",
+        "--output",
+        "{out}/enterprise/report.json"
+      ],
+      "timeout_seconds": 120
+    },
+    "enterprise-short": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, dedicated Docker host, candidate image inputs",
+      "command": [
+        "-m",
+        "scripts.qualification_enterprise",
+        "--candidate",
+        "{sha}",
+        "--stage",
+        "short",
+        "--output",
+        "{out}/enterprise/report.json"
+      ],
+      "timeout_seconds": 3600
+    },
+    "enterprise-sustained": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "--lab, dedicated Docker host, candidate image inputs",
+      "command": [
+        "-m",
+        "scripts.qualification_enterprise",
+        "--candidate",
+        "{sha}",
+        "--stage",
+        "sustained",
+        "--output",
+        "{out}/enterprise/report.json"
+      ],
+      "timeout_seconds": 4200
+    },
+    "provenance": {
+      "profiles": [
+        "native",
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "clean main checkout, gh access to successful push runs",
+      "command": [
+        "-m",
+        "scripts.verify_enterprise_candidate",
+        "--branch",
+        "main",
+        "--commit",
+        "{sha}",
+        "--output",
+        "{out}/delivery"
+      ],
+      "timeout_seconds": 1200
+    },
+    "matrix": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "Windows and Linux 3.11 through 3.14 installed upgrades, isolated homes, UTF-8 variants, Studio, VS Code and shell",
+      "command": [],
+      "timeout_seconds": 0
+    },
+    "terminal": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "Windows Terminal, Linux PTY, assistive technology and measured responsiveness",
+      "command": [],
+      "timeout_seconds": 0
+    },
+    "live-quality": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "Windows and hosted Azure corpus, first attempts, real review and cost ledger",
+      "command": [],
+      "timeout_seconds": 0
+    },
+    "restore": {
+      "profiles": [
+        "native"
+      ],
+      "requires": "Synthetic exact approval, quarantined SQLite and trace restore",
+      "command": [
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_qualification_restore.py",
+        "--junitxml={out}/tests.xml"
+      ],
+      "timeout_seconds": 420
+    },
+    "production": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "Authorized three-domain promotion, partition, fencing, PITR, identity, connector and custody drills",
+      "command": [],
+      "timeout_seconds": 0
+    },
+    "capacity": {
+      "profiles": [
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "Comparable matrix, cost, overload, recovery, retention and sustained soak",
+      "command": [],
+      "timeout_seconds": 0
+    },
+    "fleet": {
+      "profiles": [
+        "saas"
+      ],
+      "requires": "Tenant transfer, hosted ingress, control failure, billing and customer custody",
+      "command": [],
+      "timeout_seconds": 0
+    },
+    "assurance": {
+      "profiles": [
+        "native",
+        "self-hosted",
+        "saas"
+      ],
+      "requires": "Independent security review, supply chain and release authority",
+      "command": [],
+      "timeout_seconds": 0
+    }
+  }
+}
