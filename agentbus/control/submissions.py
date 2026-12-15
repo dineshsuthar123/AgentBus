@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
 
 from agentbus.config import AgentBusConfig
-from agentbus.control.errors import ControlPlaneConflictError, ControlPlaneForbiddenError
+from agentbus.control.errors import (
+    ControlPlaneConflictError,
+    ControlPlaneForbiddenError,
+)
 from agentbus.control.models import RunAcceptedResponse, RunCreateRequest
 from agentbus.execution.models import RunRecord
 from agentbus.execution.state_store import SubmissionIdentity
@@ -30,7 +34,11 @@ def context_digest(config: AgentBusConfig, database: Path, caller: str) -> str:
         raise ControlPlaneForbiddenError("An authenticated local caller is required.")
     # One local owner per daemon. Neither its port nor its short-lived credential
     # is a durable user identity. Never accept a principal from request metadata.
-    owner = os.geteuid() if os.name != "nt" else workspace_key(Path.home())
+    owner: int | str
+    if sys.platform == "win32":
+        owner = workspace_key(Path.home())
+    else:
+        owner = os.geteuid()
     return sha256_json([
         "syndra-control-context-v1", owner, caller, workspace_key(database),
         workspace_key(config.workspace_path), config.policy_mode,

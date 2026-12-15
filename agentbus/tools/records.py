@@ -7,12 +7,10 @@ from uuid import uuid4
 
 from pydantic import Field, StrictBool
 
-from agentbus.tools.verification import (
-    SummaryFormat, _pytest_counts as _pytest_counts, summarize_execution,
-)
+from agentbus.tools import verification
 from agentbus.tools.protocol import (
-    ToolArtifact,
     ToolApprovalRequest,
+    ToolArtifact,
     ToolAuditRecord,
     ToolCancellationSnapshot,
     ToolCapability,
@@ -28,9 +26,13 @@ from agentbus.tools.protocol import (
     ToolVersion,
     capability_fingerprint,
     idempotency_key_sha256,
-    sha256_json,
     safe_protocol_dict,
+    sha256_json,
 )
+from agentbus.tools.verification import SummaryFormat, summarize_execution
+
+# Keep the historical parser import path for existing verification clients.
+_pytest_counts = verification._pytest_counts
 
 
 class ToolInvocationRecord(ToolProtocolModel):

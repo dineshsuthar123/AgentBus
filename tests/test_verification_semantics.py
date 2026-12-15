@@ -17,10 +17,10 @@ from agentbus.tools.verification import classify_execution, summarize_execution
     ("pytest", "def test_case(): pass\n", ["--collect-only"], "unavailable"),
     ("pytest", "def test_case(): pass\n", ["-qq"], "unavailable"),
     ("pytest", "def test_case(): assert 1 + 1 == 2\n", ["-q"], "passed"),
-    ("unittest", "import unittest\nclass T(unittest.TestCase):\n"
-                 "    def test_case(self): self.assertEqual(1 + 1, 2)\n", [], "passed"),
-    ("unittest", "import unittest\nclass T(unittest.TestCase):\n"
-                 "    @unittest.expectedFailure\n    def test_case(self): self.fail()\n", [], "skipped"),
+    ("unittest", ("import unittest\nclass T(unittest.TestCase):\n"
+                 "    def test_case(self): self.assertEqual(1 + 1, 2)\n"), [], "passed"),
+    ("unittest", ("import unittest\nclass T(unittest.TestCase):\n"
+                 "    @unittest.expectedFailure\n    def test_case(self): self.fail()\n"), [], "skipped"),
 ])
 def test_real_runner_direct_managed_and_persisted_outcomes(tmp_path, runner, source, flags, outcome):
     (tmp_path / "test_case.py").write_text(source, encoding="utf-8")
@@ -70,8 +70,8 @@ def test_real_runner_direct_managed_and_persisted_outcomes(tmp_path, runner, sou
     (["mvn", "test"], "1 passed in 1s", "", "unavailable"),
     (["npm", "test"], "# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", "", "passed"),
     (["npm", "test"], "# tests 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", "", "unavailable"),
-    (["cargo", "test"], "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; "
-                        "0 filtered out; finished in 0.01s", "", "passed"),
+    (["cargo", "test"], ("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; "
+                        "0 filtered out; finished in 0.01s"), "", "passed"),
 ])
 def test_positive_counts_must_match_the_selected_runner(command, stdout, stderr, expected):
     assert classify_execution(command, *summarize_execution(stdout, stderr)) == expected

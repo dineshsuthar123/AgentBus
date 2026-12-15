@@ -1,10 +1,11 @@
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
 from scripts.pr_qualification import REPOSITORY_ID, WORKFLOW, matches, validate_marker
 
-PR = {
+PR: dict[str,Any] = {
     "number": 17,
     "head": {"ref": "feature", "sha": "a" * 40, "repo": {"id": 123}},
     "base": {"sha": "b" * 40},
