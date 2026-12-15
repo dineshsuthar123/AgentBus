@@ -60,6 +60,22 @@ def validate_marker(artifacts, run, merge, path):
     print("Merge marker", marker["name"], marker["digest"])
 
 
+def verify_suite(run, suite, jobs):
+    """Bind job inventory to the Actions app, suite and this exact attempt."""
+    if (
+        suite["id"] != run["check_suite_id"]
+        or suite["app"]["id"] != 15368
+        or suite["head_sha"] != run["head_sha"]
+        or any(
+            j["run_id"] != run["id"]
+            or j["head_sha"] != run["head_sha"]
+            or j["run_attempt"] != run["run_attempt"]
+            for j in jobs
+        )
+    ):
+        raise ValueError("Untrusted Actions suite or mixed run attempts")
+
+
 def qualify(path, pr, merge):
     sha = pr["head"]["sha"]
     data = api(
@@ -77,6 +93,7 @@ def qualify(path, pr, merge):
     jobs = api(f"{base}/jobs?per_page=100&filter=latest")
     if len(jobs["jobs"]) != jobs["total_count"]:
         raise ValueError("Incomplete job inventory")
+    verify_suite(run, api(f"check-suites/{run['check_suite_id']}"), jobs["jobs"])
     required = workflow_inventory(merge, path, event="pull_request")
     excluded = workflow_inventory(merge, path, event="push") - required
     validate_job_inventory(jobs["jobs"], required, skipped=frozenset(excluded))

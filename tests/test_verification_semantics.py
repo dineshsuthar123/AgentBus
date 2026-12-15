@@ -76,3 +76,14 @@ def test_real_runner_direct_managed_and_persisted_outcomes(tmp_path, runner, sou
 def test_positive_counts_must_match_the_selected_runner(command, stdout, stderr, expected):
     assert classify_execution(command, *summarize_execution(stdout, stderr)) == expected
     assert classify_execution(command, *summarize_execution(stdout, stderr, truncated=True)) == "unavailable"
+
+def test_surefire_reactor_keeps_success_skip_and_failure_separate():
+    log = ("[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.1 s -- FirstTest\n"
+           "[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0\n"
+           "[WARNING] Tests run: 2, Failures: 0, Errors: 0, Skipped: 2\n")
+    fmt, counts = summarize_execution(log, "")
+    assert counts == {"passed": 1, "failed": 0, "errors": 0, "skipped": 2}
+    assert classify_execution(["mvn", "test"], fmt, counts) == "passed"
+    fail = "[ERROR] Tests run: 1, Failures: 1, Errors: 0, Skipped: 0\n"
+    assert classify_execution(["mvn", "test"], *summarize_execution(fail + log, "")) == "failed"
+    assert summarize_execution(log, "", truncated=True) == (None, {})

@@ -212,6 +212,14 @@ jobs:
         run: python -m compileall -q syndra agentbus
       - name: Run deterministic core evaluation
         run: python -m syndra.eval run --suite core-offline --variant durable-parallel-fake
+      - name: Verify real Node, Cargo and multi-module Surefire results
+        run: python -m scripts.runner_acceptance --output "$RUNNER_TEMP/runner-evidence.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: runner-acceptance-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runner-evidence.json
+          if-no-files-found: error
       - name: Check patch whitespace
         run: git diff --check
 
@@ -317,6 +325,8 @@ jobs:
           name: syndra-python-release-candidate
           path: candidate/
       - name: Exercise installed client and protocol outside the source tree
+        env:
+          SYNDRA_TEST_DIAGNOSTICS: ${{ runner.temp }}/shell-diagnostics
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -333,13 +343,22 @@ jobs:
           & $py -I -c "import sys, agentbus.shell as s; from pathlib import Path; assert Path(s.__file__).is_relative_to(sys.prefix)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($mode in 0,1) {
-            & $py -I -X "utf8=$mode" -m pytest --import-mode=importlib (Join-Path $env:GITHUB_WORKSPACE 'tests/test_shell_workspace.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_shell_clients.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_control_submissions.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_verification_semantics.py')
+            & $py -I -X "utf8=$mode" -m pytest --import-mode=importlib (Join-Path $env:GITHUB_WORKSPACE 'tests/test_shell_workspace.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_shell_continuity.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_shell_clients.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_control_submissions.py') (Join-Path $env:GITHUB_WORKSPACE 'tests/test_verification_semantics.py')
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           & $py -m pip uninstall -y syndra
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $py -I -c "import importlib.util; assert importlib.util.find_spec('syndra') is None"
           exit $LASTEXITCODE
+      - name: Retain bounded installed failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: shell-diagnostics-${{ matrix.os }}-${{ matrix.python }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shell-diagnostics/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
 
   product-acceptance:
     name: Product Acceptance / ${{ matrix.platform }}
