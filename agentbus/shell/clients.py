@@ -226,7 +226,7 @@ class LocalClient:
         return self._intent("/runs", request)
 
     def resolve(self, request: m.RunCreateRequest) -> m.RunAcceptedResponse:
-        return self._intent("/submissions/resolve", request)
+        return self._intent("/run-requests/resolve", request)
 
     def run(self, run_id: str) -> m.RunSummary:
         run = self._request(f"/runs/{segment(run_id)}", m.RunSummary)

@@ -1,4 +1,4 @@
-# Local run submission and recovery
+# Local requests and recovery
 
 A client with a fresh, authenticated connection to a schema 8 daemon may send
 an optional `submission_key` with `POST /api/v1/runs`. Generate one random UUID
@@ -9,7 +9,7 @@ Unkeyed requests retain their previous behavior and offer no deduplication.
 A schema 7 daemon rejects unknown fields. Never strip a rejected key and resend.
 
 If a response is lost, show an uncertain outcome. Send the **complete original
-request** to `POST /api/v1/submissions/resolve`. This lookup never creates or
+request** to `POST /api/v1/run-requests/resolve`. This lookup never creates or
 resumes work. HTTP 200 identifies the recorded run. Read its current snapshot
 and events. HTTP 404 means no matching reservation was visible at lookup time.
 The request may still be in flight or the database may have been restored.

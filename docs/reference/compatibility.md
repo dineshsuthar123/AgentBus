@@ -51,7 +51,7 @@ trace archives continue to validate and replay under the Syndra CLI.
   destructive state relocation are never automatic.
 - Trace exports are validated as untrusted archives.
 
-State schema 8 adds persistent [local submission identities](local-submissions.md)
+State schema 8 adds persistent [local request identities](local-run-requests.md)
 through a transactional migration from schema 7. Older databases retain their
 existing history. The extension's expected state schema is generated from the
 shared protocol metadata. Rebuild the extension with the matching Python

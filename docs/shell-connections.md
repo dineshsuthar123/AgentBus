@@ -33,9 +33,9 @@ operator coordination. Never start competing servers on the same state.
   approval can remain durable after its worker stops. Open a new shell on the
   same state to inspect and explicitly resume eligible work.
 - **Lost response** requires reconciliation. Use `resolve` in the same shell
-  with the original in-memory [submission](reference/local-submissions.md).
+  with the original in-memory [request](reference/local-run-requests.md).
   It never dispatches. After losing the whole terminal, check `runs`, audit
-  history and existing effects before any new submission.
+  history and existing effects before any new request.
 
 Credentials are session-only. A different terminal cannot take over a running
 private daemon. Return to the original session or wait for it to exit after
@@ -75,7 +75,7 @@ Capabilities report recognized advertised methods. The server authorizes each
 request. Lists and audit data can cover the entire authorized organization.
 The selected project and environment constrain approval decisions through the
 current agent record. Approval requires the exact pending action, independent
-human, reason, current approval chain and a fresh read before submission.
+human, reason, current approval chain and a fresh read before request.
 Lockdown and recovery affect the **entire organization**. The existing
 lockdown endpoint has no conditional update version. Coordinate administrators
 and verify current state after a response loss. Never resend an uncertain

@@ -315,6 +315,7 @@ class DemoWorkspaceResponse(ProtocolModel):
 class RunCreateRequest(ProtocolModel):
     submission_key: str | None = Field(
         default=None, min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$",
+        title="Run Request Key",
         description="Opaque client-generated identity for one execution intent.",
     )
     task: str = Field(min_length=1, max_length=100_000)

@@ -28,7 +28,6 @@ from pydantic import ValidationError
 from agentbus import __version__
 from agentbus.configuration import resolve_configuration
 
-from . import handoff
 from .catalogue import COMMANDS, INDEX, RUN_READS, parse
 from .display import render, visible
 from .transport import ShellConnectionError
@@ -268,6 +267,8 @@ class Session:
         if c.stale:
             raise ValueError("Stale connection. Use reconnect before continuing.")
         if name == "os":
+            from . import handoff
+
             return self.confirm(
                 item,
                 "Unrestricted human shell. No policy, verification or capture.",
@@ -301,6 +302,8 @@ class Session:
                 lambda: c.lockdown(current, enabled=name == "org-freeze", reason=arg),
             )
         if item.risk == "handoff":
+            from . import handoff
+
             argv = handoff.arguments(item, arg)
             return self.confirm(
                 item,

@@ -724,8 +724,8 @@ def create_app(
     def create_run(request: RunCreateRequest, http: Request) -> RunAcceptedResponse:
         return supervisor.submit(request, authorize=lambda: authenticate_local(http))
 
-    @app.post(f"{API_PREFIX}/submissions/resolve", response_model=RunAcceptedResponse)
-    def resolve_submission(request: RunCreateRequest, http: Request) -> RunAcceptedResponse:
+    @app.post(f"{API_PREFIX}/run-requests/resolve", response_model=RunAcceptedResponse)
+    def resolve_run_request(request: RunCreateRequest, http: Request) -> RunAcceptedResponse:
         """Look up the complete original keyed request without admitting work."""
         return supervisor.resolve_submission(request, authorize=lambda: authenticate_local(http))
 

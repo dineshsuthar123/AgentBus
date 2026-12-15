@@ -27,7 +27,7 @@ from agentbus.tools.protocol import ToolResourceBudget
 KEY = "unique-opaque-request-id"
 TOKEN = "local-test-only-session-credential-1"
 RUNS = "/api/v1/runs"
-LOOKUP = "/api/v1/submissions/resolve"
+LOOKUP = "/api/v1/run-requests/resolve"
 
 
 @pytest.fixture

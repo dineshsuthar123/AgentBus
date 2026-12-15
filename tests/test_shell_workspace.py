@@ -40,7 +40,7 @@ def test_redirected_input_never_submits_or_imports_tui(tmp_path):
             "-c",
             (
                 "import sys;from syndra.cli import main; rc=main(['shell','--trust']); "
-                "assert 'textual' not in sys.modules;sys.exit(rc)"
+                "assert 'textual' not in sys.modules and 'agentbus.sandbox.process' not in sys.modules;sys.exit(rc)"
             ),
         ],
         input=b"send dangerous\n",
