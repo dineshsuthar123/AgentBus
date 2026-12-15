@@ -205,9 +205,10 @@ def test_runtime_uncertain_effect_is_never_replayed(enterprise_runtime):
     assert result["status"] == "uncertain"
     assert [row["status"] for row in result["attempts"]] == ["uncertain"]
 
-    with client.app.state.db.transaction(tenant) as conn:
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            conn.execute("UPDATE runtime_attempts SET status = 'succeeded' WHERE job_id = %s", (job["id"],))
+    # Let the denied mutation unwind the actual transaction before checking
+    # its exception. A failed transaction cannot run remote_apply precommit SQL.
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), client.app.state.db.transaction(tenant) as conn:
+        conn.execute("UPDATE runtime_attempts SET status = 'succeeded' WHERE job_id = %s", (job["id"],))
 
 
 def test_runtime_trace_crosses_postgres_and_independent_otlp_worker(enterprise_runtime, monkeypatch):

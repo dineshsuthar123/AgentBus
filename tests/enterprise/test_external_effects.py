@@ -597,7 +597,7 @@ def test_effect_recovery_under_authenticated_traffic(accounts, business_api, mon
     action = accounts.create("lost", "recovery-write")
     accounts.approve(action["id"])
     run = success(accounts.workload.post("/v1/runtime/workflow-runs", json={
-        "definition_id": "recovery-load", "revision": definition["revision"], "idempotency_key": "recover",
+        "definition_id": "recovery-load", "revision": definition["revision"], "idempotency_key": "recover-operation",
         "attempt_budget": 2, "action_bindings": {
             "write": {"action_id": action["id"], "fingerprint": action["fingerprint"]},
         },
