@@ -195,7 +195,22 @@ def test_real_daemon_and_installed_cli(tmp_path, monkeypatch):
             if state.completed_at:
                 break
             time.sleep(0.3)
-        assert state.status == "succeeded", (state.status, state.failure_reason)
+        assert state.status == "succeeded", (
+            state.status,
+            visible(state.failure_reason or ""),
+            [
+                (
+                    task.task_id,
+                    task.status,
+                    task.attempts,
+                    task.verifier_status,
+                    task.reviewer_status,
+                    task.failure_category,
+                    visible(task.failure_message or "")[:1000],
+                )
+                for task in s.client.tasks(s.run_id).tasks
+            ],
+        )
         assert s.run_id in s.execute("runs")
         assert s.run_id in s.execute("open " + s.run_id)
         assert s.run_id in s.execute("report")
