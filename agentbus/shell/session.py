@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import metadata
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -81,11 +82,12 @@ class Session:
         self.review: Review | None = None
         self.uncertain: RunCreateRequest | None = None
         self.options: dict[str, Any] = {"provider": "deterministic", "durable": True}
-        self.deployment = ""
+        self.deployments: dict[str, str] = {}
         self.facts = "No run selected"
         self.pages = ""
         self.stop = threading.Event()
         self.follow = False
+        self.accepted_submission = False
         self.attached = False
 
     @property
@@ -108,7 +110,7 @@ class Session:
             route = self.options.get("provider", "ollama")
             model = (self.options.get("role_models") or {}).get(
                 "coder"
-            ) or self.deployment
+            ) or self.deployments.get(str(route), "")
             info = f"{self.root}  /  {self.branch}  ·  {self.server}  ·  {route} {model}  ·  {self.run_id or 'no run'}"
         return visible(f"{state.upper()}  ·  {info}", multiline=False)
 
@@ -150,6 +152,12 @@ class Session:
                 )
             except (OSError, UnicodeError, subprocess.TimeoutExpired):
                 self.branch = "branch unavailable"
+            self.deployments = {
+                "ollama": cfg.coder_model or cfg.model_name,
+                "azure": cfg.azure_openai_coder_deployment
+                or cfg.azure_openai_default_deployment
+                or "unconfigured",
+            }
             self.client = LocalClient.start(cfg)
         identity = self.client.reconnect()
         self.attached = True
@@ -165,6 +173,7 @@ class Session:
         return f"Authenticated · {self.server}\n\nUse doctor, providers or runs. Try cli quickstart for a disposable offline task.\nChoose options before submitting. Deterministic profiles run fixed fixtures only."
 
     def execute(self, line: str, *, confirmation: str | None = None, poll=False) -> str:
+        self.accepted_submission = False
         try:
             if confirmation is not None:
                 pending, self.review = self.review, None
@@ -321,8 +330,10 @@ class Session:
                     raise ValueError(
                         "Expected a task options object. See help options."
                     )
-                self.request("Validate options", data)
-                self.options = {"provider": "deterministic", "durable": True, **data}
+                valid = self.request("Validate options", data)
+                self.options = valid.model_dump(
+                    mode="json", include=set(data) | {"provider", "durable"}
+                )
             return self.request("Preview only").model_dump(
                 mode="json", exclude={"task", "submission_key"}
             )
@@ -547,6 +558,7 @@ class Session:
 
     def select(self, accepted):
         self.uncertain = None
+        self.accepted_submission = True
         self.run_id = accepted.run_id
         self.events.clear()
         self.follow = True
@@ -561,33 +573,43 @@ class Session:
         for event in snapshot.events:
             if not self.events or self.events[-1].sequence < event.sequence:
                 self.events.append(event)
-        self.follow = run.status.lower() in {
+        self.follow = len(snapshot.events) >= 100 or run.status.lower() in {
             "running",
             "pending",
             "queued",
             "cancelling",
             "created",
             "in_progress",
+            "waiting_for_review",
         }
-        self.facts = render(
-            {
-                "state": run.status,
-                "verifier": run.verifier_status,
-                "reviewer": run.reviewer_status,
-                "failure": run.failure_reason,
-                "version": run.version,
-                "approvals": snapshot.approvals,
-            }
+        pending = [a for a in snapshot.approvals if a.state == "pending"]
+        self.facts = visible(
+            f"Run        {run.status}\n"
+            f"Verifier   {run.verifier_status or 'unreported'}\n"
+            f"Reviewer   {run.reviewer_status or 'unreported'}\n"
+            f"Revision   {run.version}\n"
+            f"Pending    {len(pending)}\n"
+            f"Cursor     {snapshot.cursor}\n"
+            + (f"\n{run.failure_reason}" if run.failure_reason else "")
+            + ("\nUse approvals for exact requests." if pending else "")
         )[:2500]
         header = f"{run.status.upper()}   /   {run.run_id}\n{run.original_task}\n"
         if snapshot.gap:
             header += (
                 "\nHistory gap · snapshot refreshed; inspect audit before deciding."
             )
-        rows = [
-            f"{e.timestamp:%H:%M:%S}   {e.event_type}   {e.task_id or ''}"
-            for e in reversed(self.events)
-        ]
+        rows = []
+        for (event_type, task), group in groupby(
+            reversed(self.events), key=lambda e: (e.event_type, e.task_id)
+        ):
+            repeated = list(group)
+            newest, count = repeated[0], len(repeated)
+            repeats = f"  x{count}" if count > 1 else ""
+            rows.append(
+                f"{newest.timestamp:%H:%M:%S}   {event_type.replace('_', ' ')}{repeats}   {task or ''}"
+            )
+        if len(snapshot.events) >= 100:
+            header += "\nMore events available. Use timeline to continue."
         return (
             header
             + "\n\n"

@@ -39,7 +39,10 @@ def protected(value):
         return {
             str(k): (
                 "[withheld]"
-                if (is_sensitive_key(str(k)) and k != "environment")
+                if (
+                    is_sensitive_key(str(k))
+                    and not (k == "environment" and isinstance(v, str))
+                )
                 or str(k).lower()
                 in {
                     "prompt",

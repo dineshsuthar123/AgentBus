@@ -364,7 +364,7 @@ class Workspace(App):
                 self.status("Review exact action")
             elif confirmation is not None:
                 self.finish_review()
-                if self.operation == "send" and message.startswith("Accepted"):
+                if self.operation == "send" and s.accepted_submission:
                     self.query_one("#task", TextArea).clear()
             self.show("Review" if s.review else self.operation, message)
         finally:

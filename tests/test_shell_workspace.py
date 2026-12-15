@@ -203,3 +203,39 @@ def test_real_daemon_and_installed_cli(tmp_path, monkeypatch):
         assert "Shutdown" in accept("shutdown")
     finally:
         s.close()
+
+
+def test_timeline_groups_presentation_without_discarding_cursor(tmp_path):
+    from datetime import UTC, datetime
+
+    session = Session(tmp_path)
+    session.run_id = "selected"
+    run = SimpleNamespace(
+        run_id="selected",
+        original_task="Example",
+        status="succeeded",
+        verifier_status="passed",
+        reviewer_status="approved",
+        version=2,
+        failure_reason=None,
+    )
+    events = [
+        SimpleNamespace(
+            sequence=n,
+            timestamp=datetime.now(UTC),
+            event_type="artifact_recorded",
+            task_id="t1",
+        )
+        for n in range(1, 201, 2)
+    ]
+    snapshot = SimpleNamespace(
+        run=run, events=events, cursor=199, gap=False, approvals=()
+    )
+    session.client = SimpleNamespace(snapshot=lambda _: snapshot)
+    result = session.timeline()
+    assert "x80" in result and session.follow and "More events" in result
+    assert session.events[-1].sequence == 199
+    snapshot.events = []
+    snapshot.gap = True
+    assert "History gap" in session.timeline() and not session.events
+    assert not session.follow
