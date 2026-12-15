@@ -104,3 +104,43 @@ before any scoped Compose teardown. Never prune unrelated resources. Retain
 sanitized JSON, commit and image IDs and support-bundle diagnostics. Never
 archive container environments, raw logs, DSNs, credential material or database
 volumes. Recheck host free space and idle state before repeating.
+
+## Independent browser and Kubernetes fixtures
+
+Use a separate clean checkout and the candidate-tagged images produced by
+the build step. The following functional tests do not measure throughput.
+Keep all output under a private ignored directory. Never share the resulting
+Minikube home, kubeconfig or cluster material. Use only synthetic credentials.
+With an audited Node environment in Studio, run npm ci and install the
+Playwright Chromium build selected by its lockfile. Supply the same
+PLAYWRIGHT_BROWSERS_PATH to the installer and the identity command if using
+a private cache. Pull the KEYCLOAK digest from
+scripts/qualification_enterprise_fixtures.py before running the fixture.
+Reserve loopback ports 17880, 17890 and 17981.
+
+On Windows, obtain the [Helm 3.19.4 archive](https://get.helm.sh/helm-v3.19.4-windows-amd64.zip)
+and independently verify its [checksum](https://get.helm.sh/helm-v3.19.4-windows-amd64.zip.sha256sum).
+The script checks that digest before extraction. Use Minikube with the Docker
+driver, Calico, kubectl and four available CPUs and 4 GiB of container memory.
+Use the default local Docker context with no environment overrides. Example
+PowerShell commands follow.
+
+~~~powershell
+$sha = git rev-parse HEAD
+python -m scripts.qualification_enterprise_fixtures images --candidate $sha --output .tmp/images-1
+python -m scripts.qualification_enterprise_fixtures identity --candidate $sha --output .tmp/oidc-1
+python -m scripts.qualification_enterprise_fixtures kubernetes --candidate $sha --output .tmp/kube-1 --helm-archive .tmp/helm.zip
+~~~
+
+The images step uses the same idle-engine preflight as the load campaign.
+Skip that build only if the exact images were already built and retained.
+Identity creates a random Compose project and ephemeral database, then
+exercises OIDC and brokered SAML through real local browser sign-in, PKCE,
+request protection and logout. Kubernetes generates a unique profile with
+separate MINIKUBE_HOME and KUBECONFIG paths and checks the numeric loopback
+API before invoking the existing fresh-cluster acceptance. This covers one
+disposable node. Neither result establishes customer IdP or independent
+failure-domain operation. Inspect summary.json in each directory. If a trial
+is interrupted, locate the exact generated project or cluster by its recorded
+identity and verify ownership before cleanup. Preserve the original failure
+record before creating another output directory.
