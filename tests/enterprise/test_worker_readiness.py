@@ -1,0 +1,85 @@
+"""The Helm worker init must honor the service schema and recovery checks."""
+
+import logging
+import runpy
+from pathlib import Path
+from unittest.mock import call, patch
+
+import psycopg
+import pytest
+
+from agentbus.enterprise.recovery_gate import RecoveryBlocked
+
+CHART = Path(__file__).resolve().parents[2] / "deploy/helm/syndra-enterprise"
+CHECK = CHART / "files/worker_readiness.py"
+DSN = "postgresql://syndra_enterprise_service:never-print-this@database/syndra"
+
+
+def run_check(monkeypatch, capsys, *, startup=None, check=None):
+    monkeypatch.setenv("SYNDRA_ENTERPRISE_DSN", DSN)
+    previous_level = logging.root.manager.disable
+    with (
+        patch("agentbus.enterprise.db.Database", autospec=True) as database,
+        patch("time.sleep") as sleep,
+        patch("signal.alarm", create=True) as alarm,
+        pytest.raises(SystemExit) as exit_status,
+    ):
+        db = database.return_value
+        db.open.side_effect = startup
+        db.check.side_effect = check
+        try:
+            runpy.run_path(str(CHECK), run_name="__main__")
+        finally:
+            logging.disable(previous_level)
+    alarm.assert_called_once_with(150)
+    out, err = capsys.readouterr()
+    assert not out
+    assert err == (
+        "Worker database readiness check failed.\n" if exit_status.value.code else ""
+    )
+    assert database.call_args_list == [call(DSN, max_size=1)] * database.call_count
+    assert sleep.call_args_list == [call(2)] * (database.call_count - 1)
+    return exit_status.value.code, db.method_calls
+
+
+def test_worker_waits_for_connection_tables_and_migration_digests(monkeypatch, capsys):
+    status, calls = run_check(
+        monkeypatch,
+        capsys,
+        startup=[psycopg.OperationalError(DSN), None, None, None],
+        check=[psycopg.errors.UndefinedTable(DSN), RuntimeError(DSN), None],
+    )
+    assert status == 0
+    assert (
+        calls
+        == [call.open(), call.close()] + [call.open(), call.check(), call.close()] * 3
+    )
+
+
+@pytest.mark.parametrize("error", [RuntimeError(DSN), RecoveryBlocked(DSN)])
+def test_worker_never_starts_with_unready_or_quarantined_db(monkeypatch, capsys, error):
+    status, calls = run_check(monkeypatch, capsys, check=error)
+    assert status == 1
+    assert calls == [call.open(), call.check(), call.close()] * 60
+
+
+def test_invalid_dsn_does_not_leak_or_approve_startup(monkeypatch, capsys):
+    status, calls = run_check(monkeypatch, capsys, startup=ValueError(DSN))
+    assert status == 1
+    assert calls == [call.open(), call.close()]
+
+
+def test_all_worker_pools_use_restricted_init():
+    chart = (CHART / "templates/worker.yaml").read_text(encoding="utf-8")
+    assert chart.count('include "syndra.workerDeployment"') == 2
+    deployment = chart.split('define "syndra.workerDeployment"', 1)[1]
+    init = deployment.split("initContainers:", 1)[1].split("containers:", 1)[0]
+    assert (
+        'required "Missing worker schema check" (.root.Files.Get "files/worker_readiness.py")'
+        in init
+    )
+    assert 'include "syndra.containerSecurity"' in init
+    assert 'include "syndra.workerDatabaseEnv"' in init
+    assert deployment.count('include "syndra.workerDatabaseEnv"') == 2
+    assert ".Values.api.existingSecret" in chart and ".Values.api.dsnKey" in chart
+    assert "ADMIN_DSN" not in chart and "Values.migration" not in chart
