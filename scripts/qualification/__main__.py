@@ -78,6 +78,7 @@ def source():
             digest.update(name + b"\0" + hashlib.sha256(file.read_bytes()).digest())
     return {
         "sha": revision,
+        "tree": git("rev-parse", "HEAD^{tree}").decode("ascii").strip(),
         "clean": not (changes or extra),
         "changes_sha256": digest.hexdigest(),
     }
@@ -113,6 +114,12 @@ def snapshot(args):
             "SYNDRA_ENTERPRISE_LOAD_SLOW_STREAM",
             "AZURE_OPENAI_DEFAULT_DEPLOYMENT",
             "AZURE_OPENAI_ENDPOINT",
+            "SYNDRA_AZURE_REVIEWED_SHA256",
+            "AZURE_OPENAI_API_MODE",
+            "AZURE_OPENAI_CODER_DEPLOYMENT",
+            "AZURE_OPENAI_PLANNER_DEPLOYMENT",
+            "AZURE_OPENAI_REVIEWER_DEPLOYMENT",
+            "AZURE_OPENAI_SUMMARIZER_DEPLOYMENT",
         )
     }
     config = {
@@ -189,16 +196,34 @@ def unavailable(name, args, inputs):
     gate = GATES[name]
     if not gate["command"] or (name in LAB and not args.lab):
         return gate["requires"]
-    if name == "azure-padding" and (
-        not inputs["source"]["clean"] or not inputs["artifacts"]
-    ):
+    if name in PAID and (not inputs["source"]["clean"] or not inputs["artifacts"]):
         return gate["requires"]
     if name in PAID:
         from .live import missing
 
         if not args.authorize_azure or missing():
             return gate["requires"] + ". Missing " + ", ".join(missing())
-    if name in {"distribution", "wheel", "azure-padding"} and not inputs["artifacts"]:
+        from .azure_budget import Ledger, reviewed
+        from .live import check_fit, configuration
+
+        try:
+            budget = reviewed(
+                "padding" if name == "azure-padding" else "release-azure-calculator"
+            )
+            try:
+                check_fit(budget)
+            except ValueError as exc:
+                return str(exc)
+            config = configuration(budget)
+            Ledger(args.output, config.azure_openai_endpoint, budget)
+            require(
+                budget.source_sha == inputs["source"]["sha"]
+                and budget.wheel_sha256 in inputs["artifacts"].values(),
+                "Different candidate",
+            )
+        except (ValueError, OSError, KeyError):
+            return "Missing or mismatched reviewed budget, source, deployment, host or pricing evidence"
+    if name in {"distribution", "wheel"} and not inputs["artifacts"]:
         return gate["requires"]
     if name in {"cells", "mediation"} and not all(
         re.fullmatch(r"(?:[a-zA-Z0-9._:/-]+@)?sha256:[0-9a-f]{64}", image or "")
@@ -234,6 +259,7 @@ def execute(name, folder, args, inputs, identity):
     target.mkdir(parents=True)
     fields = {
         "out": str(target),
+        "utf8": str(sys.flags.utf8_mode),
         "sha": inputs["source"]["sha"],
         "dist": str(args.dist),
         "service": args.service,
@@ -339,7 +365,7 @@ def execute(name, folder, args, inputs, identity):
             facts["facts"] = validate(
                 name, stdout, target, fields["sha"], expected_cases=expected_cases
             )
-            if name == "azure-padding":
+            if name in PAID:
                 require(
                     facts["facts"]["wheel_sha256"] in inputs["artifacts"].values(),
                     "Wrong installed wheel",
@@ -437,7 +463,14 @@ def run(args, inputs):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["evidence"]:
+        from .assessment import cli
+
+        return cli(sys.argv[2:])
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="For external review and readiness run python -m scripts.qualification evidence --help",
+    )
     parser.add_argument("operation", choices=["inventory", "run"])
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--gate", action="append", choices=GATES)
