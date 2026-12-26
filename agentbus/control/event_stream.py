@@ -89,6 +89,7 @@ async def stream_events(
     disconnected: Callable[[], Any] | None = None,
     poll_seconds: float = 0.25,
     heartbeat_seconds: float = 15.0,
+    single_page: bool = False,
 ) -> AsyncIterator[str]:
     cursor = after_sequence
     elapsed = 0.0
@@ -99,6 +100,7 @@ async def stream_events(
             reader.read,
             after_sequence=cursor,
             run_id=run_id,
+            **({"limit": 101} if single_page else {}),
         )
         if events:
             elapsed = 0.0
@@ -107,6 +109,10 @@ async def stream_events(
                     continue
                 cursor = event.sequence
                 yield encode_sse(event)
+        if single_page:
+            yield ": page-end\n\n"
+            return
+        if events:
             continue
         await asyncio.sleep(poll_seconds)
         elapsed += poll_seconds

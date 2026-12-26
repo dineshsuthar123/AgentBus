@@ -11,7 +11,7 @@ Use an otherwise idle local Docker engine with Compose v2.36+ or v5, Linux
 containers, at least eight vCPUs, 7 GiB engine memory and 10 GiB free host
 storage. The development host uses Docker Desktop on Windows with 16 vCPU,
 7,956,787,200 bytes engine memory, one storage device and one failure domain.
-Reserve loopback port 17980, two internal Docker subnets 172.30.236.0/24 and
+Reserve loopback port 17980, two internal Docker subnets 172.30.238.0/24 and
 172.30.237.0/24, and loopback dynamic Patroni ports. Work from a clean checkout
 with the Enterprise extra, Git, and a Python interpreter supporting tar data
 filters. Keep existing environments and running containers separate.
@@ -144,3 +144,75 @@ failure-domain operation. Inspect summary.json in each directory. If a trial
 is interrupted, locate the exact generated project or cluster by its recorded
 identity and verify ownership before cleanup. Preserve the original failure
 record before creating another output directory.
+
+
+## Version 2 diagnostics and repeatable recovery checks
+
+The local stage generates a private 172.30.238.0/24 override and matching
+connector catalog so the original 172.30.236.0/24 network can remain intact.
+Record their digests. The synchronous stage still uses 172.30.237.0/24.
+Do not run two campaigns concurrently.
+
+Preserve the historical counter delta for timed checkpoints. Version 2 also
+requires two **timed checkpoint starts strictly inside** the measurement
+window. Compare the primary's UTC Docker receipt timestamps to the host's
+measurement bounds. Compare both arms with synchronized clocks. Receipt
+time can lag PostgreSQL, so investigate near-boundary records separately.
+A start is distinct from completion. The historical counter samples alone
+cannot establish the stronger gate.
+
+Version 2 separates occupancy percentiles in counts from duration
+percentiles in milliseconds. Keep each successful, refused, failed,
+unresolved and driver outcome. Each measured offer retains the scheduled
+offset, tenant, operation, outcome, elapsed milliseconds, unresolved marker
+and driver lag. Match open-loop slots and reconcile every tenant and
+operation with its terminal totals before interpreting the trial.
+
+Run the following with the digest from the verified parent report. Use an
+output path outside the measured trial and keep it alongside the raw file.
+
+~~~text
+python -m scripts.enterprise_load_forensics .tmp/lab-1/sustained/synchronous/sustained-fixed-degraded.json --sha256 $digest --output .tmp/lab-1/forensics.json
+python -m scripts.enterprise_observer_calibration --candidate $sha --output .tmp/lab-1/calibration
+python -m scripts.enterprise_recovery_drills --candidate $sha --output .tmp/lab-1/recovery.json
+~~~
+
+The first command records outcomes by scheduled second and a ten-second
+margin around each fault, renewal and timed checkpoint. Event windows can
+overlap. Never sum them. Earlier reports lack the per-offer data. Preserve
+their tenant totals and mark temporal attribution unavailable.
+
+The calibration uses four healthy trials with worker and driver diagnostics
+off, on, on, off. API timing and proxy logging stay enabled. Before warmup
+each trial measures bootstrap, owner-authorized API renewal, API renewal and
+bootstrap for the three tenants. This bounds a fixture cost under idle
+conditions. The historical sustained gate retains bootstrap renewal.
+Do not substitute diagnostic results for workload acceptance.
+
+The recovery command requires version-compatible pg_dump and pg_restore in
+PATH, a development environment with the Enterprise extras and a clean
+candidate checkout. It starts its own Patroni project, then runs real HTTP
+and process tests against disposable databases. Test traffic repeatedly
+reads the authenticated summary and evaluates governed invoice actions.
+A separate loopback billing target commits and closes its socket. The worker
+stops at a pipe barrier before observation. Check the target history, then
+kill one writer and isolate the other in separate trials. Replacements
+receive only the observer credential. Require natural lease expiration,
+fence advancement, the original operation ID, exactly one target revision,
+a matching digest receipt and dependent-step completion. Release the
+surviving writer only after recovery. Its actual dispatch, lease, and
+settlement checks must fail. These are independent fault drills under
+authenticated traffic, separate from the 15/s operating profile.
+
+Inspect the sampled blocking graphs, restricted query IDs and [claim
+decision](claim-availability.md). Phase timers overlap. A lock acquisition
+includes a database round trip, and interval to transaction exit includes
+validation and commit confirmation. Only the sampled server wait event
+identifies a SyncRep wait. Query IDs can change across databases and
+PostgreSQL versions. Compare normalized operations. Keep pool wait,
+thread dispatch, upstream service, event-loop and CPU throttling distinct.
+Use [Psycopg pool behavior](https://www.psycopg.org/psycopg3/docs/advanced/pool.html),
+[open and closed workloads](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/)
+and [overload handling](https://sre.google/sre-book/handling-overload/)
+when interpreting saturation. Do not increase every queue to conceal a
+deadline miss.

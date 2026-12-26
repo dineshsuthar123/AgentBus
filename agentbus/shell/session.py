@@ -23,14 +23,12 @@ if TYPE_CHECKING:
     from agentbus.control.models import RunCreateRequest
 from uuid import uuid4
 
-from pydantic import ValidationError
-
 from agentbus import __version__
 from agentbus.configuration import resolve_configuration
 
 from .catalogue import COMMANDS, INDEX, RUN_READS, parse
 from .display import render, visible
-from .transport import ShellConnectionError
+from .errors import ShellConnectionError
 
 PAGE_SIZE = 6000
 
@@ -79,12 +77,14 @@ class Session:
         self.events: deque[Any] = deque(maxlen=80)
         self.history: deque[str] = deque(maxlen=80)
         self.review: Review | None = None
+        self.handoff = None
         self.uncertain: RunCreateRequest | None = None
         self.options: dict[str, Any] = {"provider": "deterministic", "durable": True}
         self.deployments: dict[str, str] = {}
         self.facts = "No run selected"
         self.pages = ""
         self.stop = threading.Event()
+        self.gap = False
         self.follow = False
         self.accepted_submission = False
         self.attached = False
@@ -127,7 +127,8 @@ class Session:
         if self.client:
             self.client.close()
 
-    def connect(self):
+    def connect(self, *, attach=False):
+        self.attached = False
         if self.client is None:
             from .clients import LocalClient
 
@@ -157,8 +158,15 @@ class Session:
                 or cfg.azure_openai_default_deployment
                 or "unconfigured",
             }
-            self.client = LocalClient.start(cfg)
+            self.client = (
+                LocalClient.attach(cfg)
+                if attach
+                else LocalClient.start(cfg, share=True)
+            )
+            self.handoff = self.client.handoff
         identity = self.client.reconnect()
+        if self.handoff:
+            self.uncertain = self.handoff.pending()
         self.attached = True
         if self.remote:
             self.actor = f"{identity.id} ({identity.role})"
@@ -167,11 +175,15 @@ class Session:
                 "server capabilities": self.client.capabilities(),
             }
         self.server = f"{identity.host}:{identity.port}"
+        if self.uncertain:
+            return "Authenticated. Uncertain prior request. Use resolve to look up its original identity. Do not resubmit."
         if self.run_id:
             return self.timeline()
         return f"Authenticated · {self.server}\n\nUse doctor, providers or runs. Try cli quickstart for a disposable offline task.\nChoose options before submitting. Deterministic profiles run fixed fixtures only."
 
     def execute(self, line: str, *, confirmation: str | None = None, poll=False) -> str:
+        from pydantic import ValidationError
+
         self.accepted_submission = False
         try:
             if confirmation is not None:
@@ -247,13 +259,15 @@ class Session:
         if name == "quit":
             self.stop.set()
             return "Detached. Filesystem effects remain."
-        if name == "trust":
+        if name in {"trust", "attach"}:
             if c is not None:
                 raise ValueError("Already trusted. Use reconnect.")
             return self.confirm(
                 item,
-                "Load repository configuration and start a private daemon for this trusted directory.",
-                self.connect,
+                "Load trusted configuration and authenticate to the existing private daemon."
+                if name == "attach"
+                else "Load repository configuration and start a private daemon for this trusted directory.",
+                lambda: self.connect(attach=name == "attach"),
             )
         if name == "reconnect" and c:
             return self.connect()
@@ -266,6 +280,13 @@ class Session:
             raise ValueError("Offline. Use reconnect or trust a local workspace first.")
         if c.stale:
             raise ValueError("Stale connection. Use reconnect before continuing.")
+        if name == "revoke-attach":
+
+            def revoke():
+                c.revoke_handoff()
+                return "Retired terminal access. In-flight effects may finish. Shutdown rotates the daemon credential."
+
+            return self.confirm(item, self.server, revoke)
         if name == "os":
             from . import handoff
 
@@ -366,6 +387,7 @@ class Session:
             )
         if name == "open":
             selected = c.run(arg)
+            self.gap = False
             self.run_id = selected.run_id
             self.events.clear()
             return self.timeline()
@@ -551,17 +573,24 @@ class Session:
         )
 
     def submit(self, request):
+        if self.handoff:
+            self.handoff.reserve(request)
         self.uncertain = request
         try:
             return self.select(self.client.submit(request))
         except ShellConnectionError as exc:
             if exc.status in {400, 401, 403, 422}:
+                if self.handoff:
+                    self.handoff.finish(request)
                 self.uncertain = None
             raise
 
     def select(self, accepted):
+        if self.handoff and self.uncertain:
+            self.handoff.finish(self.uncertain)
         self.uncertain = None
         self.accepted_submission = True
+        self.gap = False
         self.run_id = accepted.run_id
         self.events.clear()
         self.follow = True
@@ -571,6 +600,7 @@ class Session:
     def timeline(self):
         snapshot = self.client.snapshot(self.run_id)
         run = snapshot.run
+        self.gap = snapshot.gap or self.gap
         if snapshot.gap:
             self.events.clear()
         for event in snapshot.events:
@@ -584,6 +614,7 @@ class Session:
             "created",
             "in_progress",
             "waiting_for_review",
+            "waiting_for_approval",
         }
         pending = [a for a in snapshot.approvals if a.state == "pending"]
         self.facts = visible(
@@ -597,7 +628,7 @@ class Session:
             + ("\nUse approvals for exact requests." if pending else "")
         )[:2500]
         header = f"{run.status.upper()}   /   {run.run_id}\n{run.original_task}\n"
-        if snapshot.gap:
+        if self.gap:
             header += (
                 "\nHistory gap · snapshot refreshed; inspect audit before deciding."
             )
@@ -611,8 +642,15 @@ class Session:
             rows.append(
                 f"{newest.timestamp:%H:%M:%S}   {event_type.replace('_', ' ')}{repeats}   {task or ''}"
             )
+        if snapshot.events:
+            from datetime import UTC, datetime
+
+            newest_time = snapshot.events[-1].timestamp
+            if newest_time.tzinfo:
+                age = max(0, (datetime.now(UTC) - newest_time).total_seconds())
+                self.facts += f"\nNewest event age {age:.2f}s"
         if len(snapshot.events) >= 100:
-            header += "\nMore events available. Use timeline to continue."
+            header += "\nMore events available. Catching up on timeline. Audit remains available."
         return (
             header
             + "\n\n"

@@ -229,6 +229,23 @@ def local(out, candidate, env, tags, inputs, number):
             "workflow-wake.override.yaml",
         )
     ]
+    # Leave any networks from earlier local trials untouched. This private
+    # subnet is distinct from both the legacy and synchronous fixtures.
+    catalog = out / f"local-{number}-connectors.json"
+    catalog.write_bytes((COMPOSE / "mixed-load-connectors.json").read_bytes().replace(
+        b"172.30.236.", b"172.30.238."
+    ))
+    network = out / f"local-{number}-network.yaml"
+    network.write_text(
+        "services:\n  api:\n    volumes:\n      - "
+        + json.dumps(catalog.as_posix() + ":/fixtures/mixed-load-connectors.json:ro")
+        + "\n  load-east:\n    networks:\n      load-peer:\n        ipv4_address: 172.30.238.11"
+        + "\n  load-west:\n    networks:\n      load-peer:\n        ipv4_address: 172.30.238.12"
+        + "\nnetworks:\n  load-peer:\n    ipam:\n      config: !override\n        - subnet: 172.30.238.0/24\n",
+        encoding="utf-8",
+    )
+    overrides.append(str(network))
+    inputs[f"local_{number}"] = {"network_sha256": sha(network), "catalog_sha256": sha(catalog)}
     local_env = {
         **env,
         "SYNDRA_ENTERPRISE_LOAD_PROJECT": project,
@@ -337,6 +354,8 @@ def evaluate(row, trial, file, *, local_run=False):
         or not row["success_latency"]["samples"]
     ):
         reasons.append("missing completed workload")
+    if "offer_seconds" in row and not row["offer_seconds"]:
+        reasons.append("missing offer observations")
     if row["sampling_errors"] or row["resources"]["final_ready_jobs"] != 0:
         reasons.append("incomplete resources or backlog")
     if row["engineering_objective"]["met"] is False:
@@ -377,6 +396,8 @@ def evaluate(row, trial, file, *, local_run=False):
             reasons.append("missing credential renewals")
         if (row["resources"]["checkpointer"]["delta"] or {}).get("num_timed", 0) < 2:
             reasons.append("insufficient checkpoints")
+        if (row.get("timed_checkpoints") or {}).get("inside", 0) < 2:
+            reasons.append("v2 requires two timed checkpoint starts inside measurement")
         if row["timely_fraction"] < 0.99:
             reasons.append("sustained deadline")
     return {
@@ -385,6 +406,7 @@ def evaluate(row, trial, file, *, local_run=False):
         "reasons": reasons,
         "durability": "local" if local_run else "remote_apply",
         "report_sha256": sha(file),
+        "timed_checkpoints": row.get("timed_checkpoints"),
         **{
             k: row[k]
             for k in (
@@ -407,6 +429,7 @@ def run(stage, candidate, out, report):
     inputs = report["inputs"]
     tags = build(candidate, out, inputs)
     with isolated() as env:
+        env["SYNDRA_QUALIFICATION_DIAGNOSTICS"] = "1"
         if stage == "short":
             for n in (1, 2):
                 print("Starting local mixed", n, flush=True)

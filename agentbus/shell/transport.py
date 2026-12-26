@@ -13,15 +13,11 @@ from urllib.parse import urlencode
 
 from pydantic import SecretStr
 
+from .errors import ShellConnectionError
+
+__all__ = ["ShellConnectionError", "Transport", "segment"]
+
 _MAX_JSON = 5 * 1024 * 1024
-
-
-class ShellConnectionError(RuntimeError):
-    """Only fixed, non-sensitive descriptions cross into user-facing diagnostics."""
-
-    def __init__(self, message: str, *, status: int | None = None):
-        super().__init__(message)
-        self.status = status
 
 
 def segment(value: object) -> str:

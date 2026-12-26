@@ -6,7 +6,7 @@ import hashlib
 import importlib.metadata
 import json
 import sys
-import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from agentbus.evaluation.benchmarks import (
@@ -25,7 +25,9 @@ from .evidence import require
 
 TASK = benchmark("padding").task.prompt + (
     " Create only tests/test_padding.py. Include actual inputs producing both one and two '=' characters,"
-    " a non-ASCII str, bytes, URL-safe alphabet and round trips through itsdangerous.encoding."
+    " non-ASCII text encoded as UTF-8, bytes, both URL-safe alphabet substitutions and round trips"
+    " through itsdangerous.encoding. Only decode valid ASCII Base64, with and without padding."
+    " Do not require non-ASCII decoder input to be ignored."
     " No source, dependency or configuration changes."
 )
 RUNTIME_TOKENS = 80000
@@ -45,6 +47,10 @@ MUTATIONS = {
         b'string = string.encode("ascii") if isinstance(string, str) else string',
     ),
     "alphabet": (b"base64.urlsafe_b64encode(string)", b"base64.b64encode(string)"),
+    "padded-decode": (
+        b'string += b"=" * (-len(string) % 4)',
+        b'if string.endswith(b"="): return b"corrupt"\n    string += b"=" * (-len(string) % 4)',
+    ),
 }
 
 
@@ -68,12 +74,25 @@ def grade(root, out, baseline):
         for label, (before, after) in MUTATIONS.items():
             require(original.count(before) == 1, "Encoder implementation changed")
             encoder.write_bytes(original.replace(before, after))
-            result = command(
-                root, sys.executable, *PYTEST[1:], str(path), success=False
+            report = out / f"mutation-{label}.xml"
+            command(
+                root,
+                sys.executable,
+                *PYTEST[1:],
+                f"--junitxml={report}",
+                str(path),
+                success=False,
             )
+            require(report.is_file(), "Mutation did not produce test evidence")
+            cases = ET.parse(report).findall(".//testcase")
             require(
-                " failed" in result and " error" not in result,
-                "Mutation did not break an assertion",
+                len(cases) == tests
+                and not any(
+                    c.find("error") is not None or c.find("skipped") is not None
+                    for c in cases
+                )
+                and any(c.find("failure") is not None for c in cases),
+                "Mutation did not break a test",
             )
             killed.append(label)
     finally:
@@ -98,124 +117,103 @@ def wheel_origin(directory):
     return digest
 
 
-def execute(target, ledger, deployment, directory):
-    wheel = wheel_origin(directory)
+def execute(target, ledger, private, facts):
     manager = RealRepositoryManager()
     spec = benchmark("padding")
-    facts = {
-        "task": TASK,
-        "commit": spec.commit_sha,
-        "wheel_sha256": wheel,
-        "provider": "azure",
-        "deployment": deployment,
-        "attempts": 1,
-        "quality": "NOT_RUN",
-        "trace": "NOT_RUN",
-        "replay": "NOT_RUN",
-        "status": "FAIL",
-    }
+    facts.update(task=TASK, commit=spec.commit_sha, quality="NOT_RUN")
     try:
         source = manager.clone(spec)
-        with tempfile.TemporaryDirectory(prefix="syndra-task-") as temp:
-            work = FixtureRepositoryManager(source.parent, Path(temp))
-            manifest = RealRepositoryManifest(repositories=[spec])
-            (case,) = suite_from_manifest(manifest, {"padding": source}).cases
-            case = case.model_copy(
-                update={
-                    "task_prompt": TASK,
-                    "parallel_mode": False,
-                    "maximum_workers": 1,
-                    "timeout_seconds": SECONDS,
-                }
-            )
-            # The managed verifier strips PYTHONPATH. Configure only this disposable baseline.
-            project = source / "pyproject.toml"
-            key = b"[tool.pytest.ini_options]"
-            original = project.read_bytes()
-            require(original.count(key) == 1, "Unknown pytest configuration")
-            project.write_bytes(original.replace(key, key + b'\npythonpath = ["src"]'))
-            fixture = work.create(case, "live-padding")
-            root = fixture.repository
-            facts["fixture_sha"] = fixture.baseline_commit
-            facts["baseline"] = python_tests(root, target / "baseline.xml")
-            require(
-                not command(root, "git", "status", "--porcelain"), "Unclean baseline"
-            )
-            budget = EvaluationBudget(
-                max_requests=8, max_tokens=RUNTIME_TOKENS, timeout_seconds=SECONDS
-            )
-            variant = builtin_variants()["durable-azure"]
-            require(
-                not variant.fallback_enabled and not variant.max_retries,
-                "Unexpected retries or fallback",
-            )
-            result = LiveRuntimeBackend().execute(case, variant, fixture, budget)
-            budget.check_time()
-            obs = result.observation
-            facts.update(
-                run_id=result.runtime_run_id,
-                outcome=obs.run_status,
-                verifier=obs.verifier_passed,
-                reviewer=obs.reviewer_approved,
-                reported_tokens=obs.total_tokens,
-                retries=obs.retries,
-                verifier_exit=obs.test_exit_code,
-                verified_command=obs.test_command
-                if obs.test_command
-                in (
-                    ["python", "-m", "pytest"],
-                    ["python", "-B", "-m", "pytest", "-p", "no:cacheprovider"],
-                )
-                else None,
-            )
-            expected = spec.task.expected_files
-            changed = command(
-                root, "git", "diff", "--name-only", fixture.baseline_commit
-            ).splitlines()
-            others = command(
-                root, "git", "ls-files", "--others", "--exclude-standard"
-            ).splitlines()
-            require(
-                sorted(changed + others) == expected
-                and obs.relevant_changed_files == expected
-                and not obs.commit_created
-                and not obs.pr_attempted,
-                "Unexpected effects",
-            )
-            if others:
-                command(root, "git", "add", "--intent-to-add", "--", *others)
-            patch = command(
-                root, "git", "diff", "--no-ext-diff", fixture.baseline_commit
-            )
-            review_diff("padding", expected, patch)
-            require(
-                patch and patch == redact_text(patch, max_chars=34000),
-                "Patch requires restricted review",
-            )
-            (target / "candidate.diff").write_bytes(patch.encode())
-            facts["diff_sha256"] = hashlib.sha256(patch.encode()).hexdigest()
-            require(
-                obs.run_status == "succeeded"
-                and obs.verifier_passed is True
-                and obs.reviewer_approved is True
-                and obs.test_exit_code == 0
-                and facts["verified_command"]
-                and ledger.requests == obs.total_requests
-                and 0 < obs.total_tokens <= RUNTIME_TOKENS
-                and not result.metrics.provider.fallbacks,
-                "Missing task, review, verification or usage facts",
-            )
-            facts.update(grade(root, target, facts["baseline"]))
-            require(
-                command(root, "git", "diff", "--no-ext-diff", fixture.baseline_commit)
-                == patch,
-                "Source changed while grading",
-            )
-            facts["status"] = "PASS"
-            return facts
-    finally:
-        facts.update(ledger.summary())
-        (target / "outcome.json").write_text(
-            json.dumps(facts, indent=2), encoding="utf-8"
+        work = FixtureRepositoryManager(source.parent, private / "fixtures")
+        manifest = RealRepositoryManifest(repositories=[spec])
+        (case,) = suite_from_manifest(manifest, {"padding": source}).cases
+        case = case.model_copy(
+            update={
+                "task_prompt": TASK,
+                "parallel_mode": False,
+                "maximum_workers": 1,
+                "timeout_seconds": SECONDS,
+            }
         )
+        # The managed verifier strips PYTHONPATH. Configure only this disposable baseline.
+        project = source / "pyproject.toml"
+        key = b"[tool.pytest.ini_options]"
+        original = project.read_bytes()
+        require(original.count(key) == 1, "Unknown pytest configuration")
+        project.write_bytes(original.replace(key, key + b'\npythonpath = ["src"]'))
+        fixture = work.create(case, "live-padding")
+        root = fixture.repository
+        facts["fixture_sha"] = fixture.baseline_commit
+        facts["baseline"] = python_tests(root, target / "baseline.xml")
+        require(not command(root, "git", "status", "--porcelain"), "Unclean baseline")
+        budget = EvaluationBudget(
+            max_requests=ledger.budget.request_limit,
+            max_tokens=RUNTIME_TOKENS,
+            timeout_seconds=SECONDS,
+        )
+        variant = builtin_variants()["durable-azure"]
+        require(
+            not variant.fallback_enabled and not variant.max_retries,
+            "Unexpected retries or fallback",
+        )
+        result = LiveRuntimeBackend().execute(case, variant, fixture, budget)
+        budget.check_time()
+        obs = result.observation
+        facts.update(
+            run_id=result.runtime_run_id,
+            outcome=obs.run_status,
+            verifier=obs.verifier_passed,
+            reviewer=obs.reviewer_approved,
+            reported_tokens=obs.total_tokens,
+            retries=obs.retries,
+            verifier_exit=obs.test_exit_code,
+            verified_command=obs.test_command
+            if obs.test_command
+            in (
+                ["python", "-m", "pytest"],
+                ["python", "-B", "-m", "pytest", "-p", "no:cacheprovider"],
+            )
+            else None,
+        )
+        expected = spec.task.expected_files
+        changed = command(
+            root, "git", "diff", "--name-only", fixture.baseline_commit
+        ).splitlines()
+        others = command(
+            root, "git", "ls-files", "--others", "--exclude-standard"
+        ).splitlines()
+        require(
+            sorted(changed + others) == expected
+            and obs.relevant_changed_files == expected
+            and not obs.commit_created
+            and not obs.pr_attempted,
+            "Unexpected effects",
+        )
+        if others:
+            command(root, "git", "add", "--intent-to-add", "--", *others)
+        patch = command(root, "git", "diff", "--no-ext-diff", fixture.baseline_commit)
+        review_diff("padding", expected, patch)
+        require(
+            patch and patch == redact_text(patch, max_chars=34000),
+            "Patch requires restricted review",
+        )
+        (target / "candidate.diff").write_bytes(patch.encode())
+        facts["diff_sha256"] = hashlib.sha256(patch.encode()).hexdigest()
+        require(
+            obs.run_status == "succeeded"
+            and obs.verifier_passed is True
+            and obs.reviewer_approved is True
+            and obs.test_exit_code == 0
+            and facts["verified_command"]
+            and ledger.requests == obs.total_requests
+            and 0 < obs.total_tokens <= RUNTIME_TOKENS
+            and not result.metrics.provider.fallbacks,
+            "Missing task, review, verification or usage facts",
+        )
+        facts.update(grade(root, target, facts["baseline"]))
+        require(
+            command(root, "git", "diff", "--no-ext-diff", fixture.baseline_commit)
+            == patch,
+            "Source changed while grading",
+        )
+    finally:
         manager.cleanup()

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from psycopg.rows import dict_row
 from agentbus.enterprise.gateway.wire import META_CAPABILITIES, META_VERSION, VERSION
 from agentbus.enterprise.runtime.models import digest
 from scripts.enterprise_control_observation import observe_authorization
+from scripts.enterprise_load_diagnostics import observe_database
 from scripts.enterprise_preview_acceptance import ROOT
 
 ORIGIN = "http://127.0.0.1:17980"
@@ -126,6 +128,30 @@ def setup(tenant: str, previous: Tenant | None = None) -> Tenant:
             "ttl_seconds": 3600,
         }).raise_for_status().json()["token"]
     return Tenant(tenant, owner, agent_id, token, revision)
+
+
+def renew_agent(previous: Tenant) -> Tenant:
+    """Use the unexpired owner authorization and existing public agent-credential API."""
+    with httpx.Client(base_url=ORIGIN, headers=auth(previous.owner), timeout=12, trust_env=False) as http:
+        token = http.post(f"/v1/agents/{previous.agent}/credentials", json={
+            "ttl_seconds": 3600,
+        }).raise_for_status().json()["token"]
+        identity = http.get("/v1/me", headers=auth(token)).raise_for_status().json()
+        if identity.get("agent_id") != previous.agent or token == previous.agent_token:
+            raise ValueError("Renewed workload identity mismatch")
+    return Tenant(previous.id, previous.owner, previous.agent, token, previous.revision)
+
+
+async def measure_renewal(tenants, mode):
+    if mode not in {"api", "bootstrap"}:
+        raise ValueError("Invalid renewal fixture")
+    started = time.perf_counter()
+    refreshed = await asyncio.gather(*(
+        asyncio.to_thread(renew_agent, tenant) if mode == "api"
+        else asyncio.to_thread(setup, tenant.id, tenant) for tenant in tenants
+    ))
+    tenants[:] = refreshed
+    return {"duration_ms": round((time.perf_counter() - started) * 1000, 3), "fixture": mode}
 
 
 class Classification(Exception):
@@ -372,6 +398,13 @@ async def run(
                     raise RuntimeError("The isolated control probe requires two previously authorized actions")
                 control_actions.append({"tenant": controller.id, "action_id": action_id, "resource": resource,
                                         "idempotency_key": key})
+    calibration = os.getenv("SYNDRA_LOAD_OBSERVER_CALIBRATION") == "1"
+    renewals = []
+    if calibration:
+        if profile != "degradation" or duration != 35 or soak:
+            raise ValueError("Renewal calibration requires the separate healthy profile")
+        for mode in ("bootstrap", "api", "api", "bootstrap"):
+            renewals.append(await measure_renewal(tenants, mode))
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
     failures: list[str] = []
@@ -387,7 +420,14 @@ async def run(
     events = []
     recovered = asyncio.Event()
     tasks = []
+    offers = []
+    wait_samples = []
+    stop_sampler = threading.Event()
+    diagnostics = os.getenv("SYNDRA_QUALIFICATION_DIAGNOSTICS") == "1"
+    if diagnostics and (duration > 600 or (arrival_rate or 0) * duration > 15_000):
+        raise ValueError("Diagnostics require a bounded qualification plan")
     warmup_start = time.monotonic()
+    start_epoch = time.time() + warmup_seconds
     start = warmup_start + warmup_seconds
     end = start + duration
     deadline = asyncio.Event()
@@ -400,6 +440,7 @@ async def run(
             "outcomes": dict(sum(outcomes.values(), Counter())),
             "journey_accounting": dict(sum(accounting.values(), Counter())), "network_events": events,
             "sampling_errors": failures, "latest_resources": samples[-1],
+            "offers": offers, "database_wait_samples": wait_samples,
         }
         temp = progress_path.with_suffix(".pending")
         temp.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -617,16 +658,23 @@ async def run(
                 await asyncio.wait_for(deadline.wait(), timeout=240 if soak else 1500)
             except TimeoutError:
                 try:
-                    tenants[:] = await asyncio.gather(*(asyncio.to_thread(setup, tenant.id, tenant) for tenant in tenants))
+                    renewal = await measure_renewal(tenants, "bootstrap")
                     if soak:
-                        events.append({"event": "renewed_credentials", "elapsed_seconds": round(time.monotonic() - start, 3)})
+                        events.append({"event": "renewed_credentials", "elapsed_seconds": round(time.monotonic() - start, 3),
+                                       **renewal})
                 except (ValueError, subprocess.SubprocessError, httpx.HTTPError) as exc:
                     failures.append("credential_refresh:" + type(exc).__name__)
 
-    def terminal(tenant: Tenant, kind: str, outcome: str, tick: float, finished: float) -> None:
+    def terminal(tenant: Tenant, kind: str, outcome: str, tick: float, finished: float,
+                 unresolved: bool = False, delay: int | None = None) -> None:
         bucket = (tenant.id, kind)
         outcomes[bucket][outcome] += 1
         latency = max(0, round((finished - tick) * 1000))
+        if diagnostics:
+            if len(offers) >= 60_000:
+                raise ValueError("Offer diagnostic limit exceeded")
+            tick_us = round((tick - start) * 1_000_000)
+            offers.append([min(tick_us, duration * 1_000_000 - 1), tenant.id, kind, outcome, latency, unresolved, delay])
         bounded_latency = min(60_000, latency)
         if outcome in {"ok", "expected_policy_denial"}:
             histograms[bucket][bounded_latency] += 1
@@ -666,7 +714,7 @@ async def run(
         if measured:
             counts["confirmed_admission"] += int(attempted.admitted)
             counts["unresolved_write_at_driver_end"] += int(attempted.write_unresolved)
-            terminal(tenant, kind, outcome, tick, time.monotonic())
+            terminal(tenant, kind, outcome, tick, time.monotonic(), attempted.write_unresolved, delay)
         if outcome == "ok" and kind == "mcp:load-west" and recovered.is_set():
             recovered.clear()
             events.append({"peer": "load-west", "event": "first_success_after_restart",
@@ -728,6 +776,10 @@ async def run(
         limits=httpx.Limits(max_connections=clients, max_keepalive_connections=min(clients, 128)),
         event_hooks={"request": [request_started], "response": [response_started]} if METRICS_DSN else None,
     ) as http:
+        if diagnostics and METRICS_DSN:
+            tasks.append(asyncio.create_task(asyncio.to_thread(
+                observe_database, METRICS_DSN, stop_sampler, start, wait_samples, failures,
+            )))
         tasks.extend(asyncio.create_task(item()) for item in (collect, supervise, renew_credentials))
         if soak:
             tasks.append(asyncio.create_task(worker_recovery()))
@@ -740,6 +792,7 @@ async def run(
         finally:
             completed_at = time.monotonic()
             deadline.set()
+            stop_sampler.set()
             await asyncio.gather(*tasks)
     elapsed = completed_at - start
     try:
@@ -761,7 +814,14 @@ async def run(
         "minimum_client_idle_seconds": think_seconds if arrival_rate is None else None,
         "profile": profile, "operation_sequence": mix, "open_loop_arrivals_per_second": arrival_rate,
         "outcomes": dict(counters), "journeys_per_second": round(sum(counters.values()) / elapsed, 3),
+        "diagnostics": {
+            "version": 2, "enabled": diagnostics, "database_wait_samples": wait_samples,
+            "renewal_calibration": renewals,
+            "offer_columns": ["scheduled_us", "tenant", "operation", "outcome", "latency_ms", "unresolved", "delay_ms"],
+            "offers": offers,
+        },
         "measurement": {"warmup_seconds": warmup_seconds, "journey_deadline_ms": target_deadline_ms,
+                        "start_epoch_s": start_epoch, "end_epoch_s": start_epoch + duration,
                         "drain_seconds": max(0, round(elapsed - duration, 3)), "histogram_ceiling_ms": 60_000},
         "journey_accounting": dict(pipeline),
         "deadline_goodput_per_second": round(pipeline["completed_within_deadline"] / duration, 3),
@@ -841,7 +901,7 @@ def main() -> None:
     report["api_replicas"] = len(api_ids)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     progress.unlink(missing_ok=True)
-    print(json.dumps({k: v for k, v in report.items() if k not in {"segments", "samples"}}, indent=2, sort_keys=True))
+    print(json.dumps({k: v for k, v in report.items() if k not in {"segments", "samples", "diagnostics"}}, indent=2, sort_keys=True))
     if any(observation["authorization"]["state"] == "failed"
            or observation.get("effect", {}).get("state") == "forbidden_dispatch_or_effect"
            for observation in report["control_observations"].values()):

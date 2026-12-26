@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from time import monotonic
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -20,11 +21,24 @@ from opentelemetry import trace
 from starlette.requests import ClientDisconnect
 
 from ..admission import identify_tenant, refusal_headers
-from ..telemetry import measure_phase, profile_enabled, trace_context
-from .catalog import Connector, Prompt, Resource, Tool, load_connectors, parameter_headers
+from ..telemetry import measure_phase, profile_enabled, record_phase, trace_context
+from .catalog import (
+    Connector,
+    Prompt,
+    Resource,
+    Tool,
+    load_connectors,
+    parameter_headers,
+)
 from .circuit import CircuitOpen, UpstreamAttempt, UpstreamCircuit
-from .stream import DownstreamInterrupted, ProgressRelay, ProgressResponse, watch_disconnect
-from .subscriptions import METHOD as SUBSCRIPTION_METHOD, SubscriptionResponse, SubscriptionTarget, requested_resources
+from .stream import (
+    DownstreamInterrupted,
+    ProgressRelay,
+    ProgressResponse,
+    watch_disconnect,
+)
+from .subscriptions import METHOD as SUBSCRIPTION_METHOD
+from .subscriptions import SubscriptionResponse, SubscriptionTarget, requested_resources
 from .upstream import UpstreamError, call_upstream, connector_transport
 from .wire import (
     ACCEPT_TYPES,
@@ -206,8 +220,14 @@ def _action_error(action: Mapping[str, Any], action_id: str) -> GatewayError:
 async def _authority_call(method: Any, *args: Any) -> Any:
     try:
         if profile_enabled:
+            submitted = monotonic()
+
+            def execute():
+                record_phase("gateway.thread_wait", submitted)
+                return method(*args)
+
             with measure_phase(f"gateway.{getattr(method, '__name__', 'authority')}"):
-                return await anyio.to_thread.run_sync(method, *args)
+                return await anyio.to_thread.run_sync(execute)
         return await anyio.to_thread.run_sync(method, *args)
     except HTTPException as error:
         if error.status_code in (400, 401, 403, 404, 409, 422, 423, 429):
@@ -334,7 +354,7 @@ async def _dispatch_to_upstream(
             async with anyio.create_task_group() as group:
                 group.start_soon(watch_disconnect, request.receive, upstream_scope)
                 try:
-                    with tracer.start_as_current_span("syndra.mcp.upstream") as span:
+                    with tracer.start_as_current_span("syndra.mcp.upstream") as span, measure_phase("gateway.connector"):
                         span.set_attribute("rpc.method", message.method)
                         carrier: dict[str, str] = {}
                         trace_context.inject(carrier)

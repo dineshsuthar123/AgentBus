@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ValidationError
@@ -57,6 +57,7 @@ class AzureOpenAIProvider:
         api_mode: str = "responses",
         timeout_seconds: float = 180,
         role: ModelRole = ModelRole.DEFAULT,
+        max_output_tokens: int | None = None,
         client: Any | None = None,
         client_factory: Callable[..., Any] | None = None,
         clock: Callable[[], float] = time.perf_counter,
@@ -97,6 +98,15 @@ class AzureOpenAIProvider:
         self.auth_mode = auth_mode
         self.api_mode = api_mode
         self.timeout_seconds = float(timeout_seconds)
+        if max_output_tokens is not None and (
+            type(max_output_tokens) is not int or max_output_tokens < 1
+        ):
+            raise ModelConfigurationError(
+                "Azure output limit must be a positive integer.",
+                provider="azure",
+                model=deployment,
+            )
+        self.max_output_tokens = max_output_tokens
         self.role = role
         self._client = client
         self._client_factory = client_factory
@@ -228,6 +238,25 @@ class AzureOpenAIProvider:
         except Exception as exc:
             raise map_azure_exception(exc, model=self.model_name) from exc
 
+        # Partial output can be syntactically valid JSON. Never accept it as
+        # a completed action, approval or reviewer decision.
+        finish = _finish_status(response, self.api_mode)
+        if finish in {"length", "incomplete", "content_filter"}:
+            if finish == "content_filter" or _has_content_policy_refusal(
+                response, self.api_mode
+            ):
+                raise ModelContentPolicyError(
+                    "Azure OpenAI returned a content-policy refusal.",
+                    provider=self.provider_name,
+                    model=self.model_name,
+                    request_id=_request_id(response),
+                )
+            raise ModelOutputError(
+                "Azure OpenAI response was incomplete or reached its generation limit.",
+                provider=self.provider_name,
+                model=self.model_name,
+                request_id=_request_id(response),
+            )
         latency = max(0.0, self.clock() - started)
         cancellation_state = (
             cancellation.snapshot() if cancellation is not None else None
@@ -278,6 +307,8 @@ class AzureOpenAIProvider:
             "store": False,
             "timeout": timeout_seconds or self.timeout_seconds,
         }
+        if self.max_output_tokens is not None:
+            arguments["max_output_tokens"] = self.max_output_tokens
         if system_prompt:
             arguments["instructions"] = system_prompt
         safe_metadata = _request_metadata(metadata)
@@ -322,6 +353,8 @@ class AzureOpenAIProvider:
             "store": False,
             "timeout": timeout_seconds or self.timeout_seconds,
         }
+        if self.max_output_tokens is not None:
+            arguments["max_completion_tokens"] = self.max_output_tokens
         safe_metadata = _request_metadata(metadata)
         if safe_metadata:
             arguments["metadata"] = safe_metadata
@@ -530,6 +563,8 @@ def map_azure_exception(error: Exception, *, model: str) -> ModelProviderError:
     }
     if "timeout" in class_name:
         return ModelTimeoutError("Azure OpenAI request timed out.", **common)
+    if "lengthfinishreason" in class_name:
+        return ModelOutputError("Azure OpenAI reached its generation limit.", **common)
     if "contentfilterfinishreason" in class_name:
         return ModelContentPolicyError(
             "Azure OpenAI stopped generation under its content policy.",

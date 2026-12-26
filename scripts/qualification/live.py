@@ -1,4 +1,4 @@
-"""One paid smoke, only for an explicitly budgeted, isolated Azure deployment."""
+"""One installed, isolated Azure evaluation with a reviewed transport budget."""
 
 from __future__ import annotations
 
@@ -7,108 +7,178 @@ import contextlib
 import io
 import json
 import os
-import tempfile
-import threading
+import sys
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import urlsplit
 
-from agentbus.models.azure_openai import normalize_azure_v1_endpoint
+from agentbus.config import AgentBusConfig
+from agentbus.models import azure_openai
+from agentbus.models.types import ModelRole
 
+from .azure_budget import MANIFEST, PIN, Ledger, persist, reviewed
 from .evidence import evaluation, require
+from .live_capture import capture, files
 
 REQUIRED = (
     "AZURE_OPENAI_ENDPOINT",
     "AZURE_OPENAI_API_KEY",
     "AZURE_OPENAI_DEFAULT_DEPLOYMENT",
+    MANIFEST,
+    PIN,
 )
-CONFIRM = "SYNDRA_AZURE_APPROVED_16000_CONTEXT_20_USD_PER_MILLION"
-MAX_CALLS = 8
 
 
 def missing():
-    names = [name for name in REQUIRED if not os.environ.get(name)]
-    if os.environ.get(CONFIRM) != "yes":
-        names.append(CONFIRM)
-    return names
+    return [name for name in REQUIRED if not os.environ.get(name)]
 
 
-class Ledger:
-    """Persist a conservative reservation before dispatch. Never refund a lost response."""
+def check_fit(budget):
+    # At least planner, implementer, task reviewer and final reviewer, even if
+    # the coder could finish in a single call. Preserve the old token limit.
+    from agentbus.evaluation.budget import EvaluationBudget
 
-    def __init__(self, path, endpoint, model):
-        self.path = path
-        self.expected = normalize_azure_v1_endpoint(endpoint)
+    if budget.case == "release-azure-calculator":
+        if 4 * EvaluationBudget.DEFAULT_OUTPUT_RESERVATION > 2000:
+            raise ValueError("Calculator requires a separately reviewed token budget")
+    else:
         require(
-            urlsplit(self.expected).hostname.endswith(
-                (".openai.azure.com", ".services.ai.azure.com")
-            ),
-            "Use a dedicated Azure resource",
+            budget.request_limit >= 5
+            and budget.wire_bytes >= 18876
+            and budget.generation_tokens >= 2048,
+            "Insufficient headroom for the scripted padding rehearsal",
         )
-        self.model = model
-        self.lock = threading.Lock()
-        self.requests = 0
-
-    def reserve(self, request):
-        with self.lock:
-            require(self.requests < MAX_CALLS, "Request cap")
-            require(
-                request.method == "POST"
-                and str(request.url)
-                in {self.expected + "responses", self.expected + "chat/completions"},
-                "Unexpected Azure destination",
-            )
-            require(
-                json.loads(request.content)["model"] == self.model,
-                "Unexpected deployment",
-            )
-            self.requests += 1
-            with (self.path / f"request-{self.requests}.json").open(
-                "x", encoding="utf-8"
-            ) as file:
-                json.dump(self.summary(), file)
-                file.flush()
-                os.fsync(file.fileno())
-
-    def summary(self):
-        return {
-            "requests": self.requests,
-            "reserved_usd": round(self.requests * 0.32, 2),
-            "reserved_tokens": self.requests * 16000,
-        }
 
 
-def smoke(target, *, itsdangerous=None):
-    import httpx
-    import openai
-
-    from agentbus.evaluation.runner import EvaluationRunner
-
-    target.mkdir(parents=True, exist_ok=False)
-    env = {key: os.environ[key] for key in REQUIRED}
-    deployment = env["AZURE_OPENAI_DEFAULT_DEPLOYMENT"]
-    ledger = Ledger(target, env["AZURE_OPENAI_ENDPOINT"], deployment)
-    factory = openai.OpenAI
-
-    def bounded_client(**kwargs):
-        require(kwargs["max_retries"] == 0, "SDK retries are forbidden")
-        transport = httpx.Client(
-            event_hooks={"request": [ledger.reserve]},
-            trust_env=False,
-            follow_redirects=False,
-        )
-        return factory(http_client=transport, **kwargs)
-
-    from agentbus.config import AgentBusConfig
-
+def configuration(budget):
     config = AgentBusConfig(
         provider_name="azure",
         enable_provider_fallback=False,
-        azure_openai_api_key=env["AZURE_OPENAI_API_KEY"],
-        azure_openai_endpoint=env["AZURE_OPENAI_ENDPOINT"],
-        azure_openai_default_deployment=deployment,
+        azure_openai_api_key=os.environ["AZURE_OPENAI_API_KEY"],
+        azure_openai_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
+        azure_openai_api_mode=os.getenv("AZURE_OPENAI_API_MODE", "responses"),
         azure_openai_max_retries=0,
+        model_max_retries=0,
+        **{
+            f"azure_openai_{role.value}_deployment": os.getenv(
+                f"AZURE_OPENAI_{role.value.upper()}_DEPLOYMENT"
+            )
+            for role in ModelRole
+        },
     )
+    require(
+        config.azure_openai_api_mode == budget.api_mode, "Unreviewed Azure API mode"
+    )
+    for role in ModelRole:
+        require(
+            config.validate_provider_configuration("azure", role=role.value)
+            == budget.routes[role.value].deployment,
+            "Unreviewed Azure deployment",
+        )
+    return config
+
+
+@contextlib.contextmanager
+def bounded_transport(ledger, config):
+    """Run in the dedicated qualification process only. Each SDK send is metered."""
+    import httpx
+    import openai
+
+    factory = openai.OpenAI
+    provider = azure_openai.AzureOpenAIProvider
+    with contextlib.ExitStack() as stack:
+
+        def bounded_provider(**kwargs):
+            role = kwargs["role"].value
+
+            def client(**options):
+                require(options["max_retries"] == 0, "SDK retries are forbidden")
+                transport = stack.enter_context(
+                    httpx.Client(
+                        transport=httpx.HTTPTransport(retries=0, trust_env=False),
+                        trust_env=False,
+                        follow_redirects=False,
+                        event_hooks={
+                            "request": [lambda request: ledger.reserve(request, role)],
+                            "response": [ledger.record],
+                        },
+                    )
+                )
+                return factory(http_client=transport, **options)
+
+            return provider(
+                **kwargs,
+                max_output_tokens=ledger.budget.generation_tokens,
+                client_factory=client,
+            )
+
+        with (
+            patch.object(azure_openai, "AzureOpenAIProvider", bounded_provider),
+            patch.object(openai, "OpenAI", side_effect=ValueError("Unmetered client")),
+            patch.object(AgentBusConfig, "from_env", return_value=config),
+        ):
+            yield
+
+
+def calculator(private, ledger, facts):
+    from agentbus.evaluation.runner import EvaluationRunner
+
+    runner = EvaluationRunner(
+        results_dir=private / "runs", owned_fixture_root=private / "fixtures"
+    )
+    run = runner.run(
+        "release-azure-smoke",
+        variant_id="durable-azure",
+        live=True,
+        preserve_fixtures=True,
+        max_requests=ledger.budget.request_limit,
+        max_tokens=2000,
+        timeout_seconds=180,
+    )
+    usage = run.aggregate_metrics.provider
+    facts.update(reported_tokens=usage.total_tokens)
+    require(
+        ledger.requests
+        and usage.requests
+        and 0 < usage.total_tokens <= 2000
+        and usage.fallbacks == 0
+        and not run.variant.fallback_enabled,
+        "Missing Azure usage, unexpected fallback or token overrun",
+    )
+    facts.update(evaluation(run.model_dump(), azure=True))
+
+
+def smoke(target, *, case, directory, source):
+    from .padding import execute, wheel_origin
+
+    budget = reviewed(case)
+    check_fit(budget)
+    require(
+        budget.source_sha == source and wheel_origin(directory) == budget.wheel_sha256,
+        "Unreviewed source or wheel",
+    )
+    config = configuration(budget)
+    target = target.resolve()
+    private = Path(os.environ[MANIFEST]).resolve().parent / (
+        "attempt-" + budget.approval_id
+    )
+    require(not private.is_relative_to(target.parent), "Use separate private custody")
+    ledger = Ledger(target, config.azure_openai_endpoint, budget)
+    target.mkdir(parents=True, exist_ok=False)
+    # The operator grants exactly one attempt per approval ID in a private,
+    # persistent directory on one bound machine, even with a new output path.
+    private.mkdir(mode=0o700, exist_ok=False)
+    facts = {
+        "status": "FAIL",
+        "provider": "azure",
+        "deployment": config.azure_openai_default_deployment,
+        "attempts": 1,
+        "wheel_sha256": budget.wheel_sha256,
+        "source_sha": source,
+        "budget_sha256": os.environ[PIN],
+        "trace": "NOT_RUN",
+        "replay": "NOT_RUN",
+    }
+    persist(private / "started.json", facts)
     env = {"SYNDRA_PROVIDER": "azure", "SYNDRA_ENABLE_PROVIDER_FALLBACK": "false"}
     for key in (
         "SystemRoot",
@@ -123,68 +193,72 @@ def smoke(target, *, itsdangerous=None):
     ):
         if key in os.environ:
             env[key] = os.environ[key]
-    with tempfile.TemporaryDirectory(prefix="syndra-live-") as directory:
-        root = Path(directory)
+    try:
         with (
             patch.dict(os.environ, env, clear=True),
-            patch.object(openai, "OpenAI", bounded_client),
-            patch.object(AgentBusConfig, "from_env", return_value=config),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            if itsdangerous:
-                from .padding import execute
-
-                return execute(target, ledger, deployment, itsdangerous)
-            runner = EvaluationRunner(
-                results_dir=root / "runs", owned_fixture_root=root / "fixtures"
-            )
-            run = runner.run(
-                "release-azure-smoke",
-                variant_id="durable-azure",
-                live=True,
-                max_requests=MAX_CALLS,
-                max_tokens=2000,
-                timeout_seconds=180,
-            )
-        usage = run.aggregate_metrics.provider
+            try:
+                with bounded_transport(ledger, config):
+                    if case == "padding":
+                        execute(target, ledger, private, facts)
+                    else:
+                        calculator(private, ledger, facts)
+            finally:
+                try:
+                    capture(private, target, facts)
+                except BaseException as exc:
+                    facts["capture_error"] = type(exc).__name__
+                    raise
+        facts.update(ledger.summary())
+        ledger.verify(facts)
         require(
-            ledger.requests
-            and usage.requests
-            and 0 < usage.total_tokens <= 2000
-            and usage.fallbacks == 0
-            and not run.variant.fallback_enabled,
-            "Missing Azure usage, unexpected fallback or token overrun",
+            facts["trace"] == "PASS" and facts["replay"] in {"PASS", "INCOMPATIBLE"},
+            "Trace or offline replay failed",
         )
-        return {
-            "status": "PASS",
-            "provider": "azure",
-            "deployment": deployment,
-            "reported_tokens": usage.total_tokens,
-            **ledger.summary(),
-            **evaluation(run.model_dump(), azure=True),
-        }
+        for row in facts.get("cases", []):
+            row.update(trace=facts["trace"], replay=facts["replay"])
+        facts["status"] = "PASS"
+        return facts
+    except BaseException as exc:
+        facts["failure"] = type(exc).__name__
+        raise
+    finally:
+        try:
+            facts.update(ledger.summary())
+        finally:
+            persist(target / "outcome.json", facts)
+            persist(target / "inventory.json", files(target))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--authorize-azure", action="store_true")
+    parser.add_argument("--dist", type=Path, required=True)
+    parser.add_argument("--source", required=True)
     parser.add_argument(
-        "--itsdangerous", type=Path, help="Installed candidate distribution directory"
+        "--case", choices=["padding", "release-azure-calculator"], required=True
     )
     args = parser.parse_args()
-    if not args.authorize_azure or missing():
+    if not args.authorize_azure or missing() or not sys.flags.isolated:
         parser.error(
-            "Requires --authorize-azure and all reviewed budget inputs. Missing "
+            "Requires an isolated wheel, --authorize-azure and reviewed budget inputs. Missing "
             + ", ".join(missing())
         )
     try:
-        print(json.dumps(smoke(args.output, itsdangerous=args.itsdangerous)))
+        print(
+            json.dumps(
+                smoke(
+                    args.output, case=args.case, directory=args.dist, source=args.source
+                )
+            )
+        )
     except Exception as exc:  # noqa: BLE001 - never expose provider internals or credentials
-        # Never log provider bodies or credentials.
         raise SystemExit(
-            "Azure smoke failed. Check the reservation ledger. " + type(exc).__name__
+            "Azure evaluation failed. Check the private attempt and reservation ledger. "
+            + type(exc).__name__
         ) from None
 
 

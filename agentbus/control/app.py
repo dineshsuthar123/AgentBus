@@ -1052,12 +1052,14 @@ def create_app(
                 after_sequence=cursor,
                 run_id=run_id,
                 disconnected=request.is_disconnected,
+                single_page=request.query_params.get("page") == "1",
             ),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache, no-store",
                 "Connection": "keep-alive",
                 "X-Accel-Buffering": "no",
+                **({"X-Syndra-Page": "1"} if request.query_params.get("page") == "1" else {}),
             },
         )
 

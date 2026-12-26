@@ -336,41 +336,34 @@ def validate(gate, stdout, folder, sha, *, expected_cases=None):
                     "Missing Azure smoke case",
                 )
                 limit = 2000
-            count = doc["requests"]
+            from .azure_budget import PIN, Ledger, reviewed
+            from .live_capture import validate_capture
+
+            budget = reviewed(
+                "padding" if gate == "azure-padding" else "release-azure-calculator"
+            )
             require(
                 doc["status"] == "PASS"
                 and doc["provider"] == "azure"
                 and doc["deployment"]
-                and doc["deployment"] == os.getenv("AZURE_OPENAI_DEFAULT_DEPLOYMENT")
-                and type(count) is int
-                and 0 < count <= 8
+                == os.environ["AZURE_OPENAI_DEFAULT_DEPLOYMENT"]
+                == budget.routes["default"].deployment
+                and doc["source_sha"] == sha == budget.source_sha
+                and doc["wheel_sha256"] == budget.wheel_sha256
+                and doc["budget_sha256"] == os.environ[PIN]
                 and type(doc["reported_tokens"]) is int
-                and 0 < doc["reported_tokens"] <= limit
-                and type(doc["reserved_tokens"]) is int
-                and doc["reserved_tokens"] == 16000 * count
-                and doc["reserved_usd"] == round(count * 0.32, 2),
+                and 0 < doc["reported_tokens"] <= limit,
                 "Missing Azure usage or invalid budget",
             )
-            ledger = folder / "live"
-            require(
-                len(list(ledger.glob("request-*.json"))) == count,
-                "Azure request count mismatch",
-            )
-            for i in range(1, count + 1):
-                expected = {
-                    "requests": i,
-                    "reserved_usd": round(i * 0.32, 2),
-                    "reserved_tokens": 16000 * i,
-                }
-                require(
-                    json.loads((ledger / f"request-{i}.json").read_bytes()) == expected,
-                    "Invalid Azure reservation",
-                )
+            live = folder / "live"
+            Ledger(live, os.environ["AZURE_OPENAI_ENDPOINT"], budget).verify(doc)
+            validate_capture(live, doc)
             return doc
         elif gate == "corpus":
             import hashlib
 
             from .corpus import CASES, benchmark
+            from .padding import MUTATIONS
 
             require(
                 doc["status"] == "PASS" and sorted(doc["cases"]) == sorted(CASES),
@@ -399,6 +392,7 @@ def validate(gate, stdout, folder, sha, *, expected_cases=None):
                 doc["cases"]["padding"]["mutant_failures"]
                 == doc["cases"]["padding"]["targeted"]
                 == 4
+                and doc["cases"]["padding"]["mutations"] == list(MUTATIONS)
                 and doc["cases"]["recovery"]["invocations"] == 1
                 and doc["cases"]["recovery"]["trace_objects_verified"] > 0,
                 "Missing independent proof",

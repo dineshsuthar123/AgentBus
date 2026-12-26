@@ -60,3 +60,17 @@ def test_aggregate_merge_identity():
     ):
         with pytest.raises(ValueError):
             validate_marker(invalid, RUN, MERGE, WORKFLOW)
+
+def test_wrong_check_app_run_or_attempt_cannot_qualify():
+    from scripts.pr_qualification import verify_suite
+
+    run = {**RUN, "check_suite_id": 15, "run_attempt": 1}
+    suite = {"id": 15, "app": {"id": 15368}, "head_sha": RUN["head_sha"]}
+    job = {"run_id": 5, "head_sha": RUN["head_sha"], "run_attempt": 1}
+    verify_suite(run, suite, [job])
+    for patch in ({"app": {"id": 1}}, {"id": 14}, {"head_sha": MERGE}):
+        with pytest.raises(ValueError):
+            verify_suite(run, {**suite, **patch}, [job])
+    for patch in ({"run_id": 7}, {"head_sha": MERGE}, {"run_attempt": 2}):
+        with pytest.raises(ValueError):
+            verify_suite(run, suite, [{**job, **patch}])
