@@ -26,8 +26,8 @@ def test_refusal_classes_are_distinct_and_never_count_as_admission(status, paylo
 
 
 def test_open_loop_keeps_driver_misses_and_governance_outcomes(monkeypatch, tmp_path):
-    monkeypatch.setattr(load, "setup", lambda name: load.Tenant(name, "fixture", "fixture", "fixture", 1))
-    monkeypatch.setattr(load, "connection_resources", lambda: {})
+    monkeypatch.setattr(load, "setup", lambda name, sampler: load.Tenant(name, "fixture", "fixture", "fixture", 1))
+    monkeypatch.setattr(load, "connection_resources", lambda sampler: {})
     monkeypatch.setattr(load, "telemetry_entries", lambda _: {})
 
     async def deny(_http, _tenant, kind, _index, attempt):
