@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -597,8 +598,44 @@ class GitRepository:
             protected_files=sorted(protected),
         )
 
+    def _snapshot_entries(self) -> list[GitStatusEntry]:
+        """Exclude Syndra's transient SQLite WAL index only from content hashing."""
+        entries = self._status_entries()
+        database = ".syndra/state.db"
+        sidecar = database + "-shm"
+        runtime_paths = {database, sidecar}
+        pair = [entry for entry in entries if entry.path in runtime_paths]
+        if not any(entry.path == sidecar for entry in pair):
+            return entries
+
+        # SQLite may deny reads of its shared-memory index on Windows. Never
+        # follow links or suppress an access failure on the database or WAL.
+        resolver = ContainedPathResolver(self.validate_workspace())
+        try:
+            files = [
+                resolver.resolve(path, allow_protected=True, reject_any_link=True)
+                for path in (database, sidecar)
+            ]
+        except FileSystemSecurityError as exc:
+            raise GitRepositoryError("Unsafe SQLite runtime path.") from exc
+
+        # A staged deletion and an untracked replacement can share a path.
+        if {entry.path for entry in pair} != runtime_paths or any(
+            entry.tracked for entry in pair
+        ):
+            return entries
+        for file in files:
+            try:
+                info = file.lexical_path.lstat()
+            except FileNotFoundError:
+                return entries
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return entries
+        return [entry for entry in entries if entry.path != sidecar]
+
     def worktree_snapshot(self) -> dict[str, str]:
-        return self._snapshot_paths(self.all_changed_files())
+        paths = sorted({entry.path for entry in self._snapshot_entries()})
+        return self._snapshot_paths(paths)
 
     def review_source_snapshot(self) -> dict[str, str]:
         """Hash review-eligible mutations, excluding ignored generated outputs."""
@@ -619,7 +656,7 @@ class GitRepository:
     def repository_state_sha256(self) -> str:
         """Fingerprint HEAD and contained changes without retaining source content."""
         entries = [
-            entry for entry in self._status_entries() if not entry.ignored
+            entry for entry in self._snapshot_entries() if not entry.ignored
         ]
         resolver = ContainedPathResolver(self.validate_workspace())
         changes: list[dict[str, str | bool]] = []

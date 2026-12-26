@@ -44,6 +44,7 @@ async def exercise(root):
         page_ms = []
         missed = 0
         stamp = datetime.now(UTC)
+        gap_ticks = []
         for tick in range(60):
             await asyncio.sleep(max(0, start + tick - time.perf_counter()))
             if time.perf_counter() > start + tick + 0.1:
@@ -62,12 +63,19 @@ async def exercise(root):
             snapshot.gap = tick == 30
             message = client.execute("timeline", poll=True)
             client.follow = False
+            # The gap belongs to the selected run. A subsequent clean page
+            # cannot prove that the missing history was reconciled.
+            visible_gap = "History gap" in message
+            if visible_gap:
+                gap_ticks.append(tick)
             if (
                 [e.sequence for e in client.events]
                 != list(range(snapshot.cursor - 79, snapshot.cursor + 1))
-                or ("History gap" in message) != snapshot.gap
+                or snapshot.gap != (tick == 30)
+                or visible_gap != (tick >= 30)
+                or client.gap != (tick >= 30)
             ):
-                raise RuntimeError("Window or gap mismatch")
+                raise RuntimeError(f"Window or gap mismatch at tick {tick}")
             app.show("Timeline", message)
             before = time.perf_counter()
             app.post_message(Key("q", "q"))
@@ -90,6 +98,7 @@ async def exercise(root):
         return {
             "workload": "synthetic 100-event pages at 1 Hz",
             "events": snapshot.cursor,
+            "history_gap_ticks": gap_ticks,
             "seconds": time.perf_counter() - start,
             "missed_100ms": missed,
             "peak_growth_mib": growth,
@@ -110,6 +119,10 @@ if __name__ == "__main__":
         tempfile.TemporaryDirectory() as directory,
         options.output.open("x", encoding="utf-8") as file,
     ):
-        report = asyncio.run(exercise(Path(directory)))
+        try:
+            report = asyncio.run(exercise(Path(directory)))
+        except Exception as exc:
+            json.dump({"result": "FAIL", "error": type(exc).__name__}, file)
+            raise
         json.dump(report, file, indent=2)
         raise SystemExit(int(report["result"] != "PASS"))
