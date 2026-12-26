@@ -18,7 +18,18 @@ import unicodedata
 from importlib import metadata
 from pathlib import Path
 
-import psutil
+
+def _pty_size(master, rows, cols, child=None):
+    import fcntl
+    import signal
+    import struct
+    import termios
+
+    fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    if child is not None:
+        # start_new_session gives the child no controlling terminal. The
+        # kernel updates the PTY size but cannot notify a foreground group.
+        child.send_signal(signal.SIGWINCH)
 
 
 class Terminal:
@@ -64,20 +75,11 @@ class Terminal:
             self.resize = lambda: self.child.setwinsize(26, 80)
             self.kill = lambda: self.child.terminate(force=True)
         else:
-            import fcntl
             import pty
-            import struct
-            import termios
 
             master, slave = pty.openpty()
             self.master = master
-
-            def size(rows, cols):
-                fcntl.ioctl(
-                    master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0)
-                )
-
-            size(34, 132)
+            _pty_size(master, 34, 132)
             self.launch = time.perf_counter()
             self.child = subprocess.Popen(
                 command,
@@ -100,10 +102,12 @@ class Terminal:
 
             self.read = read
             self.write = lambda text: os.write(master, text.encode())
-            self.resize = lambda: size(26, 80)
+            self.resize = lambda: _pty_size(master, 26, 80, self.child)
             self.kill = self.child.kill
         metrics["driver_ms"] = round((self.launch - start) * 1000, 2)
         metrics["create_ms"] = round((time.perf_counter() - self.launch) * 1000, 2)
+        import psutil
+
         self.process = psutil.Process(self.child.pid)
         threading.Thread(target=self.reader, daemon=True).start()
 
@@ -168,6 +172,8 @@ class Terminal:
 
 
 def trial(root, plain, metrics):
+    import psutil
+
     start = time.perf_counter()
     terminal = Terminal(str(root), plain, metrics)
     try:
@@ -254,6 +260,8 @@ def trial(root, plain, metrics):
 
 
 def main():
+    import psutil
+
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--sample", choices=("first", "warm", "plain"))
@@ -269,6 +277,7 @@ def main():
     init_ms = (time.perf_counter() - initialized) * 1000
     report = {
         "schema": 2,
+        "resize_delivery": "ConPTY" if os.name == "nt" else "TIOCSWINSZ+SIGWINCH",
         "harness_ms": round(init_ms, 2),
         "sample": args.sample,
         "cpu_count": os.cpu_count(),
