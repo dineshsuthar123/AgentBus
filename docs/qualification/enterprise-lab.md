@@ -264,7 +264,7 @@ network transit. LSN gaps have units of bytes. Keep WAL and SyncRep wait
 samples separate from cumulative SQL execution and lock durations.
 
 The mixed profile previously spent substantial time waiting for organization
-locks. During submission and dispatch the service now fetches agent state,
+locks. During action intake and dispatch the service now fetches agent state,
 the current policy and the latest revision together. Each operation uses
 a fresh read after its existing authority barrier, with the same restricted
 role, row isolation, live checks and atomic audit writes. Historical policy
