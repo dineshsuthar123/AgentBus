@@ -221,7 +221,13 @@ def test_oracles_reject_noop_irrelevant_and_weakened_candidates():
 
 
 def test_azure_requires_full_receipts_and_first_attempt_outcome(tmp_path, monkeypatch):
-    budget = _active_budget(case="release-azure-calculator", source_sha="a" * 40)
+    from scripts.qualification.azure_budget import digest, encode
+    from scripts.qualification.live_cases import contract
+
+    budget = proposal("release-azure-calculator").model_copy(
+        update={"expires": datetime.max.replace(tzinfo=UTC), "source_sha": "a" * 40}
+    )
+    monkeypatch.setenv("SYNDRA_AZURE_CAMPAIGN_SHA256", "2" * 64)
     monkeypatch.setattr(
         "scripts.qualification.azure_budget.reviewed", lambda case: budget
     )
@@ -255,6 +261,13 @@ def test_azure_requires_full_receipts_and_first_attempt_outcome(tmp_path, monkey
     report = {
         "status": "PASS",
         "provider": "azure",
+        "attempts": 1,
+        "case": budget.case,
+        "quality": "PASS",
+        "case_contract_sha256": digest(encode(contract(budget.case))),
+        "campaign_sha256": "2" * 64,
+        "approval_id": budget.approval_id,
+        "allocated_nano_usd": budget.authorized_nano_usd,
         "deployment": model,
         "reported_tokens": 132,
         "wheel_sha256": budget.wheel_sha256,
@@ -295,11 +308,23 @@ def test_azure_requires_full_receipts_and_first_attempt_outcome(tmp_path, monkey
     )
     persist(
         path / "replay.json",
-        {"provider_calls": 0, "network_calls": 0, "status": "PASS"},
+        {
+            "provider_calls": 0,
+            "network_calls": 0,
+            "status": "PASS",
+            "scope": "recorded-orchestration-v1",
+            "verified_spans": 1,
+            "source": "test",
+            "session": "succeeded",
+            "process_dispatches": 0,
+            "missing_inputs": 0,
+        },
     )
     persist(path / "inventory.json", files(path))
     assert check(report)["requests"] == 3
     for key, bad in (
+        ("campaign_sha256", "3" * 64),
+        ("case_contract_sha256", "0" * 64),
         ("requests", True),
         ("cases", []),
         ("deployment", "other"),

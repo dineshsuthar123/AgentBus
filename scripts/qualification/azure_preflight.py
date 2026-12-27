@@ -15,6 +15,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agentbus.evaluation.benchmarks import RealRepositoryManager
+from agentbus.evaluation.suites import (
+    CALCULATOR_CASE,
+    CALCULATOR_FRAMING,
+    CALCULATOR_LIMITS,
+    CALCULATOR_OUTPUT,
+    CALCULATOR_WIRE_BYTES,
+    release_azure_smoke_suite,
+)
 from agentbus.models.azure_schema import (
     AzurePlannerOutputWire,
     AzurePlanStepWire,
@@ -23,16 +31,50 @@ from agentbus.models.azure_schema import (
 from agentbus.security.redaction import safe_child_environment
 
 from .azure_budget import Budget, Ledger, digest, persist
-from .corpus import PADDING, benchmark
+from .corpus import benchmark
 from .evidence import require
-from .live import bounded_transport, configuration
+from .live import bounded_transport, calculator, check_fit, configuration
 from .live_capture import capture, files
 from .padding import TASK, execute
 
 ENDPOINT = "https://offline.openai.azure.com/openai/v1/"
 
 
-def proposal():
+# A serialized newline next to the calibration fixture's top-level pytest
+# decorator is email-shaped. Keep the original calibration and secret filter
+# intact. Use separately discoverable examples for the offline SDK rehearsal.
+PADDING_TESTS = r"""import base64
+from itsdangerous.encoding import base64_decode, base64_encode
+
+
+def check_round_trip(value):
+    raw = value.encode("utf-8") if isinstance(value, str) else value
+    padded = base64.urlsafe_b64encode(raw)
+    assert padded.endswith(b"=")
+    encoded = base64_encode(value)
+    assert encoded == padded.rstrip(b"=")
+    assert base64_decode(encoded) == raw
+    assert base64_decode(padded.decode("ascii")) == raw
+
+
+def test_plus():
+    check_round_trip(b"\xfb")
+
+
+def test_slash():
+    check_round_trip(b"\xff\xff")
+
+
+def test_unicode():
+    check_round_trip("\U0001f984")
+
+
+def test_ascii():
+    check_round_trip("ab")
+"""
+
+
+def proposal(case="padding"):
     """Conditional spending limits for review. Never valid authorization."""
 
     def route(alias, model, version, context=400_000):
@@ -40,6 +82,7 @@ def proposal():
             "deployment": "agentbus-" + alias,
             "model": model,
             "version": version,
+            "response_model": f"{model}-{version}",
             "region": "southeastasia",
             "sku": "GlobalStandard",
             "context_limit": context,
@@ -51,7 +94,7 @@ def proposal():
     reviewer = route("reviewer", "gpt-5.4-mini", "2026-03-17")
     return Budget(
         version="syndra.azure-budget.v2",
-        case="padding",
+        case=case,
         system=platform.system(),
         host_sha256=digest(platform.node().encode()),
         utf8_mode=sys.flags.utf8_mode,
@@ -66,10 +109,15 @@ def proposal():
             "reviewer": reviewer,
             "summarizer": reviewer,
         },
-        request_limit=8,
-        wire_bytes=44_000,
-        framing_tokens=4_000,
-        generation_tokens=4096,
+        request_limit=CALCULATOR_LIMITS["max_requests"]
+        if case == CALCULATOR_CASE
+        else 8,
+        logical_tokens=CALCULATOR_LIMITS["max_tokens"]
+        if case == CALCULATOR_CASE
+        else None,
+        wire_bytes=CALCULATOR_WIRE_BYTES if case == CALCULATOR_CASE else 44_000,
+        framing_tokens=CALCULATOR_FRAMING if case == CALCULATOR_CASE else 4_000,
+        generation_tokens=CALCULATOR_OUTPUT if case == CALCULATOR_CASE else 4096,
         rates_nano_usd={
             "input": 4000,
             "cached_input": 4000,
@@ -84,34 +132,39 @@ def proposal():
     )
 
 
-def scripted_plan():
-    path = "tests/test_padding.py"
+def scripted_plan(task=TASK, paths=None):
+    paths = paths or ["tests/test_padding.py"]
+    caps = (
+        ["filesystem.write"]
+        if len(paths) > 1
+        else ["filesystem.create", "filesystem.write"]
+    )
     step = AzurePlanStepWire(
         id="step-1",
-        title="Add encoding coverage",
-        description=TASK,
+        title="Add subtraction" if len(paths) > 1 else "Add encoding coverage",
+        description=task,
         risk="low",
         execution_kind="implementation",
         assigned_role="coder",
         maximum_attempts=1,
-        expected_outputs=[path],
+        expected_outputs=paths,
         dependencies=[],
         done_criteria=["Targeted and full pytest pass."],
-        required_capabilities=["filesystem.create", "filesystem.write"],
-        targeted_files=[path],
+        required_capabilities=caps,
+        targeted_files=paths,
         targeted_symbols=None,
-        proposed_tests=[path],
+        proposed_tests=paths[-1:],
         expected_impacted_components=None,
         architecture_constraints=None,
     )
     plan = AzurePlannerOutputWire(
-        goal=TASK,
+        goal=task,
         steps=[step],
         test_strategy="pytest",
         done_criteria=["Tests pass."],
-        targeted_files=[path],
+        targeted_files=paths,
         targeted_symbols=None,
-        proposed_tests=[path],
+        proposed_tests=paths[-1:],
         expected_impacted_components=None,
         architecture_constraints=None,
         intelligence_snapshot_id=None,
@@ -125,23 +178,44 @@ def scripted_plan():
 def responder(budget):
     import httpx
 
+    if budget.case == CALCULATOR_CASE:
+        case = release_azure_smoke_suite().cases[0]
+        task = case.task_prompt
+        edits = {
+            "calculator.py": "def add(left, right):\n    return left + right\n\n\ndef subtract(left, right):\n    return left - right\n",
+            "test_calculator.py": "from calculator import add, subtract\n\n\ndef test_add():\n    assert add(2, 3) == 5\n\n\ndef test_subtract():\n    assert subtract(7, 2) == 5\n",
+        }
+    else:
+        task = TASK
+        edits = {"tests/test_padding.py": PADDING_TESTS}
     writes = iter(
         [
+            *[
+                {
+                    "action": "tool_call",
+                    "tool_call": {
+                        "tool_name": "filesystem.write",
+                        "arguments_json": json.dumps(
+                            {"path": path, "content": content}
+                        ),
+                        "expected_capabilities": ["filesystem.write"]
+                        if budget.case == CALCULATOR_CASE
+                        else ["filesystem.write", "filesystem.create"],
+                        "timeout_seconds": None,
+                        "invocation_revision": 1,
+                        "idempotency_key": f"fixture-{i}",
+                    },
+                    "summary": None,
+                }
+                for i, (path, content) in enumerate(edits.items())
+            ],
             {
-                "action": "tool_call",
-                "tool_call": {
-                    "tool_name": "filesystem.write",
-                    "arguments_json": json.dumps(
-                        {"path": "tests/test_padding.py", "content": PADDING}
-                    ),
-                    "expected_capabilities": ["filesystem.write", "filesystem.create"],
-                    "timeout_seconds": None,
-                    "invocation_revision": 1,
-                    "idempotency_key": "padding-coverage",
-                },
-                "summary": None,
+                "action": "finish",
+                "tool_call": None,
+                "summary": "Implemented subtraction and tests."
+                if budget.case == CALCULATOR_CASE
+                else "Added encoding tests.",
             },
-            {"action": "finish", "tool_call": None, "summary": "Added encoding tests."},
         ]
     )
 
@@ -149,7 +223,7 @@ def responder(budget):
         number, role = request.extensions["syndra_reservation"]
         route = budget.routes[role]
         if role == "planner":
-            data = scripted_plan()
+            data = scripted_plan(task, list(edits))
         elif role == "coder":
             data = next(writes)
         else:
@@ -178,7 +252,7 @@ def responder(budget):
                 "object": "response",
                 "created_at": 1,
                 "status": "completed",
-                "model": f"{route.model}-{route.version}",
+                "model": route.response_model,
                 "output": [
                     {
                         "id": f"msg_{number}",
@@ -201,13 +275,14 @@ def responder(budget):
     return send
 
 
-def run(target, private, *, wheel=None):
+def run(target, private, *, wheel=None, case="padding"):
     import httpx
     import openai
 
     target.mkdir(parents=True, exist_ok=False)
     private.mkdir(parents=True, mode=0o700, exist_ok=False)
-    draft = proposal()
+    draft = proposal(case)
+    check_fit(draft)
     persist(target / "draft.json", draft.model_dump(mode="json"))
     budget = draft.model_copy(update={"expires": datetime.max.replace(tzinfo=UTC)})
     ledger = Ledger(target, ENDPOINT, budget)
@@ -226,7 +301,7 @@ def run(target, private, *, wheel=None):
     }
     manager = RealRepositoryManager()
     try:
-        source = manager.clone(benchmark("padding"))
+        source = manager.clone(benchmark("padding")) if case == "padding" else None
         environment = {
             **{
                 key: value
@@ -258,11 +333,20 @@ def run(target, private, *, wheel=None):
         ):
             try:
                 with bounded_transport(ledger, configuration(budget)):
-                    execute(target, ledger, private, facts)
+                    if case == CALCULATOR_CASE:
+                        calculator(private, ledger, facts)
+                    else:
+                        execute(target, ledger, private, facts)
             finally:
-                capture(private, target, facts)
+                capture(private, target, facts, private_source=True)
         facts.update(ledger.summary())
         ledger.verify(facts)
+        for row in facts.get("cases", []):
+            row.update(trace=facts["trace"], replay=facts["replay"])
+        require(
+            facts["trace"] == facts["replay"] == "PASS",
+            "Offline rehearsal did not replay",
+        )
         facts["status"] = "PASS"
         return facts
     finally:
@@ -276,5 +360,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--private", type=Path, required=True)
+    parser.add_argument(
+        "--case", choices=["padding", CALCULATOR_CASE], default="padding"
+    )
     args = parser.parse_args()
-    print(json.dumps(run(args.output.resolve(), args.private.resolve())))
+    print(
+        json.dumps(run(args.output.resolve(), args.private.resolve(), case=args.case))
+    )

@@ -39,6 +39,39 @@ def parser():
     return p
 
 
+def _linear_command(session, line):
+    # Keep all reviews and state-changing commands synchronous. On Windows
+    # a socket read can otherwise keep the main thread inside recv until timeout.
+    from .catalogue import dashboard_read
+
+    if not dashboard_read(line):
+        return session.execute(line)
+
+    from concurrent.futures import Future
+    from threading import Thread
+
+    result = Future()
+
+    def read():
+        try:
+            result.set_result(session.execute(line))
+        except BaseException as exc:  # noqa: BLE001 - propagate to the main thread
+            result.set_exception(exc)
+
+    worker = Thread(target=read, daemon=True, name="syndra-plain-read")
+    worker.start()
+    try:
+        while worker.is_alive():
+            worker.join(0.05)
+        return result.result()
+    except KeyboardInterrupt:
+        # No next command can see a partial result. main closes this session,
+        # preserving the private handoff and any uncertain submission.
+        print("Read interrupted. Leaving the shell. No task cancellation was sent.")
+        print("Open the same workspace and use attach, then resolve uncertain requests.")
+        raise
+
+
 def linear(session):
     print("SYNDRA  /  help · compose · quit")
     while not session.stop.is_set():
@@ -56,7 +89,7 @@ def linear(session):
                 if sum(map(len, lines)) + len(lines) > 100000:
                     raise ValueError("Task too long.")
             line = "send " + "\n".join(lines)
-        print(session.execute(line))
+        print(_linear_command(session, line))
         if session.review:
             print(f"Type {session.review.code} to confirm, or Enter to dismiss.")
             print(session.execute("", confirmation=input("review > ").strip()))

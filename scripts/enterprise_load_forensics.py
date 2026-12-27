@@ -87,6 +87,48 @@ def lock_metrics(samples):
     }
 
 
+def correlation(raw):
+    """Join only the observed synthetic IDs. Never interpolate absent samples."""
+    diagnostics, timing = raw["diagnostics"], raw.get("timing", {})
+    steps = diagnostics.get("request_steps")
+    if not steps:
+        return {"available": False}
+    if len(steps) != len(diagnostics["offers"]) or any(len(ids) > 21 for ids in steps):
+        raise ValueError("Inconsistent count of journey request steps")
+    requests = {request: (i, n) for i, ids in enumerate(steps) for n, request in enumerate(ids)}
+    if len(requests) != sum(map(len, steps)):
+        raise ValueError("Duplicate request across journeys")
+    ingress = timing["ingress_steps"]
+    if not requests.keys() >= ingress.keys():
+        raise ValueError("Unbound ingress request")
+    joins = []
+    for index, item in enumerate(timing["sampled_requests"]):
+        if item["id"] in requests:
+            offer, step = requests[item["id"]]
+            joins.append({"offer": offer, "step": step, "api_sample": index, "ingress": item["id"] in ingress})
+    groups = defaultdict(list)
+    for row in timing["claims"]:
+        groups[row["tenant"], row["worker"]].append(row)
+    counters = defaultdict(list)
+    for window in timing["event_loop_windows"]:
+        if window["cpu"]:
+            counters[window["replica"]].append(window)
+    throttling = []
+    for replica, samples in counters.items():
+        first, last = samples[0], samples[-1]
+        delta = {k: last["cpu"][k] - v for k, v in first["cpu"].items()} if len(samples) > 1 else None
+        if delta and min(delta.values()) < 0:
+            raise ValueError("Non-monotonic CPU counters")
+        throttling.append({"replica": replica, "samples": len(samples), "delta": delta,
+                           "elapsed_s": last["epoch_s"] - first["epoch_s"]})
+    return {
+        "available": True, "requests": len(requests), "ingress": len(ingress), "joins": joins,
+        "missing_ingress": len(requests) - len(ingress), "cpu": throttling,
+        "workers": [{"tenant": t, "worker": w, "claims": claim_metrics(rows)}
+                    for (t, w), rows in sorted(groups.items())],
+    }
+
+
 def investigate(path: Path, digest: str):
     payload = path.read_bytes()
     if hashlib.sha256(payload).hexdigest() != digest:
@@ -115,7 +157,7 @@ def investigate(path: Path, digest: str):
     offers = diagnostics["offers"]
     seconds = reconcile_offers(offers, segments, deadline, raw["requested_seconds"], raw["open_loop_arrivals_per_second"])
     result.update(
-        temporal_status="reconciled",
+        temporal_status="reconciled", correlation=correlation(raw),
         seconds=seconds,
         event_windows=[
             {**event, **summarize_window(

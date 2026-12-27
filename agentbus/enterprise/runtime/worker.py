@@ -56,7 +56,7 @@ def work_once(
         supported_kinds = (*supported_kinds, VERIFIED_EFFECT_HANDLER)
     if pool == MODEL_POOL and model_broker is not None and model_prompts:
         supported_kinds = (*supported_kinds, MODEL_HANDLER)
-    with load_claim_timing() as timing, measure_phase("workflow.claim"):
+    with load_claim_timing(tenant_id) as timing, measure_phase("workflow.claim"):
         claim = runtime.claim(tenant_id, worker_id, lease_seconds, pool=pool, supported_kinds=supported_kinds)
         if timing is not None:
             timing["claimed"] = claim is not None

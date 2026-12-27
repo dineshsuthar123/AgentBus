@@ -482,3 +482,46 @@ def test_registered_git_and_http_read_only_observers(tenants, tmp_path):
                     saved = success(response)
                     assert saved["verification_state"] == expected and saved["observation"]["source"]
                     assert success(identity.get(endpoint + "/receipt"))["receipt"]["verification_state"] == expected
+
+
+def test_action_inputs_are_tenant_scoped_and_reloaded_for_dispatch(tenants):
+    from fastapi import HTTPException
+
+    from agentbus.enterprise.actions import _action_inputs, agent_row
+    from agentbus.enterprise.db import Database
+    from agentbus.enterprise.policy import load_policy
+
+    (alpha, beta), settings = tenants
+    db = Database(settings.dsn)
+    db.open()
+    try:
+        with network_app(settings) as url, client(url, alpha["credential"]["token"]) as owner:
+            operation = "review.preview"
+            agent, credential = add_agent(owner, operation)
+            with db.transaction(beta["tenant_id"]) as conn:
+                with pytest.raises(HTTPException) as exc:
+                    _action_inputs(conn, agent)
+                assert exc.value.status_code == 404
+            with db.transaction(alpha["tenant_id"]) as conn:
+                row, version, rules, revision = _action_inputs(conn, agent)
+                assert row == agent_row(conn, agent)
+                assert (version, rules) == load_policy(conn) == (0, [])
+                assert revision > 0
+            success(owner.post("/v1/policies", json={"rules": [
+                {"name": "Fixture", "operation": operation, "effect": "ALLOW"},
+            ]}), 201)
+            with client(url, credential["token"]) as service:
+                form = action(agent, operation, "review-once", resource="owned:preview")
+                proposal = success(service.post("/v1/actions/submit", json=form))
+                assert proposal["state"] == "READY"
+                success(owner.patch(f"/v1/agents/{agent}", json={"name": "Changed revision"}))
+                with db.transaction(alpha["tenant_id"]) as conn:
+                    row, version, rules, updated = _action_inputs(conn, agent)
+                    assert row == agent_row(conn, agent)
+                    assert (version, rules) == load_policy(conn) and version == 1
+                    assert updated > revision
+                response = service.post(f"/v1/actions/{proposal['id']}/dispatch")
+                assert response.status_code == 409
+                assert "Agent or policy changed" in response.json()["detail"]
+    finally:
+        db.close()

@@ -6,6 +6,7 @@ import http.client
 import json
 import re
 import ssl
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -49,12 +50,26 @@ class Transport:
         self._port = port
         self._tenant = tenant
         self._token = SecretStr(token)
+        self._page = threading.local()
         self._tls = None
         if tenant is not None:
             # Use authenticated TLS and the platform trust store without
             # enabling ambient SSLKEYLOGFILE capture of the bearer session.
             self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             self._tls.load_default_certs()
+
+    @contextmanager
+    def display_page(self) -> Iterator[None]:
+        """Share a socket only between JSON reads on this local snapshot thread."""
+        if self._tenant is not None or hasattr(self._page, "connection"):
+            raise ShellConnectionError("Invalid snapshot scope.")
+        connection = http.client.HTTPConnection(self._host, self._port, timeout=30)
+        self._page.connection = connection
+        try:
+            yield
+        finally:
+            del self._page.connection
+            connection.close()
 
     def close(self) -> None:
         self._token = SecretStr("")
@@ -83,7 +98,13 @@ class Transport:
         if self._tenant is not None:
             headers["X-Syndra-Organization"] = self._tenant
         connection: http.client.HTTPConnection
-        if self._tls is not None:
+        # Finite SSE pages can end before EOF. Never give their socket to a
+        # later JSON request. Mutations always have their own transport.
+        shared = getattr(self._page, "connection", None)
+        reuse = shared is not None and not stream and method == "GET" and body is None
+        if reuse:
+            connection = shared
+        elif self._tls is not None:
             connection = http.client.HTTPSConnection(
                 self._host,
                 self._port,
@@ -119,7 +140,8 @@ class Transport:
                 "Connection or response failure. Reconnect and reconcile any pending operation."
             ) from None
         finally:
-            connection.close()
+            if not reuse:
+                connection.close()
 
     def json(
         self,

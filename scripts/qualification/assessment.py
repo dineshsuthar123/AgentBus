@@ -398,6 +398,14 @@ def candidate(folder, dist, runner):
     return state
 
 
+def assessment_exit(report, profile=None):
+    """Select only the exit condition. The recorded assessment always covers all profiles."""
+    results = report["profiles"]
+    if profile is not None:
+        return int(results[profile]["state"] != "PASS")
+    return int(not results or any(r["state"] != "PASS" for r in results.values()))
+
+
 def cli(argv):
     from . import __main__ as runner
 
@@ -412,7 +420,9 @@ def cli(argv):
             "--output", type=Path, required=True, help="Existing campaign folder"
         )
         sub.add_argument("--dist", type=Path, required=True)
-        if command != "assess":
+        if command == "assess":
+            sub.add_argument("--profile", choices=(*NATIVE, *SERVER))
+        else:
             sub.add_argument("--profile", choices=(*NATIVE, *SERVER), required=True)
             sub.add_argument("--gate", choices=CASES, required=True)
         if command in {"verify", "review", "assess"}:
@@ -486,7 +496,7 @@ def cli(argv):
             print(target.relative_to(folder))
             for name, profile in report["profiles"].items():
                 print(name, profile["state"])
-            return int(any(r["state"] != "PASS" for r in report["profiles"].values()))
+            return assessment_exit(report, args.profile)
         stage = (
             args.receipt
             if args.op == "verify"

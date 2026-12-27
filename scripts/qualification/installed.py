@@ -22,10 +22,20 @@ if __name__ == "__main__":
         parser.add_argument("--dist", type=Path, required=True)
         parser.add_argument("--output", type=Path, required=True)
         parser.add_argument("--private", type=Path, required=True)
+        parser.add_argument(
+            "--case", choices=["padding", "release-azure-calculator"], default="padding"
+        )
         args = parser.parse_args()
         wheel = wheel_origin(args.dist)
         print(
-            json.dumps(run(args.output.resolve(), args.private.resolve(), wheel=wheel))
+            json.dumps(
+                run(
+                    args.output.resolve(),
+                    args.private.resolve(),
+                    wheel=wheel,
+                    case=args.case,
+                )
+            )
         )
     else:
         from scripts.qualification.live import main

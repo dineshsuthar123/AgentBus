@@ -21,7 +21,7 @@ from .effects import (
     claim_probe, record_intent, release_probe, resolve_connector, start_dispatch, unknown_observation,
 )
 from .enforcement import reserve_dispatch_budget
-from .models import ActionInput, ApprovalInput, CounterInput, Outcome
+from .models import ActionInput, ApprovalInput, CounterInput, Outcome, Rule
 from .observations import OBSERVATION_INPUTS, OBSERVATION_OPERATIONS, Target, observe
 from .policy import DeterministicPolicy, PolicyProvider, load_policy
 from .scopes import check_agent_scope
@@ -73,9 +73,30 @@ def _submission_by_key(conn, principal: Principal, action: ActionInput, request_
     return previous
 
 
-def _agent_revision(conn, agent: dict) -> int:
-    row = conn.execute("SELECT max(revision) AS revision FROM agent_revisions WHERE agent_id = %s", (agent["id"],)).fetchone()
-    return row["revision"]
+def _action_inputs(conn, agent_id: str) -> tuple[dict, int, list[Rule], int]:
+    """Read one fresh fingerprint snapshot inside the existing authority barrier."""
+    row = conn.execute(
+        """
+        SELECT a.*, p.version AS policy_version, p.rules AS policy_rules,
+               (SELECT max(r.revision) FROM agent_revisions r
+                WHERE r.tenant_id = a.tenant_id AND r.agent_id = a.id) AS agent_revision
+        FROM agents a
+        LEFT JOIN LATERAL (
+            SELECT version, rules FROM policy_versions
+            WHERE tenant_id = a.tenant_id ORDER BY version DESC LIMIT 1
+        ) p ON true
+        WHERE a.id = %s
+        """,
+        (agent_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Agent not found")
+    revision = row.pop("agent_revision")
+    if revision is None:
+        raise HTTPException(409, "Agent revision unavailable")
+    version = row.pop("policy_version")
+    rules = row.pop("policy_rules")
+    return row, version or 0, [] if version is None else [Rule.model_validate(rule) for rule in rules], revision
 
 
 def _fingerprint(
@@ -172,11 +193,7 @@ class ActionService:
         namespace, _, name = resource.partition(":")
         return self.observers.get((tenant, namespace, name)) if kind == namespace else None
 
-    def _resolve(self, conn, action: ActionInput, *, version: int | None = None) -> tuple[dict, dict]:
-        agent = agent_row(conn, action.agent_id)
-        active_version, rules = load_policy(conn, version)
-        if version is not None and active_version != version:
-            raise HTTPException(404, "Policy version not found")
+    def _resolve(self, action: ActionInput, agent: dict, active_version: int, rules: list[Rule]) -> dict:
         with tracer.start_as_current_span("syndra.policy.evaluate") as span:
             decision = self.policy.evaluate(active_version, rules, agent, action).public()
             if action.operation in EFFECT_OPERATIONS:
@@ -187,7 +204,7 @@ class ActionService:
                 if decision["effect"] == "REQUIRE_APPROVAL":
                     decision["require_verification"] = True
             span.set_attribute("syndra.policy.decision", decision["effect"])
-            return agent, decision
+            return decision
 
     def evaluate(self, principal: Principal, action: ActionInput, *, version: int | None = None) -> dict:
         if principal.role == "service_agent":
@@ -197,7 +214,11 @@ class ActionService:
         else:
             principal.require("owner", "admin", "security_admin", "policy_admin", "developer", "operator", "auditor")
         with self.db.transaction(principal.tenant_id) as conn:
-            agent, decision = self._resolve(conn, action, version=version)
+            agent = agent_row(conn, action.agent_id)
+            active_version, rules = load_policy(conn, version)
+            if version is not None and active_version != version:
+                raise HTTPException(404, "Policy version not found")
+            decision = self._resolve(action, agent, active_version, rules)
             check_agent_scope(conn, principal, agent)
             return decision
 
@@ -210,13 +231,14 @@ class ActionService:
             previous = _submission_by_key(conn, principal, action, request_digest)
             if previous is not None:
                 return reviewable_action(previous)
-            agent, decision = self._resolve(conn, action)
+            agent, active_version, rules, revision = _action_inputs(conn, action.agent_id)
+            decision = self._resolve(action, agent, active_version, rules)
             action_id = uuid4().hex
             version = decision["policy_version"]
             target = self._observer(tenant, action.operation, action.resource)
             effect = resolve_connector(self.effect_connectors, tenant, action.resource, action.operation) if action.operation in EFFECT_OPERATIONS else None
             fingerprint = _fingerprint(
-                request_digest, principal.id, _agent_revision(conn, agent), version, target,
+                request_digest, principal.id, revision, version, target,
                 effect.profile_digest if effect is not None else None,
             )
             state = ACTION_STATES[decision["effect"]]
@@ -250,12 +272,11 @@ class ActionService:
             return reviewable_action(row)
 
     def _recheck(self, conn, row: dict) -> dict:
-        agent = agent_row(conn, row["agent_id"])
-        version, _ = load_policy(conn)
+        agent, version, _, revision = _action_inputs(conn, row["agent_id"])
         target = self._observer(row["tenant_id"], row["operation"], row["resource"])
         effect = resolve_connector(self.effect_connectors, row["tenant_id"], row["resource"], row["operation"]) if row["operation"] in EFFECT_OPERATIONS else None
         fingerprint = _fingerprint(
-            row["request_digest"], row["initiator_id"], _agent_revision(conn, agent), version, target,
+            row["request_digest"], row["initiator_id"], revision, version, target,
             effect.profile_digest if effect is not None else None,
         )
         if not agent["enabled"] or fingerprint != row["fingerprint"]:

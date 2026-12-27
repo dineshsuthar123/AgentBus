@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from time import monotonic, time
+from uuid import uuid4
 
 import anyio
 from opentelemetry import metrics, trace
@@ -14,6 +15,9 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 trace_context = TraceContextTextMapPropagator()
 profile_enabled = os.getenv("SYNDRA_ENTERPRISE_PROFILE") == "1"
 _request_timings = os.getenv("SYNDRA_ENTERPRISE_LOAD_TIMINGS") == "1"
+# Each process lifetime has its own label, including after a replica restart.
+_replica = uuid4().hex if _request_timings else None
+_fixture_tenants = {"benchmark-alpha": "t1", "benchmark-beta": "t2", "benchmark-gamma": "t3"}
 _request_id = re.compile(rb"[a-f0-9]{32}")
 _phases: ContextVar[dict | None] = ContextVar("enterprise_fixture_request_phases", default=None)
 _load_log = logging.getLogger("uvicorn.error")
@@ -58,7 +62,7 @@ def measure_phase(phase: str):
         raise
     finally:
         record_phase(phase, start, outcome=outcome)
-        if phase in {"db.organization_lock", "db.audit_head_lock"} and outcome == "ok":
+        if phase in {"db.organization_lock", "db.authority_shared_lock", "db.audit_head_lock"} and outcome == "ok":
             acquired = _acquired.get()
             if acquired is not None:
                 acquired.setdefault(phase, monotonic())
@@ -90,7 +94,8 @@ def load_request_timing(headers: list[tuple[bytes, bytes]], *, control: bool):
             or (not control and request_ids[0][-1:] != b"0")):
         yield None
         return
-    record = {"id": request_ids[0].decode("ascii"), "lane": "control" if control else "execution", "epoch_s": time()}
+    record = {"id": request_ids[0].decode("ascii"), "lane": "control" if control else "execution",
+              "epoch_s": time(), "replica": _replica}
     phases: dict = {}
     marker = _phases.set(phases)
     start = monotonic()
@@ -116,14 +121,15 @@ def _cpu_accounting() -> dict[str, int]:
 
 
 @contextmanager
-def load_claim_timing():
+def load_claim_timing(tenant: str):
     """Collect worker phases only when the isolated load fixture enables timing."""
     if not _request_timings:
         yield None
         return
     phases: dict = {}
     token = _phases.set(phases)
-    observation = {"epoch_s": time(), "phases": phases, "claimed": None}
+    observation = {"epoch_s": time(), "phases": phases, "claimed": None,
+                   "worker": _replica, "tenant": _fixture_tenants.get(tenant, "other")}
     try:
         yield observation
     finally:
@@ -148,7 +154,7 @@ async def monitor_event_loop():
                 observations.append(round(delay * 1000, 3))
                 if len(observations) >= 100:
                     _load_log.info("syndra-load-loop %s", json.dumps({
-                        "epoch_s": time(), "cpu": _cpu_accounting(),
+                        "epoch_s": time(), "cpu": _cpu_accounting(), "replica": _replica,
                         "samples": len(observations), "max_ms": max(observations),
                         "p95_ms": sorted(observations)[94],
                     }, separators=(",", ":")))

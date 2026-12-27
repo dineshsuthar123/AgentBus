@@ -50,6 +50,19 @@ def observe_database(dsn, stop, start, rows, errors):
                 now = time.monotonic()
                 began = time.perf_counter()
                 active = db.execute(query).fetchall()
+                # Cumulative acknowledgement lag observed at the primary.
+                # Keep idle NULLs distinct from measured zero delay.
+                replication = db.execute("""
+                    SELECT application_name AS member, sync_state,
+                           round(1000 * extract(epoch FROM write_lag))::bigint AS write_ms,
+                           round(1000 * extract(epoch FROM flush_lag))::bigint AS flush_ms,
+                           round(1000 * extract(epoch FROM replay_lag))::bigint AS replay_ms,
+                           (sent_lsn - write_lsn)::bigint AS sent_not_written_bytes,
+                           (write_lsn - flush_lsn)::bigint AS written_not_flushed_bytes,
+                           (flush_lsn - replay_lsn)::bigint AS flushed_not_replayed_bytes
+                    FROM pg_stat_replication WHERE application_name IN ('pg1', 'pg2', 'pg3')
+                    ORDER BY application_name LIMIT 2
+                """).fetchall()
                 # The PIDs allow reconstructing the sampled blocking graph, not a
                 # claim of exact lock durations or a causal attribution per offer.
                 waiting = [r for r in active if r["blockers"] or r["wait_event"] == "SyncRep"]
@@ -58,6 +71,10 @@ def observe_database(dsn, stop, start, rows, errors):
                     "at_s": round(now - start, 3), "active": len(active),
                     "observed_ms": round((time.perf_counter() - began) * 1_000, 3),
                     "chain": [r for r in active if r in waiting or r["pid"] in blockers],
+                    "replication": replication,
+                    "waits": dict(Counter(r["wait_event"] for r in active if r["wait_event"] in {
+                        "WalSync", "WALSync", "WALWrite", "WalWrite", "SyncRep",
+                    })),
                 })
                 stop.wait(0.5)
     except psycopg.Error as error:

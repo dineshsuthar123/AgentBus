@@ -116,3 +116,47 @@ def test_forensics_refuses_unbound_reports_and_keeps_latency_classes_separate(tm
     assert result["latency"]["success"]["percentiles_ms"]["p99"] == 6000
     assert result["latency"]["explicit_refusal"]["percentiles_ms"]["p99"] == 1
     assert result["latency"]["other_failure"]["percentiles_ms"]["p99"] == 16
+
+
+def test_request_correlations_are_bounded_and_do_not_mix_replica_counters():
+    from scripts.enterprise_load_forensics import correlation
+
+    ids = ["a" * 32, "b" * 32]
+    ingress = json.dumps({
+        "id": ids[0], "lane": "0", "status": 429, "total_seconds": "0.012",
+        "connect_seconds": "-", "header_seconds": "-", "upstream_seconds": "-",
+    })
+    item = {"lane": "execution", "id": ids[1], "status": 503, "phases": {}, "replica": "second"}
+    steps = [ids, []]
+    timing = summarise_timings(ingress, "syndra-load " + json.dumps(item), {}, steps)
+    assert timing["ingress_steps"] == {ids[0]: {"status": 429, "total_ms": 12}}
+    timing["claims"] = [{"worker": "w1", "tenant": "t1", "claimed": False, "phases": {}}]
+    timing["event_loop_windows"] = [
+        {"epoch_s": 1, "replica": "first", "cpu": {"nr_throttled": 88}},
+        {"epoch_s": 2, "replica": "second", "cpu": {"nr_throttled": 2}},
+        {"epoch_s": 3, "replica": "first", "cpu": {"nr_throttled": 94}},
+    ]
+    raw = {"timing": timing, "diagnostics": {"request_steps": steps, "offers": [[], []]}}
+    result = correlation(raw)
+    assert result["joins"] == [{"offer": 0, "step": 1, "api_sample": 0, "ingress": False}]
+    assert result["missing_ingress"] == 1
+    assert [r["delta"] for r in result["cpu"]] == [{"nr_throttled": 6}, None]
+    assert result["workers"][0]["claims"][1]["samples"] == 1
+    for invalid in ([[ids[0]], [ids[0]]], [ids], [ids * 11, []]):
+        raw["diagnostics"]["request_steps"] = invalid
+        with pytest.raises(ValueError):
+            correlation(raw)
+    with pytest.raises(ValueError):
+        summarise_timings(ingress, "", {}, [["sensitive-label"]])
+    with pytest.raises(ValueError):
+        summarise_timings(ingress + "\n" + ingress, "", {}, steps)
+
+
+def test_claim_timing_only_identifies_fixture_tenants(monkeypatch):
+    from agentbus.enterprise import telemetry
+
+    monkeypatch.setattr(telemetry, "_request_timings", True)
+    with telemetry.load_claim_timing("benchmark-alpha") as sample:
+        assert sample["tenant"] == "t1"
+    with telemetry.load_claim_timing("customer-private") as sample:
+        assert sample["tenant"] == "other" and "customer-private" not in json.dumps(sample)

@@ -262,3 +262,110 @@ def test_export_before_cleanup_or_keep_unfinalized_diagnostics(tmp_path, termina
     assert config.state_database_path.exists()
     assert (out / "invocations.json").is_file()
     assert b"confidential prompt" not in b"".join(p.read_bytes() for p in out.iterdir())
+
+
+def test_calculator_measured_transport_envelope_is_required():
+    from agentbus.evaluation.suites import CALCULATOR_CASE, release_azure_smoke_suite
+
+    draft = proposal(CALCULATOR_CASE)
+    check_fit(draft)
+    (case,) = release_azure_smoke_suite().cases
+    assert case.metadata["limits"]["max_tokens"] == draft.logical_tokens
+    assert draft.request_limit == 6
+    for changes in (
+        {"logical_tokens": 2000},
+        {"request_limit": 5},
+        {"generation_tokens": 2047},
+        {"wire_bytes": 18976},
+        {"framing_tokens": draft.framing_tokens + 1},
+    ):
+        with pytest.raises(ValueError, match="Calculator"):
+            check_fit(draft.model_copy(update=changes))
+
+
+def test_exact_exported_wire_id_can_differ_from_version_suffix():
+    budget = active()
+    route = budget.routes["coder"]
+    budget.routes["coder"] = route.model_copy(
+        update={"response_model": "exact-exported-id"}
+    )
+    data = {
+        "model": "exact-exported-id",
+        "status": "completed",
+        "usage": {"input_tokens": 4, "output_tokens": 1, "total_tokens": 5},
+    }
+    assert reconcile(budget, 1, "coder", data)["completed"]
+    with pytest.raises(ValueError, match="Returned model"):
+        reconcile(budget, 1, "coder", {**data, "model": route.response_model})
+
+
+def test_replay_requires_recorded_provider_pairs_and_exact_decisions():
+    from agentbus.replay.substitutions import MODEL_ENVELOPE_MEDIA_TYPE
+    from agentbus.trace.models import ReplayMode
+    from scripts.qualification.live_capture import validate_playback
+
+    envelope = SimpleNamespace(replayable=True, media_type=MODEL_ENVELOPE_MEDIA_TYPE)
+    request = SimpleNamespace(span_id="req", span_type=TraceSpanType.PROVIDER_REQUEST)
+    response = SimpleNamespace(
+        span_id="res",
+        parent_span_id="req",
+        span_type=TraceSpanType.PROVIDER_RESPONSE,
+        output_references=[envelope],
+    )
+    trace = SimpleNamespace(
+        run_id="run", trace_id="trace", status="succeeded", spans=[request, response]
+    )
+    session = SimpleNamespace(
+        source_run_id="run",
+        source_trace_id="trace",
+        mode=ReplayMode.OFFLINE,
+        missing_inputs=[],
+        changed_input_names=[],
+        fork=False,
+        policy_drift=[],
+        intelligence_drift=[],
+        failure_category=None,
+        substitutions=["req", "res"],
+        span_results=[
+            SimpleNamespace(
+                span_id=x,
+                succeeded=True,
+                drift=[],
+                process_dispatched=False,
+                action=SimpleNamespace(value="substituted"),
+            )
+            for x in ("req", "res")
+        ],
+    )
+    result = SimpleNamespace(
+        session=session,
+        source_status="succeeded",
+        replayed_status="succeeded",
+        verifier_result={"passed": True},
+        reviewer_result={"approved": False},
+    )
+    facts = {"verifier": True, "reviewer": False}
+    validate_playback(result, trace, facts)
+    for obj, key, value in (
+        (session, "missing_inputs", ["missing"]),
+        (session, "substitutions", ["req"]),
+        (response, "parent_span_id", "other"),
+        (envelope, "replayable", False),
+        (result, "reviewer_result", {"approved": True}),
+        (session, "span_results", session.span_results[::-1]),
+    ):
+        original = getattr(obj, key)
+        setattr(obj, key, value)
+        with pytest.raises(ValueError):
+            validate_playback(result, trace, facts)
+        setattr(obj, key, original)
+
+
+def test_offline_padding_examples_survive_private_trace_serialization():
+    from agentbus.trace.redaction import canonical_json_bytes, contains_secret_material
+    from scripts.qualification.azure_preflight import PADDING_TESTS
+
+    assert not contains_secret_material(canonical_json_bytes(PADDING_TESTS))
+    assert contains_secret_material(canonical_json_bytes("person@example.org"))
+    with pytest.raises(ValueError, match="headroom"):
+        check_fit(active(wire_bytes=18876))

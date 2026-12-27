@@ -317,7 +317,7 @@ class LocalClient:
         return "/runs/" + self.run(run_id).run_id
 
     def snapshot(self, run_id: str) -> RunSnapshot:
-        with self._event_lock:
+        with self._event_lock, self._transport.display_page():
             path = self._path(run_id)
             cursor = Cursor(self._cursor_dir, self._entry.state_database, run_id)
             try:
@@ -326,7 +326,10 @@ class LocalClient:
                     API_PREFIX + path + "/events",
                     run_id,
                 )
-                approvals = self.approvals(run_id).approvals
+                # The first run read already validated the selected workspace
+                # and identity. Keep the final authoritative run read and fetch
+                # live approvals. Decisions still revalidate independently.
+                approvals = self._read_approvals(path, run_id).approvals
                 run = self.run(run_id)
                 if events:
                     cursor.save(events[-1])
@@ -340,9 +343,10 @@ class LocalClient:
                 raise
 
     def approvals(self, run_id: str) -> m.ApprovalListResponse:
-        result = self._request(
-            self._path(run_id) + "/approvals", m.ApprovalListResponse
-        )
+        return self._read_approvals(self._path(run_id), run_id)
+
+    def _read_approvals(self, path: str, run_id: str) -> m.ApprovalListResponse:
+        result = self._request(path + "/approvals", m.ApprovalListResponse)
         if result.run_id != run_id or any(a.run_id != run_id for a in result.approvals):
             self.detach()
             raise ShellConnectionError("Approval identity mismatch. Reconnect first.")

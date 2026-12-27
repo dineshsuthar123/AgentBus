@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import os
 import platform
 import tempfile
@@ -12,7 +13,6 @@ import threading
 import time
 from pathlib import Path
 
-import psutil
 from textual.widgets import Input
 
 from agentbus.control.acceptance import (
@@ -86,6 +86,8 @@ async def cancel(session, app, report):
 
 
 async def burst(session, app, report, count):
+    import psutil
+
     client = session.client
     store = StateStore(Path(client._entry.state_database))
     produced, seen, pages, rss, keys = [], [], [], [], []
@@ -213,13 +215,38 @@ async def exercise(root, report, count):
         session.close()
 
 
+def verdicts(report):
+    """Apply each registered limit to the original measurement boundary."""
+    pages = report["pages"]
+    durations = [page[1] * 1000 for page in pages]
+    refresh = sorted(report["refresh_ms"])
+    report["slow_pages"] = [
+        {"index": i, "elapsed_ms": d} for i, d in enumerate(durations) if d >= 200
+    ]
+    p95 = refresh[math.ceil(0.95 * len(refresh)) - 1] if refresh else None
+    report["refresh_p95_ms"] = p95
+    return {
+        "ordered_delivery": report["ordered"]
+        and len(report["consumer"]) == report["count"]
+        and [r[1] for r in report["consumer"]] == list(range(report["count"])),
+        "ack_during_stall": report["acknowledged_during_stall"],
+        "terminated": report["status"] == "cancelled",
+        "effects_reconciled": not report["changes_truncated"],
+        "whole_page_under_200ms": bool(pages) and max(durations) < 200,
+        "refresh_p95_under_100ms": p95 is not None and p95 < 100,
+        "no_gap": not any(page[3] for page in pages),
+        "bounded_window": report["retained"] <= 80,
+        "memory_under_32MiB": report["memory_growth"] < 32 * 1024**2,
+    }
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--count", type=int, default=6000)
     args = p.parse_args()
     report = {
-        "schema": 1,
+        "schema": 2,
         "platform": platform.platform(),
         "python": platform.python_version(),
         "count": args.count,
@@ -228,19 +255,10 @@ def main():
         try:
             with tempfile.TemporaryDirectory() as directory:
                 asyncio.run(run(Path(directory), report, args.count))
+                report["verdicts"] = verdicts(report)
         finally:
             json.dump(report, out)
-    return int(
-        not (
-            report["acknowledged_during_stall"]
-            and report["status"] == "cancelled"
-            and report["ordered"]
-            and not report["changes_truncated"]
-            and not any(page[3] for page in report["pages"])
-            and report["retained"] <= 80
-            and report["memory_growth"] < 32 * 1024**2
-        )
-    )
+    return int(not all(report["verdicts"].values()))
 
 
 if __name__ == "__main__":
