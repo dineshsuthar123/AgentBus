@@ -59,7 +59,7 @@ def check_fit(budget):
     elif budget.case == "padding":
         require(
             budget.request_limit >= 5
-            and budget.wire_bytes >= 18876
+            and budget.wire_bytes >= 20 * 1024
             and budget.generation_tokens >= 2048,
             "Insufficient headroom for the scripted padding rehearsal",
         )

@@ -31,13 +31,47 @@ from agentbus.models.azure_schema import (
 from agentbus.security.redaction import safe_child_environment
 
 from .azure_budget import Budget, Ledger, digest, persist
-from .corpus import PADDING, benchmark
+from .corpus import benchmark
 from .evidence import require
 from .live import bounded_transport, calculator, check_fit, configuration
 from .live_capture import capture, files
 from .padding import TASK, execute
 
 ENDPOINT = "https://offline.openai.azure.com/openai/v1/"
+
+
+# A serialized newline next to the calibration fixture's top-level pytest
+# decorator is email-shaped. Keep the original calibration and secret filter
+# intact. Use separately discoverable examples for the offline SDK rehearsal.
+PADDING_TESTS = r"""import base64
+from itsdangerous.encoding import base64_decode, base64_encode
+
+
+def check_round_trip(value):
+    raw = value.encode("utf-8") if isinstance(value, str) else value
+    padded = base64.urlsafe_b64encode(raw)
+    assert padded.endswith(b"=")
+    encoded = base64_encode(value)
+    assert encoded == padded.rstrip(b"=")
+    assert base64_decode(encoded) == raw
+    assert base64_decode(padded.decode("ascii")) == raw
+
+
+def test_plus():
+    check_round_trip(b"\xfb")
+
+
+def test_slash():
+    check_round_trip(b"\xff\xff")
+
+
+def test_unicode():
+    check_round_trip("\U0001f984")
+
+
+def test_ascii():
+    check_round_trip("ab")
+"""
 
 
 def proposal(case="padding"):
@@ -153,7 +187,7 @@ def responder(budget):
         }
     else:
         task = TASK
-        edits = {"tests/test_padding.py": PADDING}
+        edits = {"tests/test_padding.py": PADDING_TESTS}
     writes = iter(
         [
             *[

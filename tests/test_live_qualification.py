@@ -359,3 +359,13 @@ def test_replay_requires_recorded_provider_pairs_and_exact_decisions():
         with pytest.raises(ValueError):
             validate_playback(result, trace, facts)
         setattr(obj, key, original)
+
+
+def test_offline_padding_examples_survive_private_trace_serialization():
+    from agentbus.trace.redaction import canonical_json_bytes, contains_secret_material
+    from scripts.qualification.azure_preflight import PADDING_TESTS
+
+    assert not contains_secret_material(canonical_json_bytes(PADDING_TESTS))
+    assert contains_secret_material(canonical_json_bytes("person@example.org"))
+    with pytest.raises(ValueError, match="headroom"):
+        check_fit(active(wire_bytes=18876))
