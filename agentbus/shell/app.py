@@ -12,7 +12,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
 from textual.widgets import Button, Input, Static, TextArea
 
-from .catalogue import BY_NAME
+from .catalogue import dashboard_read
 from .display import visible
 from .session import Session
 
@@ -336,7 +336,7 @@ class Workspace(App):
         if (
             self.reading
             and event.input.id == "palette"
-            and self._background(event.value)
+            and dashboard_read(event.value)
         ):
             self.status("Read in progress. Cancel remains available")
             return
@@ -356,35 +356,6 @@ class Workspace(App):
         ):
             self.request("timeline", poll=True)
 
-    def _background(self, line):
-        # Only pure dashboard queries. Resolution, connection changes, history
-        # paging and preparation of consequential actions stay serialized.
-        name = line.strip().partition(" ")[0]
-        item = BY_NAME.get(name)
-        return bool(
-            item
-            and item.risk == "read"
-            and (
-                item.capability in {"run", "index"}
-                or name
-                in {
-                    "timeline",
-                    "runs",
-                    "more",
-                    "verification",
-                    "invocation",
-                    "generated",
-                    "doctor",
-                    "tools",
-                    "policy",
-                    "providers",
-                    "mcp-servers",
-                    "open",
-                }
-                or name.startswith("org-")
-            )
-        )
-
     async def read_view(self, line, poll, generation):
         s = self.session
         view = copy(s)
@@ -396,6 +367,12 @@ class Workspace(App):
                 return
             # A control request invalidates this display, never its audit trail.
             if generation != self.generation:
+                if s.client is view.client and s.client and s.client.stale:
+                    # A late transport failure invalidates the connection,
+                    # never the result or review of a newer control.
+                    self.refresh_context()
+                    if not self.busy and not s.review:
+                        self.status("Connection stale. Reconnect to reconcile")
                 if s.run_id == view.run_id and line.strip() == "timeline":
                     s.events = view.events
                     if view.gap:
@@ -414,7 +391,7 @@ class Workspace(App):
     def request(self, line, *, confirmation=None, poll=False, trusted_start=False):
         if self.busy:
             return
-        if confirmation is None and self._background(line):
+        if confirmation is None and dashboard_read(line):
             if self.reading:
                 self.status("Read in progress. Cancel remains available")
                 return

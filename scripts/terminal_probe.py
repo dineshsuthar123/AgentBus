@@ -33,7 +33,7 @@ def _pty_size(master, rows, cols, child=None):
 
 
 class Terminal:
-    def __init__(self, root, plain, metrics):
+    def __init__(self, root, plain, metrics, *, command=None, home=None):
         start = time.perf_counter()
         import pyte
 
@@ -42,7 +42,7 @@ class Terminal:
         self.screen = pyte.Screen(132, 34)
         self.stream = pyte.Stream(self.screen)
         self.error = False
-        command = [
+        command = command or [
             sys.executable,
             "-I",
             "-X",
@@ -58,8 +58,8 @@ class Terminal:
         self.closed = False
         env = {
             **os.environ,
-            "HOME": root,
-            "USERPROFILE": root,
+            "HOME": home or root,
+            "USERPROFILE": home or root,
             "TERM": "xterm-256color",
             "NO_COLOR": "1",
         }

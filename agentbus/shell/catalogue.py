@@ -280,3 +280,33 @@ def parse(line: str) -> tuple[Command, str]:
     if name not in BY_NAME:
         raise ValueError("Unknown command. Use help to search.")
     return BY_NAME[name], rest.strip()
+
+
+def dashboard_read(line: str) -> bool:
+    # Only pure dashboard queries. Resolution, connection changes, history
+    # paging and preparation of consequential actions stay serialized.
+    name = line.strip().partition(" ")[0]
+    item = BY_NAME.get(name)
+    return bool(
+        item
+        and item.risk == "read"
+        and (
+            item.capability in {"run", "index"}
+            or name
+            in {
+                "timeline",
+                "runs",
+                "more",
+                "verification",
+                "invocation",
+                "generated",
+                "doctor",
+                "tools",
+                "policy",
+                "providers",
+                "mcp-servers",
+                "open",
+            }
+            or name.startswith("org-")
+        )
+    )
