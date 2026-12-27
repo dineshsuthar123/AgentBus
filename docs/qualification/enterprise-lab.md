@@ -216,3 +216,24 @@ Use [Psycopg pool behavior](https://www.psycopg.org/psycopg3/docs/advanced/pool.
 and [overload handling](https://sre.google/sre-book/handling-overload/)
 when interpreting saturation. Do not increase every queue to conceal a
 deadline miss.
+
+
+### Container samples during credential renewal
+
+The driver pins Compose service identities from the first observation.
+Dedicated projects require both API and worker replicas, both peers, Studio,
+telemetry and either local PostgreSQL or the three Patroni members and etcd.
+Only the planned outage can remove a service from that observation. A missing,
+duplicate, replaced or incomplete service sample fails the trial.
+
+The [Compose run](https://docs.docker.com/reference/cli/docker/compose/run/)
+bootstrap jobs are short lived and removed on exit. Each has a unique name,
+tenant, invocation and completion times and exit status in
+`diagnostics.bootstrap_lifetimes`. These timestamps cover the Compose command.
+The driver issues separate concurrent [stats requests](https://docs.docker.com/reference/cli/docker/container/stats/)
+for any such jobs seen during sampling. Inspect `samples[].bootstraps` for
+observed values or an explicit removal record. The latter requires an
+independent inventory check showing that the named job disappeared and
+a successful bootstrap exit by drain. Never fill a missing transient metric
+with zero. Missing service statistics, an unconfirmed exit or a failed
+stats request for a surviving container still invalidate the trial.

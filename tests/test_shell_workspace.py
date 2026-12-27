@@ -325,9 +325,12 @@ def test_timeline_groups_presentation_without_discarding_cursor(tmp_path):
     )
     session.client = SimpleNamespace(snapshot=lambda _: snapshot)
     result = session.timeline()
+    assert "History gap" not in result
     assert "x80" in result and session.follow and "More events" in result
     assert session.events[-1].sequence == 199
     snapshot.events = []
     snapshot.gap = True
     assert "History gap" in session.timeline() and not session.events
+    snapshot.gap = False
+    assert "History gap" in session.timeline() and session.gap
     assert not session.follow

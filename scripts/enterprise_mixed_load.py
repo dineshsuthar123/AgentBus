@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -90,11 +91,11 @@ class Tenant:
     revision: int
 
 
-def setup(tenant: str, previous: Tenant | None = None) -> Tenant:
-    output = compose(
-        "run", "--rm", "--no-deps", "-T", "migrate", "agentbus.enterprise", "bootstrap",
-        "--tenant", tenant, "--name", tenant, "--principal", "load-owner", timeout=80,
-    )
+def setup(tenant: str, sampler: ResourceSampler, previous: Tenant | None = None) -> Tenant:
+    output = sampler.bootstrap(tenant, (
+        "--no-deps", "-T", "migrate", "agentbus.enterprise", "bootstrap",
+        "--tenant", tenant, "--name", tenant, "--principal", "load-owner",
+    ))
     owner = json.loads(output)["credential"]["token"]
     with httpx.Client(base_url=ORIGIN, headers=auth(owner), timeout=12, trust_env=False) as http:
         if previous:
@@ -142,13 +143,13 @@ def renew_agent(previous: Tenant) -> Tenant:
     return Tenant(previous.id, previous.owner, previous.agent, token, previous.revision)
 
 
-async def measure_renewal(tenants, mode):
+async def measure_renewal(tenants, mode, sampler):
     if mode not in {"api", "bootstrap"}:
         raise ValueError("Invalid renewal fixture")
     started = time.perf_counter()
     refreshed = await asyncio.gather(*(
         asyncio.to_thread(renew_agent, tenant) if mode == "api"
-        else asyncio.to_thread(setup, tenant.id, tenant) for tenant in tenants
+        else asyncio.to_thread(setup, tenant.id, sampler, tenant) for tenant in tenants
     ))
     tenants[:] = refreshed
     return {"duration_ms": round((time.perf_counter() - started) * 1000, 3), "fixture": mode}
@@ -312,7 +313,107 @@ def latency_summary(histogram: Counter) -> dict[str, int]:
     return {name: percentile(histogram, quantile) for name, quantile in quantiles}
 
 
-def connection_resources() -> dict:
+class ResourceSampler:
+    """Keep the service sample independent of owned, auto-removed bootstrap jobs."""
+
+    def __init__(self):
+        self.ha = os.getenv("SYNDRA_ENTERPRISE_LOAD_HA_STATS", "").split()
+        self.required: set[str] | None = None
+        self.outage: str | None = None
+        self.identities: dict[str, str] = {}
+        self.bootstraps: dict[str, dict] = {}
+        if PROJECT != "syndra-enterprise-load":
+            roles = {"api-1", "api-2", "worker-1", "worker-2", "studio-1", "telemetry-1", "load-east-1", "load-west-1"}
+            if METRICS_DSN:
+                prefix = self.ha[0].rsplit("-", 2)[0] if self.ha else ""
+                if (not re.fullmatch(r"syndra-patroni-qualification-[0-9a-f]{12}", prefix)
+                        or len(self.ha) != 4 or set(self.ha) != {f"{prefix}-{role}-1" for role in ("pg1", "pg2", "pg3", "etcd")}):
+                    raise ValueError("Incomplete synchronous resource inventory")
+            else:
+                roles.add("db-1")
+            self.required = {f"{PROJECT}-{role}" for role in roles}
+
+    def bootstrap(self, tenant, args):
+        name = f"{PROJECT}-migrate-run-{uuid4().hex}"
+        record = {"name": name, "tenant": tenant, "started_epoch_s": time.time(), "exit": None}
+        self.bootstraps[name] = record
+        try:
+            output = compose("run", "--rm", "--name", name, *args, timeout=80)
+        except subprocess.CalledProcessError as exc:
+            record["exit"] = exc.returncode
+            raise
+        else:
+            record["exit"] = 0
+            return output
+        finally:
+            record["finished_epoch_s"] = time.time()
+
+    @staticmethod
+    def stats(names):
+        if not names or len(set(names)) != len(names):
+            raise ValueError("Empty or duplicate container inventory")
+        output = command("docker", "stats", "--no-stream", "--format", "{{json .}}", *names)
+        fields = ("Name", "CPUPerc", "MemUsage", "BlockIO", "NetIO", "PIDs")
+        rows = []
+        for line in output.splitlines():
+            item = json.loads(line)
+            if not isinstance(item, dict) or not all(
+                isinstance(item.get(k), str) and item[k].strip() not in {"", "--"} for k in fields
+            ):
+                raise ValueError("Incomplete resource fields")
+            rows.append({k: item[k] for k in fields})
+        if Counter(r["Name"] for r in rows) != Counter(names):
+            raise ValueError("Missing, duplicate or unexpected container stats")
+        return rows
+
+    def transient(self, name):
+        try:
+            row, = self.stats([name])
+        except subprocess.CalledProcessError as exc:
+            # Only an owned --rm job whose container demonstrably disappeared
+            # may lack statistics. Its process exit is also required at drain.
+            remaining = compose("ps", "--all", "--format", "{{.Name}}").splitlines()
+            if name in remaining or not self.required.issubset(remaining):
+                raise
+            return {"name": name, "status": "removed_before_read", "stats_exit": exc.returncode}
+        return {"name": name, "status": "observed", "stats": row}
+
+    def sample(self):
+        outage = self.outage
+        lines = compose("ps", "--status", "running", "--no-trunc", "--format", "{{.Name}} {{.ID}}").splitlines()
+        live = {}
+        for line in lines:
+            name, identity = line.split()
+            if name in live or not name.startswith(PROJECT + "-") or not re.fullmatch("[a-f0-9]{64}", identity):
+                raise ValueError("Invalid resource identity")
+            live[name] = identity
+        jobs = [name for name in live if name in self.bootstraps]
+        stable = [name for name in live if name not in jobs]
+        if self.required is None:
+            self.required = set(stable)
+        if not self.identities:
+            self.identities = {name: live[name] for name in stable}
+        if outage and outage not in self.required:
+            matches = [name for name, identity in self.identities.items() if identity.startswith(outage)]
+            if len(matches) != 1:
+                raise ValueError("Unidentified planned outage")
+            outage, = matches
+        if any(self.identities.get(name) != live[name] for name in stable):
+            raise ValueError("Changed resource identity")
+        if not self.required or set(stable) != self.required - ({outage} if outage else set()):
+            raise ValueError("Running fixture differs from required inventory")
+        names = stable + self.ha
+        if jobs:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                transient = [pool.submit(self.transient, name) for name in jobs]
+                rows = self.stats(names)
+                extras = [job.result() for job in transient]
+        else:
+            rows, extras = self.stats(names), []
+        return {"containers": rows, "bootstraps": extras, "planned_stop": outage}
+
+
+def connection_resources(sampler: ResourceSampler) -> dict:
     query = """
         SELECT json_build_object(
             'database_bytes', pg_database_size(current_database()),
@@ -341,13 +442,7 @@ def connection_resources() -> dict:
     else:
         data = json.loads(compose("exec", "-T", "db", "psql", "-U", "syndra_preview_admin", "-d", DATABASE,
                                   "-A", "-t", "-c", query))
-    names = compose("ps", "--status", "running", "--format", "{{.Name}}").splitlines()
-    names.extend(os.getenv("SYNDRA_ENTERPRISE_LOAD_HA_STATS", "").split())
-    stats = command("docker", "stats", "--no-stream", "--format", "{{json .}}", *names) if names else ""
-    data["containers"] = [
-        {key: item[key] for key in ("Name", "CPUPerc", "MemUsage", "BlockIO", "NetIO", "PIDs")}
-        for item in map(json.loads, stats.splitlines())
-    ]
+    data.update(sampler.sample())
     return data
 
 
@@ -375,8 +470,9 @@ async def run(
     if profile == "degradation" and not METRICS_DSN:
         raise ValueError("The degradation fixture needs an independent database read for the owned dispatch probes")
     names = (*TENANTS, "benchmark-gamma") if profile == "degradation" else TENANTS
-    tenants = await asyncio.gather(*(asyncio.to_thread(setup, name) for name in names))
-    controller = await asyncio.to_thread(setup, "benchmark-control") if profile == "degradation" else None
+    sampler = ResourceSampler()
+    tenants = await asyncio.gather(*(asyncio.to_thread(setup, name, sampler) for name in names))
+    controller = await asyncio.to_thread(setup, "benchmark-control", sampler) if profile == "degradation" else None
     control_actions = []
     preissued = None
     if controller is not None:
@@ -404,9 +500,9 @@ async def run(
         if profile != "degradation" or duration != 35 or soak:
             raise ValueError("Renewal calibration requires the separate healthy profile")
         for mode in ("bootstrap", "api", "api", "bootstrap"):
-            renewals.append(await measure_renewal(tenants, mode))
+            renewals.append(await measure_renewal(tenants, mode, sampler))
     start_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources)}]
+    samples = [{"elapsed_seconds": 0, **await asyncio.to_thread(connection_resources, sampler)}]
     failures: list[str] = []
     histograms: dict = defaultdict(Counter)
     unsuccessful = defaultdict(Counter)
@@ -440,6 +536,7 @@ async def run(
             "outcomes": dict(sum(outcomes.values(), Counter())),
             "journey_accounting": dict(sum(accounting.values(), Counter())), "network_events": events,
             "sampling_errors": failures, "latest_resources": samples[-1],
+            "bootstrap_lifetimes": list(sampler.bootstraps.values()),
             "offers": offers, "database_wait_samples": wait_samples,
         }
         temp = progress_path.with_suffix(".pending")
@@ -455,9 +552,13 @@ async def run(
                 pass
             try:
                 samples.append({"elapsed_seconds": round(time.monotonic() - start, 3),
-                                **await asyncio.to_thread(connection_resources)})
+                                **await asyncio.to_thread(connection_resources, sampler)})
             except (ValueError, OSError, subprocess.SubprocessError, psycopg.Error) as exc:
-                failures.append("sampling:" + type(exc).__name__)
+                if isinstance(exc, subprocess.CalledProcessError):
+                    operation = "stats" if exc.cmd[:2] == ("docker", "stats") else "compose"
+                    failures.append(f"sampling:{operation}:exit={exc.returncode}")
+                else:
+                    failures.append("sampling:" + type(exc).__name__)
             try:
                 save_progress()
             except OSError as exc:
@@ -474,6 +575,7 @@ async def run(
             await asyncio.to_thread(command, "docker", "stop", "-t", "1", replicas[0])
         else:
             await asyncio.to_thread(compose, "stop", "-t", "1", "load-west")
+        sampler.outage = replicas[0] if fault_target == "api-replica" else f"{PROJECT}-load-west-1"
         events.append({"peer": fault_target, "event": "stopped", "elapsed_seconds": round(time.monotonic() - start, 3)})
         try:
             await asyncio.sleep(8)
@@ -483,6 +585,7 @@ async def run(
             else:
                 await asyncio.to_thread(compose, "start", "load-west")
                 recovered.set()
+            sampler.outage = None
             events.append({"peer": fault_target, "event": "started", "elapsed_seconds": round(time.monotonic() - start, 3)})
 
     async def revoke_fixture_credential(http: httpx.AsyncClient):
@@ -645,11 +748,13 @@ async def run(
         if len(workers) != 2 or not all(re.fullmatch(r"[0-9a-f]{12,64}", item) for item in workers):
             raise RuntimeError("Expected two owned worker replicas")
         await asyncio.to_thread(command, "docker", "stop", "-t", "1", workers[0])
+        sampler.outage = workers[0]
         events.append({"peer": "worker", "event": "stopped", "elapsed_seconds": round(time.monotonic() - start, 3)})
         try:
             await asyncio.sleep(45)
         finally:
             await asyncio.to_thread(command, "docker", "start", workers[0])
+        sampler.outage = None
         events.append({"peer": "worker", "event": "started", "elapsed_seconds": round(time.monotonic() - start, 3)})
 
     async def renew_credentials():
@@ -658,7 +763,7 @@ async def run(
                 await asyncio.wait_for(deadline.wait(), timeout=240 if soak else 1500)
             except TimeoutError:
                 try:
-                    renewal = await measure_renewal(tenants, "bootstrap")
+                    renewal = await measure_renewal(tenants, "bootstrap", sampler)
                     if soak:
                         events.append({"event": "renewed_credentials", "elapsed_seconds": round(time.monotonic() - start, 3),
                                        **renewal})
@@ -802,7 +907,9 @@ async def run(
     for control in ("cancel", "lockdown"):
         if control in control_observations:
             control_observations[control].setdefault("effect", {"state": "not_observed"})
-    samples.append({"elapsed_seconds": round(time.monotonic() - start, 3), **await asyncio.to_thread(connection_resources)})
+    samples.append({"elapsed_seconds": round(time.monotonic() - start, 3), **await asyncio.to_thread(connection_resources, sampler)})
+    if any(job["exit"] != 0 for job in sampler.bootstraps.values()):
+        failures.append("bootstrap:unconfirmed_exit")
     counters = sum(outcomes.values(), Counter())
     pipeline = sum(accounting.values(), Counter())
     if pipeline["offered"] != sum(counters.values()):
@@ -817,6 +924,7 @@ async def run(
         "diagnostics": {
             "version": 2, "enabled": diagnostics, "database_wait_samples": wait_samples,
             "renewal_calibration": renewals,
+            "bootstrap_lifetimes": list(sampler.bootstraps.values()),
             "offer_columns": ["scheduled_us", "tenant", "operation", "outcome", "latency_ms", "unresolved", "delay_ms"],
             "offers": offers,
         },

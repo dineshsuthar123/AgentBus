@@ -19,3 +19,14 @@ Run `python -I scripts/terminal_traffic.py --output loopback.json` for authentic
 ## Independent operator session
 
 Use a new local profile and a disposable committed repository. Record OS, terminal, input method, reader and versions, observer, wheel hash, date and barriers for each case. Perform the walkthrough in [terminal](terminal.md) by keyboard, first in screen mode and then with `--plain` using Narrator or Orca. Check spoken context and exact review, Escape without execution, focus after switching applications, real clipboard paste, composer, task progress, approval refusal, diff, verifier and replayability. Start a slow disposable task, close the owner, attach from a new terminal or trust after retirement, resolve any interrupted request and check final effects. Verify Ctrl+C and Ctrl+Q restore the parent terminal and leave unrelated work alone. Retain the observations under the [assessment contract](qualification/assessment.md). An unavailable reader or observer leaves this gate blocked.
+
+
+### Linux PTY resize verification
+
+The probe starts the client in a separate session without a controlling terminal.
+After updating the PTY dimensions with TIOCSWINSZ it sends SIGWINCH directly
+to that child. Version 2 reports with this correction identify the method in
+`resize_delivery`. Verify the size notification with
+`python -m pytest tests/test_terminal_resize.py` on Linux. Preserve any original
+pre-correction failures separately. The rendered command field still has to
+match the entire input after resize and bracketed paste.

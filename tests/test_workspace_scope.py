@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -145,6 +146,121 @@ def test_repository_state_fingerprint_tracks_only_target_repository(tmp_path):
     assert changed != baseline
     assert len(changed) == 64
     assert str(workspace) not in changed
+
+
+def test_review_baseline_does_not_open_active_sqlite_shared_memory(tmp_path, monkeypatch):
+    workspace = init_repository(tmp_path / "target")
+    runtime = workspace / ".syndra"
+    runtime.mkdir()
+    (runtime / "state.db").write_bytes(b"database")
+    wal = runtime / "state.db-wal"
+    wal.write_bytes(b"committed state")
+    (workspace / "state.db-shm").write_bytes(b"unrelated")
+    (workspace / ".gitignore").write_text("local.py\n", encoding="utf-8")
+    ignored = workspace / "local.py"
+    ignored.write_bytes(b"original")
+    repository = GitRepository(str(workspace))
+    baseline = repository.capture_review_baseline()
+    assert set(baseline["worktree_snapshot"]) == {
+        ".gitignore",
+        ".syndra/state.db",
+        ".syndra/state.db-wal",
+        "local.py",
+        "state.db-shm",
+    }
+
+    sidecar = runtime / "state.db-shm"
+    sidecar.write_bytes(b"volatile WAL index")
+    denied = {sidecar}
+    original_open = Path.open
+
+    def open_unless_locked(path, *args, **kwargs):
+        if path in denied:
+            raise PermissionError("sharing violation")
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_unless_locked)
+    assert ".syndra/state.db-shm" in repository.all_changed_files()
+    assert repository.capture_review_baseline() == baseline
+    ignored.write_bytes(b"edited")
+    wal.write_bytes(b"more committed state")
+    assert repository.changed_files_since_review_baseline(baseline) == [
+        ".syndra/state.db-wal",
+        "local.py",
+    ]
+    assert repository.repository_state_sha256() != baseline["state_sha256"]
+    denied.add(wal)
+    with pytest.raises(PermissionError, match="sharing violation"):
+        repository.worktree_snapshot()
+    with pytest.raises(GitRepositoryError, match="Unable to fingerprint"):
+        repository.repository_state_sha256()
+
+
+def test_tracked_sqlite_sidecar_is_always_fingerprinted(tmp_path):
+    workspace = init_repository(tmp_path / "target")
+    (workspace / ".syndra").mkdir()
+    (workspace / ".syndra/state.db").write_bytes(b"database")
+    name = ".syndra/state.db-shm"
+    sidecar = workspace / name
+    sidecar.write_bytes(b"tracked")
+    repository = GitRepository(str(workspace))
+    run_git(workspace, "add", name)
+    staged = repository.worktree_snapshot()[name]
+    run_git(workspace, "commit", "-m", "tracked file")
+    sidecar.write_bytes(b"edited")
+    assert repository.worktree_snapshot()[name] != staged
+    run_git(workspace, "rm", "-f", name)
+    assert repository.worktree_snapshot()[name] == "deleted"
+
+    # Git reports both a tracked deletion and an untracked replacement.
+    sidecar.write_bytes(b"recreated")
+    assert repository.worktree_snapshot()[name] not in {"deleted", staged}
+    fingerprint = repository.repository_state_sha256()
+    sidecar.write_bytes(b"changed again")
+    assert repository.repository_state_sha256() != fingerprint
+
+
+def test_orphan_sqlite_sidecar_and_existing_baselines_remain_valid(tmp_path):
+    workspace = init_repository(tmp_path / "target")
+    (workspace / ".syndra").mkdir()
+    name = ".syndra/state.db-shm"
+    sidecar = workspace / name
+    sidecar.write_bytes(b"orphan")
+    repository = GitRepository(str(workspace))
+    baseline = repository.capture_review_baseline()
+    assert name in baseline["worktree_snapshot"]
+    (workspace / ".syndra/state.db").write_bytes(b"database")
+    assert repository.review_candidate(baseline)["changed_files"] == []
+    (workspace / "module.py").write_bytes(b"new source")
+    assert repository.review_candidate(baseline)["changed_files"] == ["module.py"]
+    (workspace / "alias").hardlink_to(sidecar)
+    assert name in repository.worktree_snapshot()
+
+
+def test_linked_sqlite_sidecar_fails_closed(tmp_path, monkeypatch):
+    workspace = init_repository(tmp_path / "target")
+    (workspace / ".syndra").mkdir()
+    (workspace / ".syndra/state.db").write_bytes(b"database")
+    sidecar = workspace / ".syndra/state.db-shm"
+    repository = GitRepository(str(workspace))
+    if os.name == "nt":
+        # Simulate the link type without requiring Windows symlink privileges.
+        sidecar.write_bytes(b"target")
+        original_lstat = Path.lstat
+
+        def lstat_link(path):
+            observed = original_lstat(path)
+            if path == sidecar:
+                return os.stat_result((stat.S_IFLNK, *observed[1:]))
+            return observed
+
+        monkeypatch.setattr(Path, "lstat", lstat_link)
+    else:
+        sidecar.symlink_to(tmp_path / "outside")
+    with pytest.raises(GitRepositoryError, match="SQLite"):
+        repository.worktree_snapshot()
+    with pytest.raises(GitRepositoryError, match="SQLite"):
+        repository.repository_state_sha256()
 
 
 def test_git_diffs_and_commits_exclude_protected_workspace_files(tmp_path):
