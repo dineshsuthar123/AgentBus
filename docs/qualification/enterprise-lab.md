@@ -237,3 +237,37 @@ independent inventory check showing that the named job disappeared and
 a successful bootstrap exit by drain. Never fill a missing transient metric
 with zero. Missing service statistics, an unconfirmed exit or a failed
 stats request for a surviving container still invalidate the trial.
+
+### Correlating healthy and mixed pressure
+
+On synchronous diagnostic trials, `diagnostics.request_steps[i][n]` is the
+synthetic HTTP ID of step n in measured offer i. Both indices start at zero.
+An offer can have zero sends or up to 21, including the initial workflow POST
+and 20 status polls. Look up that ID in `timing.ingress_steps` and the sampled
+API records. Missing ingress or API observations remain unknown. Preserve
+the original outcome for every offer. The proxy also sees warmup requests.
+Use the verified digest with `scripts.enterprise_load_forensics` to obtain
+the observed joins, worker claim breakdowns and CPU counter deltas. Old
+reports without this mapping retain their original aggregate scope.
+
+Each API and worker process has its own random diagnostic label. The three
+synthetic worker tenants alpha, beta and gamma map to t1, t2 and t3. Never
+subtract cumulative CPU counters across process restarts. Worker claim counts
+include empty polls and exceptions separately. API timers can span multiple
+transactions within a request. A shared or exclusive organization lock
+interval through transaction exit includes commit confirmation.
+
+The primary samples standby write, flush and replay acknowledgement lag.
+These are cumulative observations with nulls during idle periods. A write
+acknowledgement includes receipt and local writing. It does not isolate
+network transit. LSN gaps have units of bytes. Keep WAL and SyncRep wait
+samples separate from cumulative SQL execution and lock durations.
+
+The mixed profile previously spent substantial time waiting for organization
+locks. During submission and dispatch the service now fetches agent state,
+the current policy and the latest revision together. Each operation uses
+a fresh read after its existing authority barrier, with the same restricted
+role, row isolation, live checks and atomic audit writes. Historical policy
+simulation keeps its explicit version lookup. The one-statement read
+shortens the protected path. Measure the full workload independently
+before drawing conclusions about throughput.

@@ -59,7 +59,12 @@ def prepare_inputs(output: Path) -> tuple[Path, Path]:
     return connector_file, nginx_file
 
 
-def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
+def summarise_timings(ingress: str, api: str, controls: dict, steps=()) -> dict:
+    ingress_steps = {}
+    request_ids = {request for journey in steps for request in journey}
+    if (len(request_ids) != sum(map(len, steps))
+            or any(not re.fullmatch(r"[0-9a-f]{32}", request) for request in request_ids)):
+        raise ValueError("Invalid or reused synthetic request ID")
     groups: dict = defaultdict(Counter)
     by_id = {phase["request_id"]: phase for phase in controls.values()}
     malformed = 0
@@ -72,6 +77,10 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
         item = json.loads(line)
         if item["id"] in by_id:
             by_id[item["id"]].setdefault("ingress", []).append(item)
+        if item["id"] in request_ids:
+            if item["id"] in ingress_steps:
+                raise ValueError("Duplicate synthetic request at ingress")
+            ingress_steps[item["id"]] = {"status": item["status"], "total_ms": round(float(item["total_seconds"]) * 1000)}
         lane = "control" if item["lane"] == "1" else "execution"
         outcome = "refused" if item["status"] == 429 else "success" if 200 <= item["status"] < 300 else "other"
         if "epoch" in item:
@@ -108,7 +117,7 @@ def summarise_timings(ingress: str, api: str, controls: dict) -> dict:
     return {
         "window": "Proxy and API observations cover warmup, measurement and drain. Driver header histograms cover post-warmup responses.",
         "sampling": "Proxy includes every request with a synthetic ID. API includes control routes and approximately 1/16 of execution traffic.",
-        "malformed_application_lines": malformed,
+        "malformed_application_lines": malformed, "ingress_steps": ingress_steps,
         "schema_version": 2, "event_loop_windows": loop_samples, "sampled_requests": sampled_requests,
         "proxy_seconds": [
             {"epoch": epoch, "lane": lane, "outcome": outcome, "count": sum(hist.values()),
@@ -258,7 +267,9 @@ def run(args) -> None:
                     raise ValueError("Unexpected application image in load report")
                 ingress = shell(*compose, "logs", "--since", start, "--no-color", "--no-log-prefix", "studio")
                 api = shell(*compose, "logs", "--since", start, "--no-color", "--no-log-prefix", "api")
-                report["timing"] = summarise_timings(ingress, api, report["control_timings"])
+                report["timing"] = summarise_timings(
+                    ingress, api, report["control_timings"], report["diagnostics"]["request_steps"],
+                )
                 worker = shell(*compose, "logs", "--since", start, "--no-color", "--no-log-prefix", "worker")
                 claims = [json.loads(line.partition("syndra-load-claim ")[2])
                           for line in worker.splitlines() if "syndra-load-claim {" in line]

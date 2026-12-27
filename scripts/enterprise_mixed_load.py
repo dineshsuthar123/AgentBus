@@ -12,6 +12,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -517,6 +518,10 @@ async def run(
     recovered = asyncio.Event()
     tasks = []
     offers = []
+    # Same order as offers. Each position is one measured journey's ordered
+    # synthetic HTTP IDs, including failed sends. No paths or request payloads.
+    request_steps = []
+    steps: ContextVar[list[str] | None] = ContextVar("fixture_steps", default=None)
     wait_samples = []
     stop_sampler = threading.Event()
     diagnostics = os.getenv("SYNDRA_QUALIFICATION_DIAGNOSTICS") == "1"
@@ -731,6 +736,11 @@ async def run(
         request.extensions["fixture_start"] = time.monotonic()
         if "X-Syndra-Bench-Id" not in request.headers:
             request.headers["X-Syndra-Bench-Id"] = uuid4().hex
+            ids = steps.get()
+            if ids is not None:
+                if len(ids) >= 21:  # workflow POST and at most 20 status polls
+                    raise RuntimeError("Request step diagnostic limit exceeded")
+                ids.append(request.headers["X-Syndra-Bench-Id"])
 
     async def response_started(response: httpx.Response):
         if start <= response.request.extensions["fixture_start"] < end:
@@ -771,13 +781,16 @@ async def run(
                     failures.append("credential_refresh:" + type(exc).__name__)
 
     def terminal(tenant: Tenant, kind: str, outcome: str, tick: float, finished: float,
-                 unresolved: bool = False, delay: int | None = None) -> None:
+                 unresolved: bool = False, delay: int | None = None,
+                 ids: list[str] | None = None) -> None:
         bucket = (tenant.id, kind)
         outcomes[bucket][outcome] += 1
         latency = max(0, round((finished - tick) * 1000))
         if diagnostics:
             if len(offers) >= 60_000:
                 raise ValueError("Offer diagnostic limit exceeded")
+            if METRICS_DSN:
+                request_steps.append(ids or [])
             tick_us = round((tick - start) * 1_000_000)
             offers.append([min(tick_us, duration * 1_000_000 - 1), tenant.id, kind, outcome, latency, unresolved, delay])
         bounded_latency = min(60_000, latency)
@@ -800,6 +813,8 @@ async def run(
         bucket = (tenant.id, kind)
         counts = accounting[bucket]
         attempted = Attempt()
+        ids = [] if measured and diagnostics and METRICS_DSN else None
+        token = steps.set(ids) if ids is not None else None
         if measured:
             counts["launched"] += 1
             delay = max(0, round((time.monotonic() - tick) * 1000))
@@ -816,10 +831,13 @@ async def run(
             outcome = "transport_" + type(exc).__name__
         except (ValueError, TypeError, KeyError):
             outcome = "invalid_response"
+        finally:
+            if token is not None:
+                steps.reset(token)
         if measured:
             counts["confirmed_admission"] += int(attempted.admitted)
             counts["unresolved_write_at_driver_end"] += int(attempted.write_unresolved)
-            terminal(tenant, kind, outcome, tick, time.monotonic(), attempted.write_unresolved, delay)
+            terminal(tenant, kind, outcome, tick, time.monotonic(), attempted.write_unresolved, delay, ids)
         if outcome == "ok" and kind == "mcp:load-west" and recovered.is_set():
             recovered.clear()
             events.append({"peer": "load-west", "event": "first_success_after_restart",
@@ -926,7 +944,7 @@ async def run(
             "renewal_calibration": renewals,
             "bootstrap_lifetimes": list(sampler.bootstraps.values()),
             "offer_columns": ["scheduled_us", "tenant", "operation", "outcome", "latency_ms", "unresolved", "delay_ms"],
-            "offers": offers,
+            "offers": offers, "request_steps": request_steps,
         },
         "measurement": {"warmup_seconds": warmup_seconds, "journey_deadline_ms": target_deadline_ms,
                         "start_epoch_s": start_epoch, "end_epoch_s": start_epoch + duration,
