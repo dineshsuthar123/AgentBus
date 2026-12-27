@@ -21,6 +21,7 @@ from agentbus.enterprise.db import migrate
 from scripts.enterprise_load_diagnostics import checkpoint_starts, statement_metrics
 from scripts.enterprise_mixed_load import latency_summary
 from scripts.enterprise_patroni_acceptance import NODES, ROOT, laboratory
+from scripts.enterprise_workflow_snapshot import patroni_trial
 
 COMPOSE = ROOT / "deploy/compose"
 OVERRIDES = tuple(COMPOSE / name for name in (
@@ -258,10 +259,14 @@ def run(args) -> None:
                 options = ["--profile", "degradation", "--arrival-rate", str(trial["rate"])] if trial["rate"] else []
                 if trial["interrupt_at"]:
                     options += ["--interrupt-at", str(trial["interrupt_at"]), "--fault-target", "api-replica"]
-                shell(sys.executable, "-m", "scripts.enterprise_mixed_load", "--clients", str(plan["clients"]),
-                      "--seconds", str(trial["seconds"]), "--warmup-seconds", str(plan["warmup_seconds"]),
-                      "--journey-deadline-ms", str(plan["engineering_objectives"]["journey_deadline_ms"]),
-                      "--output", str(case), *options, timeout=trial["seconds"] + 230)
+                with patroni_trial(
+                    lab, case, project, database,
+                    stop=lambda: shell(*compose, "stop", "studio", "api", "worker", timeout=70),
+                ):
+                    shell(sys.executable, "-m", "scripts.enterprise_mixed_load", "--clients", str(plan["clients"]),
+                          "--seconds", str(trial["seconds"]), "--warmup-seconds", str(plan["warmup_seconds"]),
+                          "--journey-deadline-ms", str(plan["engineering_objectives"]["journey_deadline_ms"]),
+                          "--output", str(case), *options, timeout=trial["seconds"] + 230)
                 report = json.loads(case.read_text(encoding="utf-8"))
                 if report["service_commit"] != args.application or report["service_image"] != inventory["api"]["id"]:
                     raise ValueError("Unexpected application image in load report")
@@ -286,7 +291,7 @@ def run(args) -> None:
                 write_json(case, report)
                 status[name] = {"status": "observed", "report_sha256": hashlib.sha256(case.read_bytes()).hexdigest()}
                 write_json(output / "status.json", status)
-                shell(*compose, "stop", "studio", "api", "worker", "load-east", "load-west", "telemetry", timeout=70)
+                shell(*compose, "stop", "load-east", "load-west", "telemetry", timeout=70)
         except BaseException as error:
             if status:
                 current = next(reversed(status))
@@ -296,7 +301,7 @@ def run(args) -> None:
             raise
         finally:
             if status:
-                shell(*compose, "down", "--remove-orphans", timeout=90, check=False)
+                shell(*compose, "stop" if lab.preserve_volumes else "down", timeout=90)
 
 
 def main() -> None:

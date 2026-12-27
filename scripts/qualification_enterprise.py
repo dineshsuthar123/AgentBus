@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from scripts.enterprise_ha_load_summary import _observed, summarise
+from scripts.enterprise_workflow_snapshot import local_snapshot, retain_trial
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ROOT / "deploy/compose"
@@ -273,6 +274,11 @@ def local(out, candidate, env, tags, inputs, number):
         "interrupt_at": None,
     }
     file = out / (trial["name"] + ".json")
+
+    def owned(*args):
+        return cmd(*compose, *args, env=local_env, timeout=100)
+
+    verified = False
     try:
         cmd(
             *compose,
@@ -292,32 +298,34 @@ def local(out, candidate, env, tags, inputs, number):
             env=local_env,
             timeout=180,
         )
-        cmd(
-            sys.executable,
-            "-m",
-            "scripts.enterprise_mixed_load",
-            "--clients",
-            "100",
-            "--seconds",
-            "120",
-            "--arrival-rate",
-            "40",
-            "--warmup-seconds",
-            "20",
-            "--output",
-            str(file),
-            env=local_env,
-            timeout=380,
-        )
+        with retain_trial(
+            file, project, "syndra",
+            stop=lambda: owned("stop", "studio", "api", "worker"),
+            query=lambda: local_snapshot(owned),
+        ):
+            cmd(
+                sys.executable,
+                "-m",
+                "scripts.enterprise_mixed_load",
+                "--clients",
+                "100",
+                "--seconds",
+                "120",
+                "--arrival-rate",
+                "40",
+                "--warmup-seconds",
+                "20",
+                "--output",
+                str(file),
+                env=local_env,
+                timeout=380,
+            )
+        verified = True
     finally:
-        cmd(
-            *compose,
-            "down",
-            "--volumes",
-            "--remove-orphans",
-            env=local_env,
-            timeout=100,
-        )
+        if verified:
+            owned("down", "--volumes")
+        else:
+            owned("stop")
     raw = json.loads(file.read_bytes())
     settings = plan("short")
     settings["warmup_seconds"] = 20
