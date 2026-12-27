@@ -59,6 +59,7 @@ class Laboratory:
             "SYNDRA_HA_REPLICATION_PASSWORD": token_urlsafe(24),
         }
         self.ports: dict[str, dict[int, int]] = {}
+        self.preserve_volumes = False
         self.stage = "startup"
         self.cluster_transitions: list[dict] = []
 
@@ -84,7 +85,10 @@ class Laboratory:
             db.execute("CREATE DATABASE syndra")
 
     def shutdown(self) -> None:
-        self.command("down", "--volumes", "--remove-orphans", timeout=50)
+        if self.preserve_volumes:
+            self.command("stop", timeout=50)
+        else:
+            self.command("down", "--volumes", "--remove-orphans", timeout=50)
 
     def refresh_ports(self, node: str) -> None:
         self.ports[node] = {port: self.loopback_port(node, port) for port in (5432, 8008)}

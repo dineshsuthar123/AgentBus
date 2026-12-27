@@ -27,6 +27,7 @@ from agentbus.enterprise.runtime.models import digest
 from scripts.enterprise_control_observation import observe_authorization
 from scripts.enterprise_load_diagnostics import observe_database
 from scripts.enterprise_preview_acceptance import ROOT
+from scripts.enterprise_workflow_evidence import MAX_POLLS, WorkflowJournal, WorkflowObservation
 
 ORIGIN = "http://127.0.0.1:17980"
 PROJECT = os.getenv("SYNDRA_ENTERPRISE_LOAD_PROJECT", "syndra-enterprise-load")
@@ -203,6 +204,7 @@ def evidence(response: httpx.Response) -> dict:
 class Attempt:
     admitted: bool = False
     write_unresolved: bool = False
+    workflow: WorkflowObservation | None = None
 
     def accept(self, response: httpx.Response) -> dict:
         return self.accept_payload(evidence(response))
@@ -281,21 +283,30 @@ async def journey(http: httpx.AsyncClient, tenant: Tenant, kind: str, index: int
                     "PARTIAL_SUCCESS": "effect_partial", "CONFLICT": "effect_conflict",
                 }.get(state, "counter_not_verified"))
     else:
-        run = attempt.accept(await http.post(RUNTIME + "/workflow-runs", headers={
+        observation = WorkflowObservation(tenant.id, "agent." + tenant.agent, tenant.revision, key)
+        attempt.workflow = observation
+        response = await http.post(RUNTIME + "/workflow-runs", headers={
             **agent, "traceparent": f"00-{uuid4().hex}-{uuid4().hex[:16]}-01",
         }, json={
             "definition_id": "load-digest", "revision": tenant.revision,
             "idempotency_key": key, "attempt_budget": 2,
-        }))
-        route = RUNTIME + "/workflow-runs/" + run["id"]
-        for _ in range(20):
-            if run["status"] == "succeeded" and run["steps"][0]["result"]["match"]:
+        })
+        observation.last_http_status = response.status_code
+        run = attempt.accept(response)
+        while True:
+            verdict = observation.evaluate(run)
+            if verdict == "ok":
                 return
-            if run["status"] != "running":
-                break
+            if verdict != "running":
+                raise Classification(verdict)
+            if observation.polls == MAX_POLLS:
+                raise Classification("workflow_not_observed")
             await asyncio.sleep(0.5)
-            run = evidence(await http.get(route, headers=agent))
-        raise Classification("workflow_not_verified")
+            observation.polls += 1
+            observation.last_http_status = None
+            response = await http.get(f"{RUNTIME}/workflow-runs/{observation.run_id}", headers=agent)
+            observation.last_http_status = response.status_code
+            run = evidence(response)
 
 
 # Millisecond histogram with an overflow bucket. Memory is bounded by the number of distinct bins.
@@ -463,6 +474,7 @@ async def run(
     clients: int, duration: int, think_seconds: float, interrupt_at: int | None, progress_path: Path,
     *, profile: str = "mixed", arrival_rate: int | None = None, warmup_seconds: int = 0,
     target_deadline_ms: int = 4_630, fault_target: str = "load-west",
+    journal: WorkflowJournal | None = None,
 ) -> dict:
     soak = os.getenv("SYNDRA_QUALIFICATION_WORKER_SOAK") == "1"
     if soak and (duration != 600 or profile != "degradation" or not METRICS_DSN
@@ -813,12 +825,18 @@ async def run(
         bucket = (tenant.id, kind)
         counts = accounting[bucket]
         attempted = Attempt()
+        if kind == "workflow_execute":
+            if journal is None:
+                raise ValueError("Workflow journeys require private evidence")
+            journal.reserve()
+            started_ns = time.time_ns()
         ids = [] if measured and diagnostics and METRICS_DSN else None
         token = steps.set(ids) if ids is not None else None
         if measured:
             counts["launched"] += 1
             delay = max(0, round((time.monotonic() - tick) * 1000))
             schedule_histograms[bucket][min(60_000, delay)] += 1
+        outcome = "workflow_interrupted"
         try:
             async with asyncio.timeout(25):
                 await journey(http, tenant, kind, index, attempted)
@@ -832,12 +850,19 @@ async def run(
         except (ValueError, TypeError, KeyError):
             outcome = "invalid_response"
         finally:
+            finished = time.monotonic()
             if token is not None:
                 steps.reset(token)
+            if attempted.workflow is not None:
+                journal.record(
+                    attempted.workflow, measured=measured, scheduled_us=round((tick - start) * 1_000_000),
+                    started_ns=started_ns, outcome=outcome, latency_ms=max(0, round((finished - tick) * 1000)),
+                    offer_index=len(offers) if measured and diagnostics else None,
+                )
         if measured:
             counts["confirmed_admission"] += int(attempted.admitted)
             counts["unresolved_write_at_driver_end"] += int(attempted.write_unresolved)
-            terminal(tenant, kind, outcome, tick, time.monotonic(), attempted.write_unresolved, delay, ids)
+            terminal(tenant, kind, outcome, tick, finished, attempted.write_unresolved, delay, ids)
         if outcome == "ok" and kind == "mcp:load-west" and recovered.is_set():
             recovered.clear()
             events.append({"peer": "load-west", "event": "first_success_after_restart",
@@ -1015,14 +1040,16 @@ def main() -> None:
     image, = api_images
     labels = json.loads(command("docker", "image", "inspect", image, "--format", "{{json .Config.Labels}}")) or {}
     progress = args.output.with_suffix(".progress.json")
-    report = asyncio.run(run(
-        args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at, progress,
-        profile=args.profile, arrival_rate=args.arrival_rate, warmup_seconds=args.warmup_seconds,
-        target_deadline_ms=args.journey_deadline_ms, fault_target=args.fault_target,
-    ))
+    revision = labels.get("org.opencontainers.image.revision")
+    with WorkflowJournal(args.output, PROJECT, DATABASE, source, revision, image) as journal:
+        report = asyncio.run(run(
+            args.clients, args.seconds, args.think_ms / 1000, args.interrupt_at, progress,
+            profile=args.profile, arrival_rate=args.arrival_rate, warmup_seconds=args.warmup_seconds,
+            target_deadline_ms=args.journey_deadline_ms, fault_target=args.fault_target, journal=journal,
+        ))
     report["complete"] = True
     report["harness_commit"] = source
-    report["service_commit"] = labels.get("org.opencontainers.image.revision")
+    report["service_commit"] = revision
     report["service_image"] = image
     report["api_replicas"] = len(api_ids)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

@@ -238,6 +238,54 @@ a successful bootstrap exit by drain. Never fill a missing transient metric
 with zero. Missing service statistics, an unconfirmed exit or a failed
 stats request for a surviving container still invalidate the trial.
 
+### Workflow observations and fixture teardown
+
+Use a fresh output path for each trial. Retain the harness commit separately
+from the application commit and inspected service image. A new harness or a
+new experiment cannot retrospectively correct an older observation.
+
+The driver evaluates the single submission and every status response,
+including GET 20. It sleeps 500 ms before each GET, retaining the 25 s
+journey timeout. Success requires the same requester, definition, revision,
+run and digest job, successful run and step, boolean true match and both
+digests equal to the expected fixture digest. Never resubmit for observation.
+
+* Each measured offer counts once. Correct outcomes through the deadline
+  are timely. Later correct outcomes are late. Successful rate divides OK
+  journeys by elapsed seconds including drain. Timely goodput uses planned
+  seconds. Successful p99 includes late successes.
+* Admission and backpressure refusals and driver misses retain their separate
+  categories. A refused poll may leave admitted work pending.
+* A running final reply yields `workflow_not_observed`. This, failed, cancelled
+  or uncertain workflows, identity or digest mismatches, malformed evidence,
+  transport errors and timeouts are distinct outcomes within other failures.
+  Only outstanding business writes count as unresolved effects.
+
+Keep `~/.syndra/benchmark-evidence/` outside shared reports. The private
+directory key is SHA-256 of the filesystem-encoded resolved trial JSON path.
+Use `scripts.enterprise_workflow_evidence.private_directory(report_path)`
+locally. The driver flushes one private `workflow-observations.jsonl` entry
+per launched workflow, including warmup, even on exception unwinding.
+Limits are 60,000 submissions and 2,048 bytes per entry. Poll zero is
+submission. The attempted poll count can exceed the last validated status
+poll. With diagnostics enabled, the measured offer index joins the timeline
+from zero. A hard kill may leave an incomplete journal.
+
+After drain the local qualification and synchronous wrappers stop writers.
+A separate read-only repeatable snapshot in `workflow-state.json` retains
+run, job, attempt and runtime audit facts. Count running, queued due and
+queued future jobs independently. Bind project, database, tenant, requester,
+definition, revision, offer ID (submission key), run ID and job ID. If a
+response was lost, use the exact remaining keys to recover missing IDs.
+Later observations never replace the measured outcome or latency.
+
+Inspect `cleanup.jsonl` privately for project, capture duration, readback
+digests and decision. Only a completed driver and verified reconciliation
+authorize removal of owned volumes. On interruption or capture failure
+preserve the stopped fixture. Keep credentials and payloads out of reports.
+Recover under owner control from a read-only copy without restarting
+dispatch, retrying jobs or pruning volumes.
+
 ### Correlating healthy and mixed pressure
 
 On synchronous diagnostic trials, `diagnostics.request_steps[i][n]` is the
