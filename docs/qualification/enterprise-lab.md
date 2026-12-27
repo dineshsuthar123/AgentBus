@@ -244,7 +244,7 @@ Use a fresh output path for each trial. Retain the harness commit separately
 from the application commit and inspected service image. A new harness or a
 new experiment cannot retrospectively correct an older observation.
 
-The driver evaluates the single submission and every status response,
+The driver evaluates the single launch response and every status response,
 including GET 20. It sleeps 500 ms before each GET, retaining the 25 s
 journey timeout. Success requires the same requester, definition, revision,
 run and digest job, successful run and step, boolean true match and both
@@ -266,8 +266,8 @@ directory key is SHA-256 of the filesystem-encoded resolved trial JSON path.
 Use `scripts.enterprise_workflow_evidence.private_directory(report_path)`
 locally. The driver flushes one private `workflow-observations.jsonl` entry
 per launched workflow, including warmup, even on exception unwinding.
-Limits are 60,000 submissions and 2,048 bytes per entry. Poll zero is
-submission. The attempted poll count can exceed the last validated status
+Limits are 60,000 launches and 2,048 bytes per entry. Poll zero is
+the launch response. The attempted poll count can exceed the last validated status
 poll. With diagnostics enabled, the measured offer index joins the timeline
 from zero. A hard kill may leave an incomplete journal.
 
@@ -275,7 +275,7 @@ After drain the local qualification and synchronous wrappers stop writers.
 A separate read-only repeatable snapshot in `workflow-state.json` retains
 run, job, attempt and runtime audit facts. Count running, queued due and
 queued future jobs independently. Bind project, database, tenant, requester,
-definition, revision, offer ID (submission key), run ID and job ID. If a
+definition, revision, offer ID (idempotency key), run ID and job ID. If a
 response was lost, use the exact remaining keys to recover missing IDs.
 Later observations never replace the measured outcome or latency.
 
