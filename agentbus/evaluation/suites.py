@@ -429,21 +429,30 @@ def release_offline_suite() -> EvaluationSuite:
     )
 
 
+# One plan, two writes, finish, task and final review. A reviewed per-send
+# cap is deliberately distinct from the logical EvaluationBudget estimate.
+CALCULATOR_CASE = "release-azure-calculator"
+CALCULATOR_SENDS = 6
+CALCULATOR_WIRE_BYTES = 20 * 1024
+CALCULATOR_OUTPUT = 2048
+CALCULATOR_FRAMING = 4096
+CALCULATOR_LIMITS = {
+    "max_requests": CALCULATOR_SENDS,
+    "max_tokens": CALCULATOR_SENDS * (
+        CALCULATOR_WIRE_BYTES + CALCULATOR_FRAMING + CALCULATOR_OUTPUT
+    ),
+    "max_elapsed_seconds": 180,
+    "max_retries": 1,
+}
+
+
 def release_azure_smoke_suite() -> EvaluationSuite:
     smoke = azure_smoke_suite().cases[0].model_copy(
         update={
-            "case_id": "release-azure-calculator",
+            "case_id": CALCULATOR_CASE,
             "title": "Syndra release Azure calculator smoke",
-            "timeout_seconds": 180,
-            "metadata": {
-                "limits": {
-                    "max_requests": 8,
-                    "max_tokens": 2000,
-                    "max_elapsed_seconds": 180,
-                    "max_retries": 1,
-                },
-                "release_smoke": True,
-            },
+            "timeout_seconds": CALCULATOR_LIMITS["max_elapsed_seconds"],
+            "metadata": {"limits": dict(CALCULATOR_LIMITS), "release_smoke": True},
             "tags": {"live", "azure", "release"},
         }
     )

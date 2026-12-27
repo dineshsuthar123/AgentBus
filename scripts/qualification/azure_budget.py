@@ -54,6 +54,7 @@ class Route(Contract):
     deployment: Name
     model: Name
     version: Name
+    response_model: Name
     sku: Literal["GlobalStandard", "Standard", "DataZoneStandard"]
     region: Name
     context_limit: Positive
@@ -70,10 +71,22 @@ class Rates(Contract):
     output: Positive
     reasoning: Positive
 
+    def upper_nano_usd(self, incoming, outgoing):
+        return incoming * max(self.input, self.cached_input) + outgoing * max(
+            self.output, self.reasoning
+        )
+
 
 class Budget(Contract):
     version: Literal["syndra.azure-budget.v2"]
-    case: Literal["padding", "release-azure-calculator"]
+    case: Literal[
+        "padding",
+        "release-azure-calculator",
+        "docs",
+        "line-breaks",
+        "refactor",
+        "reject",
+    ]
     system: Literal["Windows", "Linux"]
     host_sha256: Digest
     utf8_mode: int = Field(ge=0, le=1)
@@ -83,6 +96,7 @@ class Budget(Contract):
     api_mode: Literal["responses", "chat_completions"]
     routes: dict[str, Route]
     request_limit: int = Field(ge=1, le=MAX_CALLS)
+    logical_tokens: Positive | None = None
     wire_bytes: Positive
     framing_tokens: Positive
     generation_tokens: Positive
@@ -101,9 +115,8 @@ class Budget(Contract):
 
     @property
     def nano_usd(self):
-        rates = self.rates_nano_usd
-        return self.input_tokens * max(rates.input, rates.cached_input) + (
-            self.generation_tokens * max(rates.output, rates.reasoning)
+        return self.rates_nano_usd.upper_nano_usd(
+            self.input_tokens, self.generation_tokens
         )
 
     @model_validator(mode="after")
@@ -242,7 +255,7 @@ def reconcile(budget, number, role, response):
     chat = budget.api_mode == "chat_completions"
     model = budget.routes[role]
     require(
-        response.get("model") == f"{model.model}-{model.version}",
+        response.get("model") == model.response_model,
         "Returned model differs",
     )
     usage = response["usage"]
@@ -401,7 +414,7 @@ class Ledger:
                 type(usage["sequence"]) is int
                 and usage["sequence"] == i
                 and usage["completed"] is True
-                and usage["model"] == f"{route.model}-{route.version}"
+                and usage["model"] == route.response_model
                 and all(
                     type(usage[k]) is int
                     for k in ("input", "output", "total", "cached", "reasoning")

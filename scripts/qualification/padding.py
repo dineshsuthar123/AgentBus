@@ -117,6 +117,48 @@ def wheel_origin(directory):
     return digest
 
 
+def run_task(case, fixture, ledger, facts, commands):
+    budget = EvaluationBudget(
+        max_requests=ledger.budget.request_limit,
+        max_tokens=RUNTIME_TOKENS,
+        timeout_seconds=SECONDS,
+    )
+    variant = builtin_variants()["durable-azure"]
+    require(
+        not variant.fallback_enabled and not variant.max_retries,
+        "Unexpected retries or fallback",
+    )
+    result = LiveRuntimeBackend().execute(case, variant, fixture, budget)
+    obs = result.observation
+    facts.update(
+        run_id=result.runtime_run_id,
+        outcome=obs.run_status,
+        verifier=obs.verifier_passed,
+        reviewer=obs.reviewer_approved,
+        reported_tokens=obs.total_tokens,
+        retries=obs.retries,
+        verifier_exit=obs.test_exit_code,
+        verified_command=obs.test_command if obs.test_command in commands else None,
+    )
+    budget.check_time()
+    return result
+
+
+PYTHON_COMMANDS = (
+    ["python", "-m", "pytest"],
+    ["python", "-B", "-m", "pytest", "-p", "no:cacheprovider"],
+)
+
+
+def configure_pytest(source):
+    # The managed verifier strips PYTHONPATH. Configure only this disposable baseline.
+    project = source / "pyproject.toml"
+    key = b"[tool.pytest.ini_options]"
+    original = project.read_bytes()
+    require(original.count(key) == 1, "Unknown pytest configuration")
+    project.write_bytes(original.replace(key, key + b'\npythonpath = ["src"]'))
+
+
 def execute(target, ledger, private, facts):
     manager = RealRepositoryManager()
     spec = benchmark("padding")
@@ -134,46 +176,14 @@ def execute(target, ledger, private, facts):
                 "timeout_seconds": SECONDS,
             }
         )
-        # The managed verifier strips PYTHONPATH. Configure only this disposable baseline.
-        project = source / "pyproject.toml"
-        key = b"[tool.pytest.ini_options]"
-        original = project.read_bytes()
-        require(original.count(key) == 1, "Unknown pytest configuration")
-        project.write_bytes(original.replace(key, key + b'\npythonpath = ["src"]'))
+        configure_pytest(source)
         fixture = work.create(case, "live-padding")
         root = fixture.repository
         facts["fixture_sha"] = fixture.baseline_commit
         facts["baseline"] = python_tests(root, target / "baseline.xml")
         require(not command(root, "git", "status", "--porcelain"), "Unclean baseline")
-        budget = EvaluationBudget(
-            max_requests=ledger.budget.request_limit,
-            max_tokens=RUNTIME_TOKENS,
-            timeout_seconds=SECONDS,
-        )
-        variant = builtin_variants()["durable-azure"]
-        require(
-            not variant.fallback_enabled and not variant.max_retries,
-            "Unexpected retries or fallback",
-        )
-        result = LiveRuntimeBackend().execute(case, variant, fixture, budget)
-        budget.check_time()
+        result = run_task(case, fixture, ledger, facts, PYTHON_COMMANDS)
         obs = result.observation
-        facts.update(
-            run_id=result.runtime_run_id,
-            outcome=obs.run_status,
-            verifier=obs.verifier_passed,
-            reviewer=obs.reviewer_approved,
-            reported_tokens=obs.total_tokens,
-            retries=obs.retries,
-            verifier_exit=obs.test_exit_code,
-            verified_command=obs.test_command
-            if obs.test_command
-            in (
-                ["python", "-m", "pytest"],
-                ["python", "-B", "-m", "pytest", "-p", "no:cacheprovider"],
-            )
-            else None,
-        )
         expected = spec.task.expected_files
         changed = command(
             root, "git", "diff", "--name-only", fixture.baseline_commit
@@ -191,6 +201,8 @@ def execute(target, ledger, private, facts):
         if others:
             command(root, "git", "add", "--intent-to-add", "--", *others)
         patch = command(root, "git", "diff", "--no-ext-diff", fixture.baseline_commit)
+        with (private / "candidate.diff").open("xb") as retained:
+            retained.write(patch.encode())
         review_diff("padding", expected, patch)
         require(
             patch and patch == redact_text(patch, max_chars=34000),

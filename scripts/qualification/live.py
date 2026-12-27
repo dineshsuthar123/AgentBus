@@ -12,10 +12,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agentbus.config import AgentBusConfig
+from agentbus.evaluation.suites import (
+    CALCULATOR_CASE,
+    CALCULATOR_LIMITS,
+    CALCULATOR_OUTPUT,
+    CALCULATOR_WIRE_BYTES,
+)
 from agentbus.models import azure_openai
 from agentbus.models.types import ModelRole
 
-from .azure_budget import MANIFEST, PIN, Ledger, persist, reviewed
+from .azure_budget import MANIFEST, PIN, Ledger, digest, persist, reviewed
+from .azure_campaign import CAMPAIGN_PIN, CLAIMS, CONSENT, claim, finish
 from .evidence import evaluation, require
 from .live_capture import capture, files
 
@@ -25,6 +32,9 @@ REQUIRED = (
     "AZURE_OPENAI_DEFAULT_DEPLOYMENT",
     MANIFEST,
     PIN,
+    CAMPAIGN_PIN,
+    CLAIMS,
+    CONSENT,
 )
 
 
@@ -33,19 +43,43 @@ def missing():
 
 
 def check_fit(budget):
-    # At least planner, implementer, task reviewer and final reviewer, even if
-    # the coder could finish in a single call. Preserve the old token limit.
     from agentbus.evaluation.budget import EvaluationBudget
 
-    if budget.case == "release-azure-calculator":
-        if 4 * EvaluationBudget.DEFAULT_OUTPUT_RESERVATION > 2000:
-            raise ValueError("Calculator requires a separately reviewed token budget")
-    else:
+    if budget.case == CALCULATOR_CASE:
+        require(
+            budget.logical_tokens == CALCULATOR_LIMITS["max_tokens"]
+            and budget.request_limit == CALCULATOR_LIMITS["max_requests"]
+            and budget.wire_bytes >= CALCULATOR_WIRE_BYTES
+            and budget.generation_tokens
+            >= max(CALCULATOR_OUTPUT, EvaluationBudget.DEFAULT_OUTPUT_RESERVATION)
+            and budget.request_limit * (budget.input_tokens + budget.generation_tokens)
+            <= budget.logical_tokens,
+            "Calculator requires the sized transport and logical token envelope",
+        )
+    elif budget.case == "padding":
         require(
             budget.request_limit >= 5
             and budget.wire_bytes >= 18876
             and budget.generation_tokens >= 2048,
             "Insufficient headroom for the scripted padding rehearsal",
+        )
+
+    else:
+        from .live_cases import contract
+
+        spec = contract(budget.case)
+        require(
+            all(
+                getattr(budget, key) == spec[key]
+                for key in (
+                    "request_limit",
+                    "wire_bytes",
+                    "framing_tokens",
+                    "generation_tokens",
+                    "logical_tokens",
+                )
+            ),
+            "Unreviewed case envelope",
         )
 
 
@@ -122,6 +156,7 @@ def bounded_transport(ledger, config):
 def calculator(private, ledger, facts):
     from agentbus.evaluation.runner import EvaluationRunner
 
+    check_fit(ledger.budget)
     runner = EvaluationRunner(
         results_dir=private / "runs", owned_fixture_root=private / "fixtures"
     )
@@ -131,20 +166,54 @@ def calculator(private, ledger, facts):
         live=True,
         preserve_fixtures=True,
         max_requests=ledger.budget.request_limit,
-        max_tokens=2000,
-        timeout_seconds=180,
+        max_tokens=ledger.budget.logical_tokens,
+        timeout_seconds=CALCULATOR_LIMITS["max_elapsed_seconds"],
+    )
+    from .corpus import command
+
+    (root,) = (private / "fixtures").glob("*/*/repo")
+    changes = command(root, "git", "diff", "--name-only", "HEAD").splitlines()
+    patch_bytes = command(
+        root, "git", "diff", "--no-ext-diff", "--binary", "HEAD"
+    ).encode()
+    with (private / "candidate.diff").open("xb") as fp:
+        fp.write(patch_bytes)
+    (result,) = run.case_results
+    facts.update(
+        diff_sha256=digest(patch_bytes),
+        outcome=result.run_status,
+        verifier=result.verifier_passed,
+        reviewer=result.reviewer_approved,
+    )
+    require(
+        changes == ["calculator.py", "test_calculator.py"]
+        and patch_bytes
+        and not command(root, "git", "ls-files", "--others", "--exclude-standard"),
+        "Unexpected calculator effects",
     )
     usage = run.aggregate_metrics.provider
     facts.update(reported_tokens=usage.total_tokens)
     require(
         ledger.requests
-        and usage.requests
-        and 0 < usage.total_tokens <= 2000
+        and ledger.requests == usage.requests
+        and 0 < usage.total_tokens <= ledger.budget.logical_tokens
         and usage.fallbacks == 0
         and not run.variant.fallback_enabled,
         "Missing Azure usage, unexpected fallback or token overrun",
     )
     facts.update(evaluation(run.model_dump(), azure=True))
+    # Check behavior independently of the model-written tests in the private fixture.
+    command(
+        root,
+        sys.executable,
+        "-I",
+        "-B",
+        "-c",
+        "from runpy import run_path; c=run_path('calculator.py'); "
+        "assert all(c['subtract'](a,b)==a-b and c['add'](a,b)==a+b "
+        "for a in (-8,0,7) for b in (-3,0,5))",
+    )
+    facts["quality"] = "PASS"
 
 
 def smoke(target, *, case, directory, source):
@@ -156,6 +225,36 @@ def smoke(target, *, case, directory, source):
         budget.source_sha == source and wheel_origin(directory) == budget.wheel_sha256,
         "Unreviewed source or wheel",
     )
+    import importlib.metadata
+
+    from .corpus import command
+    from .live_cases import contract
+
+    harness = Path(__file__).resolve().parents[2]
+    require(
+        command(harness, "git", "rev-parse", "HEAD").strip() == source
+        and not command(harness, "git", "status", "--porcelain"),
+        "Qualification harness differs from delivered revision",
+    )
+    if case in (CALCULATOR_CASE, "padding", "reject"):
+        for package in contract(case)["recipe"]:
+            name, version = package.split("==")
+            require(
+                importlib.metadata.version(name) == version,
+                "Unreviewed Python dependency",
+            )
+    else:
+        from .upstream import LOCK, NODE
+
+        lock = Path(os.environ["SYNDRA_AZURE_JS_LOCK"])
+        require(
+            "pytest==" + importlib.metadata.version("pytest")
+            == contract(case)["recipe"][0]
+            and lock.is_absolute()
+            and digest(lock.read_bytes()) == LOCK
+            and command(harness, "node", "--version").strip() == NODE,
+            "Use reviewed JavaScript runtime and lock",
+        )
     config = configuration(budget)
     target = target.resolve()
     private = Path(os.environ[MANIFEST]).resolve().parent / (
@@ -163,11 +262,16 @@ def smoke(target, *, case, directory, source):
     )
     require(not private.is_relative_to(target.parent), "Use separate private custody")
     ledger = Ledger(target, config.azure_openai_endpoint, budget)
+    require(not target.exists() and not private.exists(), "Attempt path already used")
+    receipt = claim(budget)
     target.mkdir(parents=True, exist_ok=False)
     # The operator grants exactly one attempt per approval ID in a private,
     # persistent directory on one bound machine, even with a new output path.
     private.mkdir(mode=0o700, exist_ok=False)
     facts = {
+        **receipt,
+        "case": case,
+        "quality": "NOT_RUN",
         "status": "FAIL",
         "provider": "azure",
         "deployment": config.azure_openai_default_deployment,
@@ -190,6 +294,7 @@ def smoke(target, *, case, directory, source):
         "USERPROFILE",
         "COMSPEC",
         "PATHEXT",
+        "SYNDRA_AZURE_JS_LOCK",
     ):
         if key in os.environ:
             env[key] = os.environ[key]
@@ -203,18 +308,22 @@ def smoke(target, *, case, directory, source):
                 with bounded_transport(ledger, config):
                     if case == "padding":
                         execute(target, ledger, private, facts)
-                    else:
+                    elif case == CALCULATOR_CASE:
                         calculator(private, ledger, facts)
+                    else:
+                        from .live_cases import execute as execute_external
+
+                        execute_external(target, ledger, private, facts)
             finally:
                 try:
-                    capture(private, target, facts)
+                    capture(private, target, facts, private_source=True)
                 except BaseException as exc:
                     facts["capture_error"] = type(exc).__name__
                     raise
         facts.update(ledger.summary())
         ledger.verify(facts)
         require(
-            facts["trace"] == "PASS" and facts["replay"] in {"PASS", "INCOMPATIBLE"},
+            facts["trace"] == "PASS" and facts["replay"] == "PASS",
             "Trace or offline replay failed",
         )
         for row in facts.get("cases", []):
@@ -230,17 +339,18 @@ def smoke(target, *, case, directory, source):
         finally:
             persist(target / "outcome.json", facts)
             persist(target / "inventory.json", files(target))
+            finish(budget, facts, target)
 
 
 def main():
+    from .live_cases import CASES
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--authorize-azure", action="store_true")
     parser.add_argument("--dist", type=Path, required=True)
     parser.add_argument("--source", required=True)
-    parser.add_argument(
-        "--case", choices=["padding", "release-azure-calculator"], required=True
-    )
+    parser.add_argument("--case", choices=CASES, required=True)
     args = parser.parse_args()
     if not args.authorize_azure or missing() or not sys.flags.isolated:
         parser.error(

@@ -1,4 +1,4 @@
-"""Capture durable attempt facts before teardown and replay a source-free export."""
+"""Capture durable attempt facts before teardown and replay a private export."""
 
 from __future__ import annotations
 
@@ -27,7 +27,78 @@ def files(target):
     return found
 
 
-def replay(archive, root):
+def validate_playback(result, trace, facts):
+    """Replay the sealed orchestration. Only recorded provider I/O can substitute."""
+    from agentbus.replay.substitutions import MODEL_ENVELOPE_MEDIA_TYPE
+    from agentbus.trace.models import TraceSpanType
+
+    session = result.session
+    require(
+        session.mode == ReplayMode.OFFLINE
+        and result.source_status == result.replayed_status
+        and not (
+            session.missing_inputs
+            or session.changed_input_names
+            or session.fork
+            or session.policy_drift
+            or session.intelligence_drift
+            or session.failure_category
+        )
+        and all(
+            row.succeeded
+            and not row.drift
+            and not row.process_dispatched
+            and row.action.value not in ("rerun", "rejected")
+            for row in session.span_results
+        ),
+        "Unfaithful offline replay",
+    )
+    if trace is None:
+        require(not session.substitutions, "Unbound substitutions")
+        return
+    require(
+        trace.run_id == session.source_run_id
+        and trace.trace_id == session.source_trace_id
+        and trace.status == result.source_status
+        and [s.span_id for s in trace.spans]
+        == [r.span_id for r in session.span_results],
+        "Incomplete replay or changed trace identity",
+    )
+    responses = [
+        s for s in trace.spans if s.span_type == TraceSpanType.PROVIDER_RESPONSE
+    ]
+    requests = [
+        s.span_id for s in trace.spans if s.span_type == TraceSpanType.PROVIDER_REQUEST
+    ]
+    allowed = set(requests) | {s.span_id for s in responses}
+    require(
+        len(requests) == len(responses)
+        and {s.parent_span_id for s in responses} == set(requests)
+        and all(
+            any(
+                r.replayable and r.media_type == MODEL_ENVELOPE_MEDIA_TYPE
+                for r in s.output_references
+            )
+            for s in responses
+        )
+        and session.substitutions
+        == [r.span_id for r in session.span_results if r.action.value == "substituted"]
+        and len(session.substitutions) == len(allowed)
+        and set(session.substitutions) == allowed,
+        "Substitutions must match captured provider envelopes",
+    )
+    for key, output, field in (
+        ("verifier", result.verifier_result, "passed"),
+        ("reviewer", result.reviewer_result, "approved"),
+    ):
+        if type(facts.get(key)) is bool:
+            require(
+                output is not None and output.get(field) is facts[key],
+                "Replayed decision differs",
+            )
+
+
+def replay(archive, root, *, private_source=False, trace=None, facts=None):
     workspace = root / "workspace"
     workspace.mkdir(parents=True, exist_ok=False)
     service = TraceReplayService(
@@ -42,7 +113,9 @@ def replay(archive, root):
         ) as provider,
     ):
         try:
-            result = service.replay_archive(archive, mode=ReplayMode.OFFLINE).replay
+            result = service.replay_archive(
+                archive, mode=ReplayMode.OFFLINE, allow_source_content=private_source
+            ).replay
         except (ReplayIncompatibleError, ReplayInputUnavailableError) as exc:
             receipt = {"status": "INCOMPATIBLE", "reason": type(exc).__name__}
         else:
@@ -56,13 +129,12 @@ def replay(archive, root):
             )
             status = session.status.value
             if status == "succeeded":
-                require(
-                    result.source_status == result.replayed_status
-                    and not session.missing_inputs
-                    and not session.substitutions,
-                    "Unfaithful offline replay",
-                )
-                status = "PASS"
+                try:
+                    validate_playback(result, trace, facts or {})
+                except ValueError:
+                    status = "FAIL"
+                else:
+                    status = "PASS"
             elif status in ("incompatible", "awaiting_input"):
                 status = "INCOMPATIBLE"
             else:
@@ -70,6 +142,13 @@ def replay(archive, root):
             receipt = {
                 "status": status,
                 "session": session.status.value,
+                "scope": "recorded-orchestration-v1",
+                "verified_spans": len(session.span_results),
+                "provider_span_substitutions": len(session.substitutions),
+                "simulations": sum(
+                    s.action.value == "simulated" for s in session.span_results
+                ),
+                "process_dispatches": session.process_dispatches,
                 "failure_category": session.failure_category,
                 "missing_inputs": len(session.missing_inputs),
                 "result_sha256": result.result_sha256,
@@ -82,7 +161,7 @@ def replay(archive, root):
         return {**receipt, "network_calls": 0, "provider_calls": 0}
 
 
-def capture(private, target, facts):
+def capture(private, target, facts, *, private_source=False):
     """The private directory survives exceptions, SIGKILL and failed export."""
     (database,) = (private / "fixtures").glob("*/*/runtime-state.db")
     owner = database.parent
@@ -182,7 +261,9 @@ def capture(private, target, facts):
         "Trace integrity or drift",
     )
     archive = private / "run.syndra-trace"
-    manifest = service.export_trace(run.run_id, archive, include_source_content=False)
+    manifest = service.export_trace(
+        run.run_id, archive, include_source_content=private_source
+    )
     persist(
         target / "trace.json",
         {
@@ -192,7 +273,13 @@ def capture(private, target, facts):
         },
     )
     facts["trace"] = "PASS"
-    receipt = replay(archive, private / "offline")
+    receipt = replay(
+        archive,
+        private / "offline",
+        private_source=private_source,
+        trace=trace,
+        facts=facts,
+    )
     persist(target / "replay.json", receipt)
     facts["replay"] = receipt["status"]
 
@@ -216,7 +303,15 @@ def validate_capture(target: Path, facts):
         and trace["integrity"]["valid"] is True
         and not trace["integrity"]["protocol_drift"]
         and facts["trace"] == "PASS"
-        and receipt["network_calls"] == receipt["provider_calls"] == 0
-        and receipt["status"] == facts["replay"] in {"PASS", "INCOMPATIBLE"},
+        and receipt["scope"] == "recorded-orchestration-v1"
+        and receipt["verified_spans"] == len(spans)
+        and receipt["source"] == facts["run_id"]
+        and receipt["session"] == "succeeded"
+        and receipt["missing_inputs"] == 0
+        and receipt["network_calls"]
+        == receipt["provider_calls"]
+        == receipt["process_dispatches"]
+        == 0
+        and receipt["status"] == facts["replay"] == "PASS",
         "Incomplete trace or replay evidence",
     )

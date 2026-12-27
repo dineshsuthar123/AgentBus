@@ -335,15 +335,28 @@ def validate(gate, stdout, folder, sha, *, expected_cases=None):
                     ),
                     "Missing Azure smoke case",
                 )
-                limit = 2000
-            from .azure_budget import PIN, Ledger, reviewed
+                from agentbus.evaluation.suites import CALCULATOR_LIMITS
+
+                limit = CALCULATOR_LIMITS["max_tokens"]
+            from .azure_budget import PIN, Ledger, digest, encode, reviewed
+            from .azure_campaign import CAMPAIGN_PIN
+            from .live import check_fit
             from .live_capture import validate_capture
+            from .live_cases import contract
 
             budget = reviewed(
                 "padding" if gate == "azure-padding" else "release-azure-calculator"
             )
+            check_fit(budget)
             require(
                 doc["status"] == "PASS"
+                and doc["attempts"] == 1
+                and doc["case"] == budget.case
+                and doc["case_contract_sha256"] == digest(encode(contract(budget.case)))
+                and doc["campaign_sha256"] == os.environ[CAMPAIGN_PIN]
+                and doc["approval_id"] == budget.approval_id
+                and doc["allocated_nano_usd"] == budget.authorized_nano_usd
+                and doc["quality"] == "PASS"
                 and doc["provider"] == "azure"
                 and doc["deployment"]
                 == os.environ["AZURE_OPENAI_DEFAULT_DEPLOYMENT"]
