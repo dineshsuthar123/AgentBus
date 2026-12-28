@@ -118,6 +118,52 @@ def work_once(
     return True
 
 
+def _run_worker(
+    tenants: tuple[str, ...], runtime: RuntimeStore, actions: ActionService, worker_id: str, pool: str,
+    stop: threading.Event, wake: threading.Event, *, model_broker: ModelBroker | None = None,
+    model_prompts: dict[tuple[str, str], str] | None = None,
+) -> None:
+    """Give each eligible tenant one visit per sweep, including outbox reconciliation."""
+    next_registration = dict.fromkeys(tenants, 0.0)
+    cooldown: dict[str, float] = {}
+    while not stop.is_set():
+        processed = False
+        for tenant_id in tenants:
+            if stop.is_set():
+                return
+            now = time.monotonic()
+            if tenant_id in cooldown:
+                if now < cooldown[tenant_id]:
+                    continue
+                del cooldown[tenant_id]
+            try:
+                if now >= next_registration[tenant_id]:
+                    runtime.register_worker(tenant_id, worker_id, pool)
+                    next_registration[tenant_id] = now + 10
+                processed = actions.reconcile_due(tenant_id) or processed
+                processed = work_once(
+                    runtime, tenant_id, worker_id, lease_seconds=30, pool=pool, actions=actions,
+                    model_broker=model_broker, model_prompts=model_prompts,
+                ) or processed
+            except psycopg.Error as exc:
+                # Never log a DSN, tenant identifier or payload from the exception.
+                logger.warning("Worker database operation unavailable (%s).", type(exc).__name__)
+                if isinstance(exc, psycopg.errors.LockNotAvailable):
+                    # Defer this tenant after a lock timeout. Never retry a dispatch here.
+                    cooldown[tenant_id] = time.monotonic() + 2
+                    continue
+                # Connection loss, quarantine and uncertain commit remain sweep-wide barriers.
+                stop.wait(2)
+                break
+        else:
+            if len(cooldown) == len(tenants):
+                # Notifications cannot make a cooling tenant eligible. Shutdown still can interrupt.
+                stop.wait(max(0.0, min(cooldown.values()) - time.monotonic()))
+            elif not processed:
+                wake.wait(0.5)
+                wake.clear()
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     tenants = tuple(dict.fromkeys(filter(None, (
@@ -159,7 +205,6 @@ def main() -> int:
         model_broker = ModelBroker(db, providers)
     configure_telemetry(service_name="syndra-enterprise-worker")
     worker_id = f"worker-{uuid.uuid4().hex}"
-    next_registration = dict.fromkeys(tenants, 0.0)
     stop = threading.Event()
     wake = threading.Event()
 
@@ -174,29 +219,10 @@ def main() -> int:
         db.check()
         logger.info("Worker ready in pool %s for %d configured tenants.", pool, len(tenants))
         with workflow_notifications(dsn, wake, enabled=os.getenv("SYNDRA_ENTERPRISE_WORKER_WAKE") == "1"):
-            while not stop.is_set():
-                processed = False
-                for tenant_id in tenants:
-                    if stop.is_set():
-                        break
-                    try:
-                        now = time.monotonic()
-                        if now >= next_registration[tenant_id]:
-                            runtime.register_worker(tenant_id, worker_id, pool)
-                            next_registration[tenant_id] = now + 10
-                        processed = actions.reconcile_due(tenant_id) or processed
-                        processed = work_once(
-                            runtime, tenant_id, worker_id, lease_seconds=30, pool=pool, actions=actions,
-                            model_broker=model_broker, model_prompts=model_prompts,
-                        ) or processed
-                    except psycopg.Error as exc:
-                        # DSNs, connection details, and payload fragments are kept out of worker logs.
-                        logger.warning("Worker database operation unavailable (%s).", type(exc).__name__)
-                        stop.wait(2)
-                        break
-                if not processed:
-                    wake.wait(0.5)
-                    wake.clear()
+            _run_worker(
+                tenants, runtime, actions, worker_id, pool, stop, wake,
+                model_broker=model_broker, model_prompts=model_prompts,
+            )
     finally:
         db.close()
     logger.info("Worker stopped.")
